@@ -95,6 +95,30 @@ def test_stream_ignores_empty_choices_usage_chunk() -> None:
     assert "".join(client.stream([Message("user", "hi")])) == "Hi"
 
 
+def test_reasoning_effort_is_sent_only_when_set() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, content=b'{"choices":[{"message":{"content":""}}]}', request=request
+        )
+
+    no_effort = provider(transport=httpx.MockTransport(handler))
+    no_effort._client.send(no_effort._request([Message("user", "hi")], stream=False))
+    assert "reasoning_effort" not in captured["body"]
+
+    low = provider(transport=httpx.MockTransport(handler), reasoning_effort="low")
+    low._client.send(low._request([Message("user", "hi")], stream=False))
+    assert captured["body"]["reasoning_effort"] == "low"
+
+    # A per-turn override wins over the configured default.
+    low._client.send(
+        low._request([Message("user", "hi")], stream=False, reasoning_effort="high")
+    )
+    assert captured["body"]["reasoning_effort"] == "high"
+
+
 def test_from_settings_requires_configuration() -> None:
     empty = Settings(_env_file=None)
     with pytest.raises(ProviderError):

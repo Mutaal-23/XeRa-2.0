@@ -51,6 +51,7 @@ class OpenAICompatible:
         session_header: bool = False,
         timeout: float = 60.0,
         max_tokens: int = 256,
+        reasoning_effort: str = "",
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
@@ -58,6 +59,7 @@ class OpenAICompatible:
         self.api_key = api_key
         self.session_header = session_header
         self.max_tokens = max_tokens
+        self.reasoning_effort = reasoning_effort
         self._session_id = f"hera-{uuid.uuid4().hex[:16]}"
         self._client = httpx.Client(timeout=timeout, transport=transport)
 
@@ -73,6 +75,7 @@ class OpenAICompatible:
             session_header=config.llm_session_header,
             timeout=config.llm_timeout,
             max_tokens=config.llm_max_tokens,
+            reasoning_effort=config.llm_reasoning_effort,
         )
 
     def _headers(self) -> dict[str, str]:
@@ -84,13 +87,16 @@ class OpenAICompatible:
             headers["x-opencode-session"] = self._session_id
         return headers
 
-    def _request(self, messages: list[Message], *, stream: bool) -> httpx.Request:
+    def _request(self, messages: list[Message], *, stream: bool, reasoning_effort: str | None = None) -> httpx.Request:
         payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "max_tokens": self.max_tokens,
             "stream": stream,
         }
+        effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
+        if effort:
+            payload["reasoning_effort"] = effort
         return self._client.build_request(
             "POST",
             f"{self.base_url}/chat/completions",
@@ -98,8 +104,12 @@ class OpenAICompatible:
             json=payload,
         )
 
-    def complete(self, messages: list[Message]) -> Completion:
-        response = self._client.send(self._request(messages, stream=False))
+    def complete(
+        self, messages: list[Message], *, reasoning_effort: str | None = None
+    ) -> Completion:
+        response = self._client.send(
+            self._request(messages, stream=False, reasoning_effort=reasoning_effort)
+        )
         if response.status_code != 200:
             raise ProviderError(
                 f"intelligence API error {response.status_code}: "
@@ -109,9 +119,14 @@ class OpenAICompatible:
         content = data["choices"][0]["message"]["content"]
         return Completion(model=data.get("model", self.model), content=content)
 
-    def stream(self, messages: list[Message]) -> Iterator[str]:
+    def stream(
+        self, messages: list[Message], *, reasoning_effort: str | None = None
+    ) -> Iterator[str]:
         """Yield text deltas as they arrive over Server-Sent Events."""
-        response = self._client.send(self._request(messages, stream=True), stream=True)
+        response = self._client.send(
+            self._request(messages, stream=True, reasoning_effort=reasoning_effort),
+            stream=True,
+        )
         try:
             if response.status_code != 200:
                 raise ProviderError(

@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     llm_session_header: bool = False
     llm_timeout: float = 60.0
     llm_max_tokens: int = 256
+    # Reasoning effort for models that support it ("low", "high", "max").
+    # Empty means "do not send the parameter". Complex topics override per turn.
+    llm_reasoning_effort: str = ""
 
     @property
     def is_dev(self) -> bool:
