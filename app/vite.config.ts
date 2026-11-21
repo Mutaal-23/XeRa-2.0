@@ -1,15 +1,18 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// Everything the adapter owns goes through the proxy. `npm run dev` must behave
+// like the packaged app: one origin, no CORS, no absolute backend URLs.
+const BACKEND = "http://127.0.0.1:8787";
+
+const proxied = ["/api", "/health", "/ready", "/docs", "/openapi.json"];
+
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: {
-      "/api": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-      },
-    },
+    proxy: Object.fromEntries(
+      proxied.map((path) => [path, { target: BACKEND, changeOrigin: true }]),
+    ),
   },
 });

@@ -32,7 +32,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => response.statusText);
-    throw new Error(`${response.status}: ${detail}`);
+    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(
+      "The API returned HTML instead of JSON. Is the backend running on :8787 and proxied?",
+    );
   }
   return (await response.json()) as T;
 }

@@ -481,7 +481,7 @@ code {
   border-radius: 4px;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 920px) {
   .layout {
     grid-template-columns: 1fr;
     grid-auto-rows: minmax(220px, auto);
