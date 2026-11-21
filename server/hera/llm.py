@@ -1,0 +1,140 @@
+"""One OpenAI-compatible provider for every intelligence lane.
+
+The runtime never imports a vendor SDK. Providers differ only by configuration:
+base URL, model, key, and whether the host expects a session header.
+
+OpenCode Go requires an ``x-opencode-session`` header to keep its prompt cache
+warm; that is the ``session_header`` flag and nothing else.
+
+The key is never logged and never placed in the request body.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import httpx
+
+from hera.settings import Settings, settings
+
+__all__ = ["Message", "OpenAICompatible", "ProviderError"]
+
+
+class ProviderError(RuntimeError):
+    """A provider call failed. The message never contains the key."""
+
+
+@dataclass(frozen=True)
+class Message:
+    role: str
+    content: str
+
+
+@dataclass(frozen=True)
+class Completion:
+    model: str
+    content: str
+
+
+class OpenAICompatible:
+    """Thin OpenAI-compatible chat client with streaming."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        api_key: str,
+        session_header: bool = False,
+        timeout: float = 60.0,
+        max_tokens: int = 256,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.api_key = api_key
+        self.session_header = session_header
+        self.max_tokens = max_tokens
+        self._session_id = f"hera-{uuid.uuid4().hex[:16]}"
+        self._client = httpx.Client(timeout=timeout, transport=transport)
+
+    @classmethod
+    def from_settings(cls, config: Settings | None = None) -> "OpenAICompatible":
+        config = config or settings
+        if not config.llm_configured:
+            raise ProviderError("intelligence API is not configured")
+        return cls(
+            base_url=config.llm_base_url,
+            model=config.llm_model,
+            api_key=config.llm_api_key.get_secret_value(),
+            session_header=config.llm_session_header,
+            timeout=config.llm_timeout,
+            max_tokens=config.llm_max_tokens,
+        )
+
+    def _headers(self) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        if self.session_header:
+            headers["x-opencode-session"] = self._session_id
+        return headers
+
+    def _request(self, messages: list[Message], *, stream: bool) -> httpx.Request:
+        payload: dict[str, object] = {
+            "model": self.model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "max_tokens": self.max_tokens,
+            "stream": stream,
+        }
+        return self._client.build_request(
+            "POST",
+            f"{self.base_url}/chat/completions",
+            headers=self._headers(),
+            json=payload,
+        )
+
+    def complete(self, messages: list[Message]) -> Completion:
+        response = self._client.send(self._request(messages, stream=False))
+        if response.status_code != 200:
+            raise ProviderError(
+                f"intelligence API error {response.status_code}: "
+                f"{response.text[:200]}"
+            )
+        data = response.json()
+        content = data["choices"][0]["message"]["content"]
+        return Completion(model=data.get("model", self.model), content=content)
+
+    def stream(self, messages: list[Message]) -> Iterator[str]:
+        """Yield text deltas as they arrive over Server-Sent Events."""
+        response = self._client.send(self._request(messages, stream=True), stream=True)
+        try:
+            if response.status_code != 200:
+                raise ProviderError(
+                    f"intelligence API error {response.status_code}: "
+                    f"{response.read().decode(errors='replace')[:200]}"
+                )
+            for line in response.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[len("data:") :].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    payload = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                choices = payload.get("choices") or []
+                if not choices:
+                    # A final chunk can carry usage with an empty choices list.
+                    continue
+                delta = choices[0].get("delta") or {}
+                content = delta.get("content")
+                if content:
+                    yield content
+        finally:
+            response.close()

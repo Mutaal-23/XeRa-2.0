@@ -6,8 +6,6 @@ configured says so; it is never implied.
 
 from __future__ import annotations
 
-import os
-
 from fastapi import APIRouter, Response, status
 
 from hera import __version__
@@ -17,13 +15,12 @@ router = APIRouter(tags=["system"])
 
 
 def _capabilities() -> dict[str, object]:
-    key_env = settings.llm_api_key_env
     return {
         "runtime": settings.runtime,
         "runtime_configured": settings.runtime != "none",
-        "llm_configured": bool(settings.llm_base_url and settings.llm_model),
+        "llm_configured": settings.llm_configured,
         "llm_model": settings.llm_model or None,
-        "llm_key_present": bool(os.environ.get(key_env)),
+        "llm_key_present": settings.llm_key_present,
         "voice": "not_configured",
         "avatar": "not_configured",
     }

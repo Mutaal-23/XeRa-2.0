@@ -1,0 +1,114 @@
+import json
+
+import httpx
+import pytest
+
+from hera.llm import Message, OpenAICompatible, ProviderError
+from hera.settings import Settings
+
+
+def provider(**overrides: object) -> OpenAICompatible:
+    kwargs = {
+        "base_url": "https://example.test/v1",
+        "model": "glm-5.3-flash",
+        "api_key": "oc_sk_test_key",
+    }
+    kwargs.update(overrides)
+    return OpenAICompatible(**kwargs)
+
+
+def _respond(status: int, body: bytes) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, content=body, request=request)
+
+    return httpx.MockTransport(handler)
+
+
+def test_request_carries_bearer_key_and_model() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, content=b'{"choices":[{"message":{"content":""}}]}', request=request
+        )
+
+    client = provider(transport=httpx.MockTransport(handler))
+    client._client.send(client._request([Message("user", "hi")], stream=False))
+
+    assert seen["auth"] == "Bearer oc_sk_test_key"
+    assert seen["body"]["model"] == "glm-5.3-flash"
+    assert seen["body"]["stream"] is False
+
+
+def test_session_header_only_when_enabled() -> None:
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["session"] = request.headers.get("x-opencode-session", "")
+        return httpx.Response(
+            200, content=b'{"choices":[{"message":{"content":""}}]}', request=request
+        )
+
+    off = provider(transport=httpx.MockTransport(handler), session_header=False)
+    off._client.send(off._request([Message("user", "hi")], stream=False))
+    assert captured["session"] == ""
+
+    on = provider(transport=httpx.MockTransport(handler), session_header=True)
+    on._client.send(on._request([Message("user", "hi")], stream=False))
+    assert captured["session"].startswith("hera-")
+
+
+def test_complete_returns_content() -> None:
+    body = json.dumps(
+        {"model": "glm-5.3-flash", "choices": [{"message": {"content": "ok"}}]}
+    ).encode()
+    client = provider(transport=_respond(200, body))
+    assert client.complete([Message("user", "hi")]).content == "ok"
+
+
+def test_complete_error_does_not_leak_key() -> None:
+    client = provider(transport=_respond(401, b"invalid key"))
+    with pytest.raises(ProviderError) as exc:
+        client.complete([Message("user", "hi")])
+    assert "oc_sk_test_key" not in str(exc.value)
+
+
+def test_stream_yields_deltas() -> None:
+    sse = (
+        b'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'
+        b'data: {"choices":[{"delta":{"content":"lo"}}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    client = provider(transport=_respond(200, sse))
+    assert "".join(client.stream([Message("user", "hi")])) == "Hello"
+
+
+def test_stream_ignores_empty_choices_usage_chunk() -> None:
+    sse = (
+        b'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n'
+        b'data: {"choices":[],"usage":{"completion_tokens":1}}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    client = provider(transport=_respond(200, sse))
+    assert "".join(client.stream([Message("user", "hi")])) == "Hi"
+
+
+def test_from_settings_requires_configuration() -> None:
+    empty = Settings(_env_file=None)
+    with pytest.raises(ProviderError):
+        OpenAICompatible.from_settings(empty)
+
+
+def test_from_settings_reads_configured_values() -> None:
+    config = Settings(
+        _env_file=None,
+        llm_base_url="https://example.test/v1",
+        llm_model="glm-5.3-flash",
+        llm_api_key="oc_sk_from_settings",  # type: ignore[arg-type]
+        llm_session_header=True,
+    )
+    client = OpenAICompatible.from_settings(config)
+    assert client.model == "glm-5.3-flash"
+    assert client.session_header is True
