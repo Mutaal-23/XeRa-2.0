@@ -65,6 +65,18 @@ Draft, test in sandbox, show diff, require approval.
 
 ## Data and intelligence decisions
 
+**D-024 — Naming: ZeRa is the project, Hera is the main agent.**
+ZeRa is the product name. Hera is the chief of staff and final voice; Xeno is
+her younger brother and technical specialist; Forge, Sage and Lens are the
+interns. The roster and its authority live in `config/agents.yaml` and are
+enforced by the adapter. See `docs/09-agents.md`.
+
+**D-025 — Every agent uses the DeepSeek V4.1 Flash lane for now.**
+The single paid intelligence lane is `deepseek-v4.1-flash`, reasoning low by
+default, high for complex topics. The roster is a persona and authority
+distinction, not a provider distinction. Separate lanes for Xeno and the
+interns are a later decision, measured against cost and rate limits.
+
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,
 audit and approvals. The runtime reads and writes memory through the adapter's

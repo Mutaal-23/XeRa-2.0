@@ -1,0 +1,40 @@
+# ZeRa agent roster
+#
+# One project, one family of agents. Authority is directional and explicit.
+# This file is data, not decoration: the adapter enforces these scopes.
+
+project: ZeRa
+
+agents:
+  hera:
+    name: Hera
+    relation: main agent
+    role: chief_of_staff
+    privacy_scope: full
+    authority:
+      can_spawn: [interns]
+      can_direct: [xeno, interns]
+      can_edit_skills: [self]
+
+  xeno:
+    name: Xeno
+    relation: younger brother
+    role: technical_specialist
+    privacy_scope: task
+    authority:
+      can_direct: []
+      may_appeal: true
+
+  interns:
+    relation: short_lived_workers
+    privacy_scope: scratch
+    authority:
+      can_spawn: []
+      expires: task_end
+    members:
+      - name: Forge
+        role: coding
+      - name: Sage
+        role: reasoning
+      - name: Lens
+        role: vision

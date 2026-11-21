@@ -33,6 +33,10 @@ export function Presence({ state, emotion, connected }: Props) {
 
       <dl className="facts">
         <div>
+          <dt>Agent</dt>
+          <dd>Hera</dd>
+        </div>
+        <div>
           <dt>State</dt>
           <dd>{state}</dd>
         </div>

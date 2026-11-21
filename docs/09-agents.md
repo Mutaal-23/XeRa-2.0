@@ -1,0 +1,52 @@
+# Agents
+
+ZeRa is the project. It is one companion with a small family of agents.
+
+| Agent | Relation | Role | Privacy scope |
+| --- | --- | --- | --- |
+| **Hera** | main agent | chief of staff / companion | full |
+| **Xeno** | younger brother | technical specialist | task |
+| **Forge** | intern | coding | scratch |
+| **Sage** | intern | reasoning | scratch |
+| **Lens** | intern | vision | scratch |
+
+The authority is encoded in `config/agents.yaml` and enforced by the adapter,
+not by hope.
+
+## Why the family exists
+
+Hera is the relationship and the final voice. She stays short and personal.
+
+Xeno is the part that reads a stack trace for twenty minutes without getting
+bored. Separating him from Hera means:
+
+- Hera's prompt stays short and personal,
+- Xeno's context can be technical and large,
+- a Xeno failure does not corrupt Hera's memory,
+- you can talk to Hera while Xeno works.
+
+The interns are short-lived workers. They do one task and end.
+
+## Privacy scope is per role
+
+- Hera may read the personal journal.
+- Xeno sees a task-scoped slice.
+- Interns see scratch context only, and expire at task end.
+
+A sensitive job routed to a scratch-scoped agent is a bug, not a choice.
+
+## Authority is directional
+
+- Hera may direct Xeno and spawn interns.
+- Xeno cannot command anyone; he may appeal to Hera.
+- Interns cannot persist, spawn, or direct.
+
+## Provider lanes (current)
+
+For now every agent runs on the same paid intelligence lane —
+`deepseek-v4.1-flash` — with reasoning effort low by default and high for
+complex topics. The roster is a persona and authority distinction, not yet a
+provider distinction.
+
+Separate provider lanes for Xeno and the interns (as the earlier design had)
+are a later decision, measured against real cost and rate limits.

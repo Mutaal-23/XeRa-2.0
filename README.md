@@ -1,7 +1,11 @@
-# Project Hera 2.0
+# ZeRa — Project Hera 2.0
 
 A private personal AI companion: persistent identity, owned memory, natural
 low-latency voice, and a replaceable paid intelligence API.
+
+**ZeRa** is the project. **Hera** is the main agent; **Xeno** is her younger
+brother; **Forge**, **Sage** and **Lens** are the interns. See
+[docs/09-agents.md](docs/09-agents.md).
 
 This repository is the clean start described in the Rev 0.1 architecture plan.
 Nothing from ZeRa v1 or the Jarvis experiments is imported. Proven ideas are
