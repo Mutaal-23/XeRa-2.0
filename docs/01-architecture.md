@@ -4,7 +4,7 @@ Logical architecture. Not every box is a process on day one. Start with the
 fewest moving parts that keep the boundaries clean.
 
 ```
-              ZE RA EXPERIENCE
+              XE RA EXPERIENCE
    React + TypeScript UI / conversation / captions
         Desktop: Tauri 2    Mobile: PWA first
                        |

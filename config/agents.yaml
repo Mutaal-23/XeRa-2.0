@@ -1,9 +1,12 @@
-# ZeRa agent roster
+# XeRa agent roster
 #
 # One project, one family of agents. Authority is directional and explicit.
 # This file is data, not decoration: the adapter enforces these scopes.
+#
+# `lane` names the provider lane in server/hera/lanes.py. Each lane has its own
+# model; each model handles a different duty.
 
-project: ZeRa
+project: XeRa
 
 agents:
   hera:
@@ -11,6 +14,9 @@ agents:
     relation: main agent
     role: chief_of_staff
     privacy_scope: full
+    lane: hera
+    model: deepseek-v4.1-flash
+    duty: companion voice, decisions, final answer
     authority:
       can_spawn: [interns]
       can_direct: [xeno, interns]
@@ -21,6 +27,9 @@ agents:
     relation: younger brother
     role: technical_specialist
     privacy_scope: task
+    lane: xeno
+    model: openai/gpt-oss-120b
+    duty: long technical work, stack traces, deep coding
     authority:
       can_direct: []
       may_appeal: true
@@ -34,7 +43,16 @@ agents:
     members:
       - name: Forge
         role: coding
+        lane: forge
+        model: particle-ai/particle-1:free
+        duty: fast coding and fixes
       - name: Sage
         role: reasoning
+        lane: sage
+        model: nvidia/nemotron-3-ultra-550b-a55b:free
+        duty: reasoning and analysis
       - name: Lens
         role: vision
+        lane: lens
+        model: nvidia/nemotron-3.5-super-vl:free
+        duty: image reading and description

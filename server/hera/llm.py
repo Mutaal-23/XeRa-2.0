@@ -52,6 +52,8 @@ class OpenAICompatible:
         timeout: float = 60.0,
         max_tokens: int = 256,
         reasoning_effort: str = "",
+        extra_headers: dict[str, str] | None = None,
+        reasoning_disable: bool = False,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
@@ -60,6 +62,8 @@ class OpenAICompatible:
         self.session_header = session_header
         self.max_tokens = max_tokens
         self.reasoning_effort = reasoning_effort
+        self.extra_headers = dict(extra_headers or {})
+        self.reasoning_disable = reasoning_disable
         self._session_id = f"hera-{uuid.uuid4().hex[:16]}"
         self._client = httpx.Client(timeout=timeout, transport=transport)
 
@@ -85,6 +89,7 @@ class OpenAICompatible:
         }
         if self.session_header:
             headers["x-opencode-session"] = self._session_id
+        headers.update(self.extra_headers)
         return headers
 
     def _request(self, messages: list[Message], *, stream: bool, reasoning_effort: str | None = None) -> httpx.Request:
@@ -94,6 +99,10 @@ class OpenAICompatible:
             "max_tokens": self.max_tokens,
             "stream": stream,
         }
+        if self.reasoning_disable:
+            # OpenRouter reasoning models otherwise spend the whole token cap
+            # thinking and return a truncated answer.
+            payload["reasoning"] = {"enabled": False}
         effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
         if effort:
             payload["reasoning_effort"] = effort

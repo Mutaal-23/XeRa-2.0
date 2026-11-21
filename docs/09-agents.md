@@ -1,6 +1,6 @@
 # Agents
 
-ZeRa is the project. It is one companion with a small family of agents.
+XeRa is the project. It is one companion with a small family of agents.
 
 | Agent | Relation | Role | Privacy scope |
 | --- | --- | --- | --- |
@@ -43,10 +43,25 @@ A sensitive job routed to a scratch-scoped agent is a bug, not a choice.
 
 ## Provider lanes (current)
 
-For now every agent runs on the same paid intelligence lane —
-`deepseek-v4.1-flash` — with reasoning effort low by default and high for
-complex topics. The roster is a persona and authority distinction, not yet a
-provider distinction.
+Every agent has its own model, on its own lane. Each model handles a different
+duty. Lanes live in `server/hera/lanes.py`; the mapping lives in
+`config/agents.yaml`.
 
-Separate provider lanes for Xeno and the interns (as the earlier design had)
-are a later decision, measured against real cost and rate limits.
+| Agent | Lane | Model | Duty |
+| --- | --- | --- | --- |
+| Hera | OpenCode Go | `deepseek-v4.1-flash` | companion voice, decisions, final answer |
+| Xeno | Groq | `openai/gpt-oss-120b` | long technical work, stack traces, deep coding |
+| Forge | OpenRouter | `particle-ai/particle-1:free` | fast coding and fixes |
+| Sage | OpenRouter | `nvidia/nemotron-3-ultra-550b-a55b:free` | reasoning and analysis |
+| Lens | OpenRouter | `nvidia/nemotron-3.5-super-vl:free` | image reading and description |
+
+Notes:
+
+- OpenRouter free tier uses one account-wide key for all three interns.
+- Sage is a reasoning model; its lane sends `reasoning: {enabled: false}` so it
+  answers instead of spending the whole token cap thinking.
+- Hera's lane carries an `x-opencode-session` header and reasoning effort low
+  by default, high for complex topics.
+- The roster is still primarily a persona and authority distinction; the lanes
+  make each duty cheap and concurrency-safe rather than rate-limited by one
+  provider.

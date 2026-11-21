@@ -119,6 +119,26 @@ def test_reasoning_effort_is_sent_only_when_set() -> None:
     assert captured["body"]["reasoning_effort"] == "high"
 
 
+def test_reasoning_disable_and_extra_headers_are_applied() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        captured["headers"] = dict(request.headers)
+        return httpx.Response(
+            200, content=b'{"choices":[{"message":{"content":""}}]}', request=request
+        )
+
+    client = provider(
+        transport=httpx.MockTransport(handler),
+        reasoning_disable=True,
+        extra_headers={"X-Title": "XeRa"},
+    )
+    client._client.send(client._request([Message("user", "hi")], stream=False))
+    assert captured["body"]["reasoning"] == {"enabled": False}
+    assert captured["headers"].get("x-title") == "XeRa"
+
+
 def test_from_settings_requires_configuration() -> None:
     empty = Settings(_env_file=None)
     with pytest.raises(ProviderError):

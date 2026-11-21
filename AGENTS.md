@@ -1,4 +1,4 @@
-# Agent guide — Project Hera 2.0
+# Agent guide — XeRa 2.0
 
 ## What this repo is
 
@@ -25,7 +25,7 @@ A private personal AI companion. Read `docs/00-vision.md` and
 
 ## Do not
 
-- Import or copy code from ZeRa v1, Jarvis, or the OpenClaw experiments.
+- Import or copy code from XeRa v1, Jarvis, or the OpenClaw experiments.
 - Add a dependency without saying why in `docs/02-decisions.md`.
 - Commit models, audio, databases or `.env` files.
 - Introduce a second memory system beside the one selected at Phase 1.

@@ -6,7 +6,7 @@ kept, not deleted.
 ## Scope decisions
 
 **D-001 — Clean start.**
-New repository, no code imported from ZeRa v1 or the Jarvis experiment.
+New repository, no code imported from XeRa v1 or the Jarvis experiment.
 Reason: both carry assumptions that the new architecture rejects. Proven ideas
 travel as decisions, not as source.
 
@@ -65,17 +65,22 @@ Draft, test in sandbox, show diff, require approval.
 
 ## Data and intelligence decisions
 
-**D-024 — Naming: ZeRa is the project, Hera is the main agent.**
-ZeRa is the product name. Hera is the chief of staff and final voice; Xeno is
+**D-024 — Naming: XeRa is the project, Hera is the main agent.**
+XeRa is the product name. Hera is the chief of staff and final voice; Xeno is
 her younger brother and technical specialist; Forge, Sage and Lens are the
 interns. The roster and its authority live in `config/agents.yaml` and are
 enforced by the adapter. See `docs/09-agents.md`.
 
-**D-025 — Every agent uses the DeepSeek V4.1 Flash lane for now.**
-The single paid intelligence lane is `deepseek-v4.1-flash`, reasoning low by
-default, high for complex topics. The roster is a persona and authority
-distinction, not a provider distinction. Separate lanes for Xeno and the
-interns are a later decision, measured against cost and rate limits.
+**D-025 — ~~Every agent uses the DeepSeek lane for now.~~ Superseded by D-026.**
+The single-lane assumption was replaced once the worker keys arrived.
+
+**D-026 — Each agent gets its own model lane.**
+Hera → OpenCode Go `deepseek-v4.1-flash` (reasoning low, high for complex);
+Xeno → Groq `openai/gpt-oss-120b`; Forge → OpenRouter
+`particle-ai/particle-1:free`; Sage → OpenRouter
+`nvidia/nemotron-3-ultra-550b-a55b:free` (reasoning disabled); Lens →
+OpenRouter `nvidia/nemotron-3.5-super-vl:free`. One OpenRouter key covers all
+three interns. The mapping lives in `config/agents.yaml` and `server/hera/lanes.py`.
 
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,

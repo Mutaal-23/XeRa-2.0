@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     # Empty means "do not send the parameter". Complex topics override per turn.
     llm_reasoning_effort: str = ""
 
+    # Worker lanes: Xeno (Groq) and the interns (OpenRouter, one key, three models).
+    openrouter_api_key: SecretStr = SecretStr("")
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    forge_model: str = ""
+    sage_model: str = ""
+    lens_model: str = ""
+    groq_api_key: SecretStr = SecretStr("")
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    xeno_model: str = ""
+
     @property
     def is_dev(self) -> bool:
         return self.env == "development"
