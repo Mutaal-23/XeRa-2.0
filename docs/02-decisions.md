@@ -63,6 +63,27 @@ Read, change, network, execute, approval, reversibility, audit. Least privilege.
 **D-015 — Self-improvement proposes; it never self-applies.**
 Draft, test in sandbox, show diff, require approval.
 
+## Data and intelligence decisions
+
+**D-021 — Memory has one owner: Hera.**
+The Hera SQLite store is the source of truth for facts, aliases, journal,
+audit and approvals. The runtime reads and writes memory through the adapter's
+`MemoryStore` contract and never holds its own copy of personal facts.
+Reason: two memory stores means two sources of truth and conflicting facts.
+See `docs/08-persona-and-memory.md`.
+
+**D-022 — The intelligence API is OpenCode, for now.**
+OpenCode is the first paid intelligence lane, behind the adapter and the
+privacy gate. It is a lane, not a dependency: swapping it is a configuration
+change. The key is read from `HERA_LLM_API_KEY` in `server/.env`, never
+committed and never in a prompt.
+
+**D-023 — SQLite, not a hosted database.**
+Personal memory stays on owned hardware in SQLite + FTS5. Supabase and other
+hosted databases are excluded on both the privacy rule and the cost rule.
+Postgres is considered only if semantic search or multi-device sync is
+measured as a real need.
+
 ## Open decision records
 
 **D-016 — Hermes vs an alternative runtime.** Pending Phase 1.
