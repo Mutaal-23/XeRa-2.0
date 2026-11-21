@@ -1,0 +1,145 @@
+"""Semantic event timeline.
+
+One timeline feeds the UI, the avatar, voice captions and task surfaces.
+Consumers translate events; they never decide behaviour.
+
+See ``contracts/events.schema.json`` for the published contract.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import defaultdict
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class EventType(str, Enum):
+    SESSION_STARTED = "session.started"
+    SESSION_ENDED = "session.ended"
+    TURN_STARTED = "turn.started"
+    TURN_TOKEN = "turn.token"
+    TURN_ENDED = "turn.ended"
+    AVATAR_STATE = "avatar.state"
+    CAPTION_UPDATED = "caption.updated"
+    SPEECH_STARTED = "speech.started"
+    SPEECH_AUDIO_CHUNK = "speech.audio_chunk"
+    SPEECH_ENDED = "speech.ended"
+    SPEECH_INTERRUPTED = "speech.interrupted"
+    EMOTION_CHANGED = "emotion.changed"
+    GESTURE_REQUESTED = "gesture.requested"
+    TASK_UPDATED = "task.updated"
+    APPROVAL_REQUESTED = "approval.requested"
+    APPROVAL_RESOLVED = "approval.resolved"
+    ERROR = "error"
+
+
+TURN_SCOPED = {
+    EventType.TURN_STARTED,
+    EventType.TURN_TOKEN,
+    EventType.TURN_ENDED,
+    EventType.SPEECH_STARTED,
+    EventType.SPEECH_AUDIO_CHUNK,
+    EventType.SPEECH_ENDED,
+    EventType.SPEECH_INTERRUPTED,
+}
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Event(BaseModel):
+    """One timeline entry."""
+
+    type: EventType
+    session_id: str = Field(min_length=1)
+    seq: int = Field(ge=0)
+    ts: datetime = Field(default_factory=_now)
+    turn_id: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+    def to_json(self) -> str:
+        return self.model_dump_json()
+
+
+class UnknownSession(KeyError):
+    """Raised when an event targets a session that does not exist."""
+
+
+class EventBus:
+    """In-memory fan-out with per-session monotonic sequence numbers.
+
+    Replaced by a durable store when sessions must survive a restart. The
+    interface stays the same so consumers do not change.
+    """
+
+    def __init__(self) -> None:
+        self._seq: dict[str, int] = defaultdict(int)
+        self._subscribers: dict[str, set[asyncio.Queue[Event]]] = defaultdict(set)
+        self._sessions: set[str] = set()
+        self._lock = asyncio.Lock()
+
+    def open_session(self, session_id: str) -> int:
+        if not session_id:
+            raise ValueError("session_id is required")
+        self._sessions.add(session_id)
+        self._seq.setdefault(session_id, 0)
+        return self._seq[session_id]
+
+    def close_session(self, session_id: str) -> None:
+        self._sessions.discard(session_id)
+        for queue in self._subscribers.pop(session_id, set()):
+            queue.put_nowait(
+                Event(
+                    type=EventType.SESSION_ENDED,
+                    session_id=session_id,
+                    seq=self._next(session_id),
+                )
+            )
+        self._seq.pop(session_id, None)
+
+    def has_session(self, session_id: str) -> bool:
+        return session_id in self._sessions
+
+    def _next(self, session_id: str) -> int:
+        self._seq[session_id] += 1
+        return self._seq[session_id]
+
+    async def publish(
+        self,
+        event_type: EventType,
+        session_id: str,
+        payload: dict[str, Any] | None = None,
+        turn_id: str | None = None,
+    ) -> Event:
+        if not self.has_session(session_id):
+            raise UnknownSession(session_id)
+        if event_type in TURN_SCOPED and not turn_id:
+            raise ValueError(f"{event_type.value} requires turn_id")
+
+        async with self._lock:
+            event = Event(
+                type=event_type,
+                session_id=session_id,
+                seq=self._next(session_id),
+                turn_id=turn_id,
+                payload=payload or {},
+            )
+            for queue in list(self._subscribers[session_id]):
+                queue.put_nowait(event)
+            return event
+
+    def subscribe(self, session_id: str, maxsize: int = 256) -> asyncio.Queue[Event]:
+        queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=maxsize)
+        self._subscribers[session_id].add(queue)
+        return queue
+
+    def unsubscribe(self, session_id: str, queue: asyncio.Queue[Event]) -> None:
+        self._subscribers[session_id].discard(queue)
+
+
+bus = EventBus()

@@ -1,0 +1,72 @@
+# Decisions
+
+Numbered, dated, with the reason. Superseded decisions are struck through and
+kept, not deleted.
+
+## Scope decisions
+
+**D-001 — Clean start.**
+New repository, no code imported from ZeRa v1 or the Jarvis experiment.
+Reason: both carry assumptions that the new architecture rejects. Proven ideas
+travel as decisions, not as source.
+
+**D-002 — ElevenLabs is dropped.**
+Reason: paid TTS/STT violates the cost rule. Voice is sherpa-onnx, Silero VAD,
+WebRTC APM and Kokoro, with Piper as fallback.
+
+**D-003 — OpenClaw is dropped.**
+Reason: it overlaps the assistant runtime. Two runtimes duplicate state, tool
+policies and conversation history. Hermes is the single candidate; if it fails
+its gate, the next decision is made then, not in parallel.
+
+**D-004 — Hermes Agent is the leading runtime candidate, not yet adopted.**
+Adoption requires the Phase 1 proof of concept: streaming, cancellation, tool
+permissions, memory export, hardware fit. No fork until a supported interface
+is proven insufficient.
+
+**D-005 — Persona Engine is the avatar candidate, isolated.**
+Only its Live2D rendering and expression layer is in scope. Its bundled ASR,
+TTS and LLM loop are out of scope. Fallback: a small Cubism Web SDK renderer.
+
+**D-006 — Jarvis and Kyndred are references, not dependencies.**
+They inform interaction patterns and requirements. No code, branding or assets.
+
+## Technical decisions
+
+**D-007 — React + TypeScript + Vite for the UI; Tauri 2 for desktop packaging.**
+Tauri is validated after native audio and avatar integration, not before.
+
+**D-008 — Thin FastAPI adapter between UI and runtime.**
+The adapter coordinates. It does not become a second agent.
+
+**D-009 — One semantic event timeline.**
+Avatar, captions, voice and task state share `session_id` and `seq`. Renderers
+are replaceable because they consume events, not commands.
+
+**D-010 — SQLite + FTS5 first.**
+Postgres and vector search are deferred until a measured need appears.
+
+**D-011 — Local-first voice.**
+Capture, VAD, ASR and TTS run locally. Microphone audio is not sent to a cloud
+voice service.
+
+**D-012 — Continuous capture while voice mode is active.**
+No record/send/play cycle. A visible mute control and a visible capture state
+are mandatory.
+
+**D-013 — Barge-in is a hard requirement.**
+A speaking user stops playback promptly. Turn IDs make stale audio unplayable.
+
+**D-014 — Permissions are declared per tool, enforced in code.**
+Read, change, network, execute, approval, reversibility, audit. Least privilege.
+
+**D-015 — Self-improvement proposes; it never self-applies.**
+Draft, test in sandbox, show diff, require approval.
+
+## Open decision records
+
+**D-016 — Hermes vs an alternative runtime.** Pending Phase 1.
+**D-017 — Avatar renderer path.** Pending Phase 3 isolation test.
+**D-018 — Desktop shell.** Pending native audio and avatar tests.
+**D-019 — Android PWA vs native.** Pending browser capability tests.
+**D-020 — Whether semantic memory is needed.** Pending retrieval evaluation.

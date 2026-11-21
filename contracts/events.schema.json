@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hera.local/contracts/events.schema.json",
+  "title": "Hera event contract",
+  "description": "One semantic timeline for UI, avatar, voice and task surfaces. Renderers translate these events; they never decide behaviour.",
+  "type": "object",
+  "required": ["type", "session_id", "seq", "ts"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "session.started",
+        "session.ended",
+        "turn.started",
+        "turn.token",
+        "turn.ended",
+        "avatar.state",
+        "caption.updated",
+        "speech.started",
+        "speech.audio_chunk",
+        "speech.ended",
+        "speech.interrupted",
+        "emotion.changed",
+        "gesture.requested",
+        "task.updated",
+        "approval.requested",
+        "approval.resolved",
+        "error"
+      ]
+    },
+    "session_id": { "type": "string", "minLength": 1 },
+    "turn_id": {
+      "type": "string",
+      "description": "Present on every turn-scoped event. Stale turn IDs must be dropped by consumers."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Monotonic per session. Consumers detect gaps and reorder."
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601, UTC."
+    },
+    "payload": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "avatar.state" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "enum": ["idle", "listening", "thinking", "speaking", "interrupted", "working", "error"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "turn.token" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["text"],
+            "properties": { "text": { "type": "string" } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "emotion.changed" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["emotion"],
+            "properties": {
+              "emotion": { "type": "string" },
+              "intensity": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "speech.audio_chunk" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["format", "data"],
+            "properties": {
+              "format": { "enum": ["mp3", "wav", "pcm"] },
+              "data": { "type": "string", "description": "Base64 for JSON transport; binary on dedicated streams." },
+              "duration_ms": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "approval.requested" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["approval_id", "action", "expires_at"],
+            "properties": {
+              "approval_id": { "type": "string" },
+              "action": { "type": "string" },
+              "detail": { "type": "string" },
+              "expires_at": { "type": "string", "format": "date-time" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

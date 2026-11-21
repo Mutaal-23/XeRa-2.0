@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState } from "react";
+import type { AvatarState, HeraEvent, Turn } from "./events";
+
+export interface Timeline {
+  connected: boolean;
+  state: AvatarState;
+  turns: Turn[];
+  lastSeq: number;
+  emotion: string | null;
+}
+
+const EMPTY: Timeline = {
+  connected: false,
+  state: "idle",
+  turns: [],
+  lastSeq: 0,
+  emotion: null,
+};
+
+function reduce(timeline: Timeline, event: HeraEvent): Timeline {
+  // A late chunk from a cancelled turn must never render.
+  if (event.seq <= timeline.lastSeq) return timeline;
+
+  const next: Timeline = { ...timeline, lastSeq: event.seq };
+
+  switch (event.type) {
+    case "avatar.state": {
+      const state = event.payload.state as AvatarState | undefined;
+      if (state) next.state = state;
+      break;
+    }
+    case "emotion.changed": {
+      const emotion = event.payload.emotion;
+      if (typeof emotion === "string") next.emotion = emotion;
+      break;
+    }
+    case "turn.started": {
+      if (!event.turn_id) break;
+      next.turns = [
+        ...timeline.turns,
+        { id: event.turn_id, text: "", done: false },
+      ];
+      break;
+    }
+    case "turn.token": {
+      if (!event.turn_id) break;
+      const text = String(event.payload.text ?? "");
+      next.turns = timeline.turns.map((turn) =>
+        turn.id === event.turn_id ? { ...turn, text: turn.text + text } : turn,
+      );
+      break;
+    }
+    case "turn.ended": {
+      if (!event.turn_id) break;
+      next.turns = timeline.turns.map((turn) =>
+        turn.id === event.turn_id ? { ...turn, done: true } : turn,
+      );
+      break;
+    }
+    default:
+      break;
+  }
+
+  return next;
+}
+
+export function useTimeline(sessionId: string | null): Timeline {
+  const [timeline, setTimeline] = useState<Timeline>(EMPTY);
+  const sourceRef = useRef<EventSource | null>(null);
+
+  useEffect(() => {
+    if (!sessionId) {
+      setTimeline(EMPTY);
+      return;
+    }
+
+    const source = new EventSource(
+      `/api/v1/sessions/${sessionId}/events`,
+    );
+    sourceRef.current = source;
+
+    const handle = (message: Event) => {
+      const data = (message as MessageEvent<string>).data;
+      try {
+        const event = JSON.parse(data) as HeraEvent;
+        setTimeline((current) => reduce(current, event));
+      } catch {
+        // A malformed frame is a bug; ignore it rather than crash the timeline.
+      }
+    };
+
+    source.onopen = () => setTimeline((current) => ({ ...current, connected: true }));
+
+    const types: HeraEvent["type"][] = [
+      "session.started",
+      "turn.started",
+      "turn.token",
+      "turn.ended",
+      "avatar.state",
+      "caption.updated",
+      "speech.started",
+      "speech.ended",
+      "speech.interrupted",
+      "emotion.changed",
+      "task.updated",
+      "approval.requested",
+      "error",
+    ];
+    for (const type of types) source.addEventListener(type, handle);
+
+    source.onerror = () => setTimeline((current) => ({ ...current, connected: false }));
+
+    return () => {
+      source.close();
+      sourceRef.current = null;
+    };
+  }, [sessionId]);
+
+  return timeline;
+}

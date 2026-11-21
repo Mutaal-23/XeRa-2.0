@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Local state
+*.db
+*.db-wal
+*.db-shm
+data/
+.env
+.env.*
+!.env.example
+
+# Models and media (never commit)
+models/
+assets/voice/
+*.onnx
+*.gguf
+*.vrm
+*.wav
+*.mp3
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
