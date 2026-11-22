@@ -33,13 +33,8 @@ _SCRATCH = "scratch"  # nothing personal
 class TurnPlan:
     agent: str
     mode: Mode
-    system: str
-    user: str
+    messages: list[Message]
     reasoning_effort: str | None = None
-
-    @property
-    def messages(self) -> list[Message]:
-        return [Message("system", self.system), Message("user", self.user)]
 
 
 def build_plan(
@@ -50,8 +45,14 @@ def build_plan(
     agent: str = "hera",
     mode: Mode = Mode.NORMAL,
     reasoning_effort: str | None = None,
+    history: list[tuple[str, str]] | None = None,
 ) -> TurnPlan:
-    """Plan a turn: persona + profile in the system, recall in the turn."""
+    """Plan a turn: persona + profile in the system, recall and history in the turn.
+
+    History is trimmed by privacy scope: full keeps a window, task keeps a small
+    one, scratch keeps none. It is injected between the system prompt and the
+    current question so the model sees the conversation in order.
+    """
     spec = get_agent(agent)
     scope = spec.privacy_scope
 
@@ -71,11 +72,23 @@ def build_plan(
             block = "Relevant memory:\n" + "\n".join(f"- {entry}" for entry in recalled)
             user = f"{block}\n\n{user}"
 
+    # History: keep the newest N turns, oldest first in the message list.
+    window = list(history or [])
+    if scope == _FULL:
+        window = window[-20:]
+    elif scope == _TASK:
+        window = window[-4:]
+    else:
+        window = []
+
+    messages = [Message("system", system)]
+    messages.extend(Message(role, content) for role, content in window)
+    messages.append(Message("user", user))
+
     return TurnPlan(
         agent=agent,
         mode=mode,
-        system=system,
-        user=user,
+        messages=messages,
         reasoning_effort=reasoning_effort,
     )
 
@@ -88,8 +101,10 @@ async def run_turn(
     emit: Emit,
     question: str,
     model: str,
+    session_id: str,
 ) -> str:
     """Stream a planned turn, emitting token events and writing the audit trail."""
+    memory.message_add(session_id, "user", "user", question)
     started = time.monotonic()
     chunks: list[str] = []
     ok = True
@@ -103,6 +118,7 @@ async def run_turn(
     finally:
         answer = "".join(chunks)
         elapsed = time.monotonic() - started
+        memory.message_add(session_id, plan.agent, "assistant", answer)
         memory.outbound_record(
             lane=plan.agent,
             agent=plan.agent,

@@ -71,6 +71,7 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
         agent=body.agent,
         mode=_mode(body.mode),
         reasoning_effort=body.reasoning_effort,
+        history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
     )
 
     frames: asyncio.Queue[str] = asyncio.Queue()
@@ -94,6 +95,7 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
                     emit=publish,
                     question=body.text,
                     model=provider.model,
+                    session_id=body.session_id,
                 )
                 await publish(EventType.TURN_ENDED, {})
             except Exception as exc:

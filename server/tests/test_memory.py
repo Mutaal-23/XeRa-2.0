@@ -87,3 +87,28 @@ def test_audit_chain_detects_tampering() -> None:
     m.conn.execute("UPDATE audit SET subject = 'city=Karachi' WHERE id = 1")
     m.conn.commit()
     assert m.verify_audit_chain() is False
+
+
+def test_recent_messages_returns_chronological_and_scoped() -> None:
+    m = store()
+    m.message_add("s1", "user", "user", "hi")
+    m.message_add("s1", "hera", "assistant", "hey")
+    m.message_add("s1", "xeno", "assistant", "stack trace done")  # other agent
+    m.message_add("s1", "user", "user", "thanks")
+
+    hera = m.recent_messages("s1", agent="hera")
+    assert hera == [("user", "hi"), ("assistant", "hey"), ("user", "thanks")]
+
+    xeno = m.recent_messages("s1", agent="xeno")
+    assert xeno == [("user", "hi"), ("assistant", "stack trace done"), ("user", "thanks")]
+
+
+def test_recent_messages_trims_to_limit_and_chars() -> None:
+    m = store()
+    for i in range(25):
+        m.message_add("s1", "user", "user", f"msg-{i}")
+    rows = m.recent_messages("s1", limit=5, agent="hera")
+    assert [content for _, content in rows] == [f"msg-{i}" for i in range(20, 25)]
+
+    m.message_add("s1", "user", "user", "x" * 5000)
+    assert len(m.recent_messages("s1", limit=1, agent="hera")[0][1]) == 2000

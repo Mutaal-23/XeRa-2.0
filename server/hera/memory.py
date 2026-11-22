@@ -61,6 +61,17 @@ CREATE TABLE IF NOT EXISTS journal (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS journal_fts USING fts5(entry);
 
 CREATE TABLE IF NOT EXISTS outbound (
@@ -252,6 +263,41 @@ class MemoryStore:
             kept.append(entry)
             if len(kept) == limit:
                 break
+        return kept
+
+    # -- conversation history -------------------------------------------------
+
+    def message_add(self, session_id: str, agent: str, role: str, content: str) -> int:
+        cur = self.conn.execute(
+            "INSERT INTO messages (session_id, agent, role, content) VALUES (?, ?, ?, ?)",
+            (session_id, agent, role, content),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def recent_messages(
+        self, session_id: str, limit: int = 20, agent: str | None = None, max_chars: int = 2000
+    ) -> list[tuple[str, str]]:
+        """Chronological (oldest first) recent history for a session.
+
+        ``agent`` scopes the history to one agent's conversation: its own
+        assistant turns plus the shared user turns. ``None`` returns everything.
+        """
+        if agent is None:
+            rows = self.conn.execute(
+                "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                """
+                SELECT role, content FROM messages
+                WHERE session_id = ? AND (agent = ? OR agent = 'user')
+                ORDER BY id DESC LIMIT ?
+                """,
+                (session_id, agent, limit),
+            ).fetchall()
+        kept = [(r["role"], r["content"][:max_chars]) for r in reversed(rows)]
         return kept
 
     # -- outbound audit -------------------------------------------------------
