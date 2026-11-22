@@ -11,9 +11,11 @@ The key is never logged and never placed in the request body.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 
 import httpx
@@ -162,3 +164,28 @@ class OpenAICompatible:
                     yield content
         finally:
             response.close()
+
+    async def astream(
+        self, messages: list[Message], *, reasoning_effort: str | None = None
+    ) -> AsyncIterator[str]:
+        """Async view of ``stream``: runs the blocking call in a thread so the
+        event loop stays responsive while tokens are produced."""
+        queue: asyncio.Queue[str | BaseException | None] = asyncio.Queue()
+
+        def produce() -> None:
+            try:
+                for delta in self.stream(messages, reasoning_effort=reasoning_effort):
+                    queue.put_nowait(delta)
+            except BaseException as exc:  # noqa: BLE001
+                queue.put_nowait(exc)
+            finally:
+                queue.put_nowait(None)
+
+        threading.Thread(target=produce, daemon=True).start()
+        while True:
+            item = await queue.get()
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item

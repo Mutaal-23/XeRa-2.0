@@ -1,0 +1,67 @@
+# API contract
+
+The integration service exposes one contract for every client. Local by
+default: it binds to `127.0.0.1`.
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | liveness + capability report (no secrets) |
+| GET | `/ready` | readiness |
+| POST | `/api/v1/sessions` | create a session |
+| DELETE | `/api/v1/sessions/{id}` | close a session |
+| GET | `/api/v1/sessions/{id}/events` | SSE timeline (avatar, captions, presence) |
+| POST | `/api/v1/turns` | ask a turn, stream the answer as SSE |
+| GET | `/api/v1/turns/agents` | list answerable agents |
+
+## Sessions
+
+```http
+POST /api/v1/sessions
+{"client": "web"}
+
+201
+{"session_id": "ses_…", "created_at": "…", "client": "web", "runtime": "none"}
+```
+
+## Turns
+
+```http
+POST /api/v1/turns
+{"session_id": "ses_…", "text": "…", "agent": "hera", "mode": "normal"}
+```
+
+`agent` defaults to `hera`; also `xeno`, `forge`, `sage`, `lens`.
+`mode` is `normal` | `work` | `gentle`.
+`reasoning_effort` is optional (`low` | `high`) and overrides the lane default.
+
+The response is Server-Sent Events:
+
+```
+event: turn.started
+data: {"type":"turn.started","session_id":"…","seq":2,"turn_id":"…","payload":{}}
+
+event: turn.token
+data: {"type":"turn.token",…,"payload":{"text":"Hello"}}
+
+event: turn.ended
+data: {"type":"turn.ended",…}
+```
+
+Consume **either** this stream or the session events stream for the same turn,
+not both.
+
+## Events
+
+Every event carries `type`, `session_id`, `seq`, `ts`. Turn events carry
+`turn_id`. A consumer drops events whose `turn_id` is stale (an interrupted
+turn). See `contracts/events.schema.json` for the full type list.
+
+## Rules
+
+- The client renders and captures; behaviour lives on the server.
+- A provider call is recorded in the audit ledger before an answer is shown.
+- Personal context is injected only for agents whose privacy scope allows it
+  (Hera full, Xeno task, interns scratch).
+- Secrets never appear in a response.
