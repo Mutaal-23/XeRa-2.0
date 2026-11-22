@@ -1,0 +1,313 @@
+"""Memory: the store that makes her feel real.
+
+SQLite + FTS5. Facts are retired, never edited. Aliases are merged at read
+time. Every outbound call is recorded before an answer is shown. The audit log
+is hash-chained.
+
+The owner is the only entity that matters for a personal companion; the schema
+generalises so other people and things can be remembered too.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+GENESIS = hashlib.sha256(b"xera-genesis").hexdigest()
+
+_WORDS = re.compile(r"[a-zA-Z0-9]+")
+_STOPWORDS = {
+    "the", "and", "for", "are", "was", "were", "what", "when", "where", "which",
+    "with", "this", "that", "then", "than", "them", "they", "have", "has", "had",
+    "did", "does", "doing", "about", "your", "you", "its", "his", "her", "our",
+    "out", "get", "got", "will", "would", "could", "should", "can", "just",
+}
+
+_SCHEMA = """
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+
+CREATE TABLE IF NOT EXISTS entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL DEFAULT 'person',
+    name TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS aliases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    alias TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS facts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    attribute TEXT NOT NULL,
+    value TEXT NOT NULL,
+    valid_from TEXT NOT NULL DEFAULT (datetime('now')),
+    valid_to TEXT,
+    source TEXT NOT NULL DEFAULT 'explicit',
+    confidence REAL NOT NULL DEFAULT 1.0
+);
+
+CREATE TABLE IF NOT EXISTS journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL DEFAULT 'hera',
+    entry TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS journal_fts USING fts5(entry);
+
+CREATE TABLE IF NOT EXISTS outbound (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL DEFAULT (datetime('now')),
+    lane TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    model TEXT NOT NULL,
+    question_sha TEXT NOT NULL,
+    answer_chars INTEGER NOT NULL,
+    ok INTEGER NOT NULL,
+    seconds REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL DEFAULT (datetime('now')),
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    prev_hash TEXT NOT NULL,
+    hash TEXT NOT NULL
+);
+"""
+
+
+@dataclass
+class Fact:
+    id: int
+    attribute: str
+    value: str
+    source: str
+    confidence: float
+
+
+class MemoryStore:
+    def __init__(self, path: str | Path = ":memory:") -> None:
+        self.conn = sqlite3.connect(str(path))
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(_SCHEMA)
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    # -- entities and aliases -------------------------------------------------
+
+    def add_entity(self, name: str, kind: str = "person") -> int:
+        cur = self.conn.execute(
+            "INSERT INTO entities (name, kind) VALUES (?, ?)", (name, kind)
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def add_alias(self, entity_id: int, alias: str) -> None:
+        self.conn.execute(
+            "INSERT INTO aliases (entity_id, alias) VALUES (?, ?)", (entity_id, alias)
+        )
+        self.conn.commit()
+
+    def resolve(self, name: str) -> int | None:
+        """Resolve a name or alias to a canonical entity id, or None."""
+        row = self.conn.execute(
+            """
+            SELECT e.id FROM entities e
+            WHERE e.name = ?
+            UNION
+            SELECT a.entity_id FROM aliases a WHERE a.alias = ?
+            LIMIT 1
+            """,
+            (name, name),
+        ).fetchone()
+        return row["id"] if row else None
+
+    def aliases_of(self, entity_id: int) -> list[str]:
+        rows = self.conn.execute(
+            "SELECT alias FROM aliases WHERE entity_id = ? ORDER BY alias", (entity_id,)
+        ).fetchall()
+        return [r["alias"] for r in rows]
+
+    # -- facts (retire, never edit) ------------------------------------------
+
+    def add_fact(
+        self,
+        entity_id: int,
+        attribute: str,
+        value: str,
+        source: str = "explicit",
+        confidence: float = 1.0,
+    ) -> int:
+        cur = self.conn.execute(
+            """
+            INSERT INTO facts (entity_id, attribute, value, source, confidence)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (entity_id, attribute, value, source, confidence),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def retire_fact(self, fact_id: int) -> None:
+        """A fact is superseded by setting valid_to; it is never deleted."""
+        self.conn.execute(
+            "UPDATE facts SET valid_to = datetime('now') WHERE id = ?", (fact_id,)
+        )
+        self.conn.commit()
+
+    def correct_fact(self, fact_id: int, new_value: str, source: str = "correction") -> int:
+        """Retire the old fact and write the corrected one."""
+        old = self.conn.execute(
+            "SELECT entity_id, attribute FROM facts WHERE id = ?", (fact_id,)
+        ).fetchone()
+        if old is None:
+            raise KeyError(fact_id)
+        self.retire_fact(fact_id)
+        return self.add_fact(old["entity_id"], old["attribute"], new_value, source=source)
+
+    def current_facts(self, entity_id: int) -> list[Fact]:
+        rows = self.conn.execute(
+            """
+            SELECT id, attribute, value, source, confidence FROM facts
+            WHERE entity_id = ? AND valid_to IS NULL
+            ORDER BY id
+            """,
+            (entity_id,),
+        ).fetchall()
+        return [
+            Fact(r["id"], r["attribute"], r["value"], r["source"], r["confidence"])
+            for r in rows
+        ]
+
+    def profile(self, entity: str = "user") -> list[Fact]:
+        """Current facts for an entity, resolved through aliases."""
+        entity_id = self.resolve(entity)
+        if entity_id is None:
+            return []
+        return self.current_facts(entity_id)
+
+    # -- journal and recall ----------------------------------------------------
+
+    def journal_add(self, entry: str, agent_id: str = "hera") -> int:
+        cur = self.conn.execute(
+            "INSERT INTO journal (agent_id, entry) VALUES (?, ?)", (agent_id, entry)
+        )
+        # Keep the FTS index in step with the single write path.
+        self.conn.execute("INSERT INTO journal_fts (entry) VALUES (?)", (entry,))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def recall(self, question: str, limit: int = 2) -> list[str]:
+        """Keyword recall over the journal, skipping the echo and capping size.
+
+        An entry that contains the question itself is her own answer written a
+        moment ago; feeding it back turns a wrong answer into "evidence".
+        """
+        q = question.strip()
+        if not q:
+            return []
+
+        tokens = [t for t in _WORDS.findall(q.lower()) if t not in _STOPWORDS]
+        if not tokens:
+            return []
+
+        # OR the significant words. Order is decided by FTS5 rank-free match,
+        # then trimmed by recency and the echo guard below.
+        query = " OR ".join(f'"{t}"' for t in tokens)
+        try:
+            rows = self.conn.execute(
+                """
+                SELECT entry FROM journal_fts
+                WHERE journal_fts MATCH ?
+                ORDER BY rowid DESC LIMIT ?
+                """,
+                (query, limit * 8),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+
+        kept: list[str] = []
+        for row in rows:
+            entry = row["entry"]
+            if q in entry:
+                # skip the echo: her own answer, not a memory.
+                continue
+            if len(entry) > 300:
+                entry = entry[:300] + "…"
+            kept.append(entry)
+            if len(kept) == limit:
+                break
+        return kept
+
+    # -- outbound audit -------------------------------------------------------
+
+    def outbound_record(
+        self,
+        *,
+        lane: str,
+        agent: str,
+        model: str,
+        question: str,
+        answer_chars: int,
+        ok: bool,
+        seconds: float,
+    ) -> int:
+        cur = self.conn.execute(
+            """
+            INSERT INTO outbound (lane, agent, model, question_sha, answer_chars, ok, seconds)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                lane,
+                agent,
+                model,
+                hashlib.sha256(question.encode()).hexdigest(),
+                answer_chars,
+                1 if ok else 0,
+                seconds,
+            ),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    # -- audit (hash-chained) --------------------------------------------------
+
+    def _last_hash(self) -> str:
+        row = self.conn.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()
+        return row["hash"] if row else GENESIS
+
+    def audit_append(self, actor: str, action: str, subject: str) -> str:
+        prev = self._last_hash()
+        ts = self.conn.execute("SELECT datetime('now') AS t").fetchone()["t"]
+        digest = hashlib.sha256(f"{prev}{ts}{actor}{action}{subject}".encode()).hexdigest()
+        self.conn.execute(
+            "INSERT INTO audit (ts, actor, action, subject, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?)",
+            (ts, actor, action, subject, prev, digest),
+        )
+        self.conn.commit()
+        return digest
+
+    def verify_audit_chain(self) -> bool:
+        rows = self.conn.execute("SELECT * FROM audit ORDER BY id").fetchall()
+        prev = GENESIS
+        for row in rows:
+            expect = hashlib.sha256(
+                f"{prev}{row['ts']}{row['actor']}{row['action']}{row['subject']}".encode()
+            ).hexdigest()
+            if row["hash"] != expect or row["prev_hash"] != prev:
+                return False
+            prev = row["hash"]
+        return True
