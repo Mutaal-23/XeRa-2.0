@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from hera.agents import get as get_agent
+from hera.classify import detect_mode, detect_reasoning
 from hera.events import Event, EventType, bus
 from hera.lanes import build as build_lane
 from hera.orchestration import build_plan, new_turn_id, run_turn
@@ -34,7 +35,7 @@ class TurnRequest(BaseModel):
     session_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
     agent: str = "hera"
-    mode: str = "normal"
+    mode: str | None = None
     reasoning_effort: str | None = None
 
 
@@ -64,13 +65,16 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
     persona = get_persona()
     turn_id = new_turn_id()
 
+    mode = _mode(body.mode) if body.mode else detect_mode(body.text)
+    reasoning = body.reasoning_effort if body.reasoning_effort else detect_reasoning(body.text)
+
     plan = build_plan(
         question=body.text,
         persona=persona,
         memory=memory,
         agent=body.agent,
-        mode=_mode(body.mode),
-        reasoning_effort=body.reasoning_effort,
+        mode=mode,
+        reasoning_effort=reasoning,
         history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
     )
 
