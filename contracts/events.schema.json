@@ -12,6 +12,7 @@
         "session.started",
         "session.ended",
         "turn.started",
+        "turn.stage",
         "turn.token",
         "turn.ended",
         "avatar.state",
@@ -59,6 +60,21 @@
               "state": {
                 "enum": ["idle", "listening", "thinking", "speaking", "interrupted", "working", "error"]
               }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "turn.stage" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["stage", "model"],
+            "properties": {
+              "stage": { "enum": ["thinking", "speaking"] },
+              "model": { "type": "string", "description": "Which lane is active for this stage." }
             }
           }
         }

@@ -21,6 +21,7 @@ class EventType(str, Enum):
     SESSION_STARTED = "session.started"
     SESSION_ENDED = "session.ended"
     TURN_STARTED = "turn.started"
+    TURN_STAGE = "turn.stage"
     TURN_TOKEN = "turn.token"
     TURN_ENDED = "turn.ended"
     AVATAR_STATE = "avatar.state"
@@ -41,6 +42,7 @@ class EventType(str, Enum):
 
 TURN_SCOPED = {
     EventType.TURN_STARTED,
+    EventType.TURN_STAGE,
     EventType.TURN_TOKEN,
     EventType.TURN_ENDED,
     EventType.SPEECH_STARTED,

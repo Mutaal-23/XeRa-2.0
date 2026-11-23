@@ -145,3 +145,97 @@ def test_run_turn_records_failure_as_not_ok() -> None:
 
 def test_new_turn_id_is_unique() -> None:
     assert new_turn_id() != new_turn_id()
+
+
+def test_brain_plan_omits_persona() -> None:
+    m = _memory_with_user()
+    plan = build_plan(question="explain", persona=persona, memory=m, kind="brain")
+    sys = _system(plan)
+    assert "Your voice:" not in sys
+    assert "You are Hera" not in sys
+    # Facts are still available to the brain.
+    assert "city: Lahore" in sys
+
+
+def test_brain_plan_trims_history_to_six() -> None:
+    m = _memory_with_user()
+    history = [("user", f"m{i}") for i in range(30)]
+    plan = build_plan(question="now", persona=persona, memory=m, history=history, kind="brain")
+    assert len(plan.messages) == 8  # system + 6 kept + current user
+
+
+def test_voice_plan_injects_brief() -> None:
+    m = _memory_with_user()
+    plan = build_plan(question="q", persona=persona, memory=m, kind="voice", brief="FACT: 42")
+    sys = _system(plan)
+    assert "Reasoning brief" in sys
+    assert "FACT: 42" in sys
+    assert "reproduce any code blocks" in sys
+
+
+def test_should_consult() -> None:
+    from hera.orchestration import should_consult
+
+    assert should_consult(agent="hera", mode=Mode.WORK, reasoning="low") is True
+    assert should_consult(agent="hera", mode=Mode.NORMAL, reasoning="high") is True
+    assert should_consult(agent="hera", mode=Mode.GENTLE, reasoning="low") is False
+    assert should_consult(agent="xeno", mode=Mode.WORK, reasoning="high") is False
+
+
+def test_resolve_routing_auto_and_fallbacks() -> None:
+    from hera.orchestration import resolve_routing
+
+    r = resolve_routing(
+        mode=Mode.GENTLE, reasoning="low", route="auto",
+        brain_ready=True, voice_ready=True,
+    )
+    assert (r.action, r.degraded) == ("voice", False)
+
+    r = resolve_routing(
+        mode=Mode.WORK, reasoning="low", route="auto",
+        brain_ready=True, voice_ready=True,
+    )
+    assert (r.action, r.degraded) == ("consult", False)
+
+    r = resolve_routing(
+        mode=Mode.WORK, reasoning="low", route="auto",
+        brain_ready=True, voice_ready=False,
+    )
+    assert (r.action, r.degraded) == ("brain", True)
+
+    r = resolve_routing(
+        mode=Mode.WORK, reasoning="low", route="auto",
+        brain_ready=False, voice_ready=True,
+    )
+    assert (r.action, r.degraded) == ("voice", True)
+
+    r = resolve_routing(
+        mode=Mode.NORMAL, reasoning="low", route="brain",
+        brain_ready=True, voice_ready=True,
+    )
+    assert (r.action, r.degraded) == ("brain", False)
+
+    r = resolve_routing(
+        mode=Mode.NORMAL, reasoning="low", route="auto",
+        brain_ready=False, voice_ready=False,
+    )
+    assert r.action == "none"
+
+
+def test_record_brief_is_not_journalled_or_messaged() -> None:
+    from hera.orchestration import record_brief
+
+    m = _memory_with_user()
+    record_brief(
+        memory=m, question="q", brief="SECRET DRAFT", model="brain-model",
+        ok=True, seconds=1.0,
+    )
+
+    assert m.recent_messages("ses_1", agent="hera") == []
+    rows = m.conn.execute("SELECT entry FROM journal").fetchall()
+    assert not any("SECRET DRAFT" in r["entry"] for r in rows)
+
+    outbound = m.conn.execute("SELECT * FROM outbound").fetchone()
+    assert outbound["lane"] == "hera-brain"
+    assert outbound["answer_chars"] == len("SECRET DRAFT")
+    assert m.verify_audit_chain() is True

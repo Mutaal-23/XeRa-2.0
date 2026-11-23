@@ -43,12 +43,22 @@ class Lane:
 
 
 def configured(config: Settings | None = None) -> dict[str, Lane]:
-    """The lane map. Keys are agent names, matching ``config/agents.yaml``."""
+    """The lane map. Keys are agent/lane names, matching ``config/agents.yaml``.
+
+    Hera has two lanes: ``hera`` (voice, Infermatic) renders the reply you read
+    and hear; ``hera-brain`` (OpenCode Go) reasons, decides and extracts memory.
+    """
     config = config or settings
     openrouter_key = config.openrouter_api_key.get_secret_value()
     return {
         "hera": Lane(
-            "hera",
+            "hera-voice",
+            config.infermatic_base_url,
+            config.hera_voice_model,
+            config.infermatic_api_key.get_secret_value(),
+        ),
+        "hera-brain": Lane(
+            "hera-brain",
             config.llm_base_url,
             config.llm_model,
             config.llm_api_key.get_secret_value(),

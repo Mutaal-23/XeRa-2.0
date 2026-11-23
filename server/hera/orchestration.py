@@ -28,6 +28,22 @@ _FULL = "full"   # facts + recall
 _TASK = "task"   # recall only (task-scoped), no personal facts
 _SCRATCH = "scratch"  # nothing personal
 
+# The brain plans and answers; it never adopts the persona. RP examples would
+# degrade reasoning, so the brain system prompt is neutral and carries none.
+BRAIN_SYSTEM = (
+    "You are the reasoning core of a personal AI companion.\n"
+    "Answer factually, precisely and completely. Do not roleplay or adopt a persona.\n"
+    "When the answer contains code, put each code block in triple backticks.\n"
+    "State only what you can support; do not invent facts."
+)
+
+# Injected into the voice system prompt when the brain has already reasoned.
+_VOICE_BRIEF_NOTE = (
+    "Reasoning brief — the facts and answer you must convey.\n"
+    "Do not contradict it, do not add new facts, and reproduce any code blocks "
+    "exactly as written.\n"
+)
+
 
 @dataclass
 class TurnPlan:
@@ -35,6 +51,7 @@ class TurnPlan:
     mode: Mode
     messages: list[Message]
     reasoning_effort: str | None = None
+    kind: str = "voice"  # "voice" (persona) or "brain" (neutral reasoning)
 
 
 def build_plan(
@@ -46,17 +63,25 @@ def build_plan(
     mode: Mode = Mode.NORMAL,
     reasoning_effort: str | None = None,
     history: list[tuple[str, str]] | None = None,
+    kind: str = "voice",
+    brief: str | None = None,
 ) -> TurnPlan:
     """Plan a turn: persona + profile in the system, recall and history in the turn.
 
-    History is trimmed by privacy scope: full keeps a window, task keeps a small
-    one, scratch keeps none. It is injected between the system prompt and the
-    current question so the model sees the conversation in order.
+    ``kind="brain"`` builds a neutral reasoning prompt (no persona examples).
+    ``kind="voice"`` builds the persona prompt and, when ``brief`` is given,
+    attaches the brain's reasoning as authoritative context to render.
     """
     spec = get_agent(agent)
     scope = spec.privacy_scope
 
-    system = compile_system(persona, mode)
+    if kind == "brain":
+        system = BRAIN_SYSTEM
+    else:
+        system = compile_system(persona, mode)
+        if brief:
+            system = f"{system}\n\n{_VOICE_BRIEF_NOTE}{brief}"
+
     if scope == _FULL:
         facts = memory.profile("user")
         if facts:
@@ -75,7 +100,7 @@ def build_plan(
     # History: keep the newest N turns, oldest first in the message list.
     window = list(history or [])
     if scope == _FULL:
-        window = window[-20:]
+        window = window[-6:] if kind == "brain" else window[-20:]
     elif scope == _TASK:
         window = window[-4:]
     else:
@@ -90,7 +115,53 @@ def build_plan(
         mode=mode,
         messages=messages,
         reasoning_effort=reasoning_effort,
+        kind=kind,
     )
+
+
+def should_consult(*, agent: str, mode: Mode, reasoning: str | None) -> bool:
+    """Does this turn need the brain to reason before the voice speaks?"""
+    if agent != "hera":
+        return False
+    return mode is Mode.WORK or reasoning == "high"
+
+
+@dataclass(frozen=True)
+class Routing:
+    action: str  # "voice" | "brain" | "consult" | "none"
+    degraded: bool
+
+
+def resolve_routing(
+    *,
+    mode: Mode,
+    reasoning: str | None,
+    route: str,
+    brain_ready: bool,
+    voice_ready: bool,
+) -> Routing:
+    """Pick Hera's path for a turn, degrading gracefully when a lane is missing.
+
+    ``route`` is an explicit override (``voice`` / ``brain``); ``auto`` decides
+    from mode and reasoning. Missing lanes never kill a turn — they degrade.
+    """
+    if not brain_ready and not voice_ready:
+        return Routing("none", False)
+
+    if route == "brain":
+        return Routing("brain", False) if brain_ready else Routing("voice", True)
+    if route == "voice":
+        return Routing("voice", False) if voice_ready else Routing("brain", True)
+
+    # auto
+    consult = should_consult(
+        agent="hera", mode=mode, reasoning=reasoning
+    )
+    if consult:
+        if brain_ready and voice_ready:
+            return Routing("consult", False)
+        return Routing("brain", True) if brain_ready else Routing("voice", True)
+    return Routing("voice", False) if voice_ready else Routing("brain", True)
 
 
 async def run_turn(
@@ -102,9 +173,18 @@ async def run_turn(
     question: str,
     model: str,
     session_id: str,
+    lane: str | None = None,
+    persist_user: bool = True,
 ) -> str:
-    """Stream a planned turn, emitting token events and writing the audit trail."""
-    memory.message_add(session_id, "user", "user", question)
+    """Stream a planned turn, emitting token events and writing the audit trail.
+
+    ``lane`` names the provider lane in the outbound ledger (defaults to the
+    agent). ``persist_user`` is False when the caller already recorded the
+    user's message, so a consult turn writes it exactly once.
+    """
+    lane = lane or plan.agent
+    if persist_user:
+        memory.message_add(session_id, "user", "user", question)
     started = time.monotonic()
     chunks: list[str] = []
     ok = True
@@ -120,7 +200,7 @@ async def run_turn(
         elapsed = time.monotonic() - started
         memory.message_add(session_id, plan.agent, "assistant", answer)
         memory.outbound_record(
-            lane=plan.agent,
+            lane=lane,
             agent=plan.agent,
             model=model,
             question=question,
@@ -131,6 +211,30 @@ async def run_turn(
         memory.journal_add(f"user: {question}\n{plan.agent}: {answer}", agent_id=plan.agent)
         memory.audit_append(plan.agent, "turn", question[:120])
     return answer
+
+
+def record_brief(
+    *,
+    memory: MemoryStore,
+    question: str,
+    brief: str,
+    model: str,
+    ok: bool,
+    seconds: float,
+) -> None:
+    """Record a brain brief in the ledger and audit trail, never in messages or
+    the journal — the journal feeds nightly extraction, and a brief is not a
+    conversation fact."""
+    memory.outbound_record(
+        lane="hera-brain",
+        agent="hera",
+        model=model,
+        question=question,
+        answer_chars=len(brief),
+        ok=ok,
+        seconds=seconds,
+    )
+    memory.audit_append("hera-brain", "brief", question[:120])
 
 
 def new_turn_id() -> str:

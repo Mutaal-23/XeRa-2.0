@@ -14,17 +14,30 @@ CONFIG = Settings(
     lens_model="nvidia/nemotron-3.5-super-vl:free",
     groq_api_key="groq_key",  # type: ignore[arg-type]
     xeno_model="openai/gpt-oss-120b",
+    infermatic_api_key="inf_key",  # type: ignore[arg-type]
+    infermatic_base_url="https://api.infermatic.ai/v1",
+    hera_voice_model="TheDrummer/Cydonia-24B-v4.3",
 )
 
 
-def test_five_lanes_are_configured() -> None:
+def test_six_lanes_are_configured() -> None:
     lanes = configured(CONFIG)
-    assert set(lanes) == {"hera", "xeno", "forge", "sage", "lens"}
+    assert set(lanes) == {"hera", "hera-brain", "xeno", "forge", "sage", "lens"}
 
 
-def test_hera_lane_carries_session_and_reasoning() -> None:
+def test_hera_voice_lane_uses_infermatic() -> None:
     lane = configured(CONFIG)["hera"]
+    assert lane.model == "TheDrummer/Cydonia-24B-v4.3"
+    assert lane.base_url == "https://api.infermatic.ai/v1"
+    # The voice renders; it never carries reasoning flags.
+    assert lane.reasoning_effort == ""
+    assert lane.session_header is False
+
+
+def test_hera_brain_lane_carries_session_and_reasoning() -> None:
+    lane = configured(CONFIG)["hera-brain"]
     assert lane.model == "deepseek-v4.1-flash"
+    assert lane.base_url == "https://opencode.ai/zen/go/v1"
     assert lane.session_header is True
     assert lane.reasoning_effort == "low"
 

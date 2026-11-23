@@ -49,7 +49,8 @@ duty. Lanes live in `server/hera/lanes.py`; the mapping lives in
 
 | Agent | Lane | Model | Duty |
 | --- | --- | --- | --- |
-| Hera | OpenCode Go | `deepseek-v4.1-flash` | companion voice, decisions, final answer |
+| Hera (voice) | Infermatic | `TheDrummer/Cydonia-24B-v4.3` | feelings, tone, the reply you read and hear |
+| Hera (brain) | OpenCode Go | `deepseek-v4.1-flash` | reasoning, decisions, task work, memory extraction |
 | Xeno | Groq | `openai/gpt-oss-120b` | long technical work, stack traces, deep coding |
 | Forge | OpenRouter | `particle-ai/particle-1:free` | fast coding and fixes |
 | Sage | OpenRouter | `nvidia/nemotron-3-ultra-550b-a55b:free` | reasoning and analysis |
@@ -57,11 +58,14 @@ duty. Lanes live in `server/hera/lanes.py`; the mapping lives in
 
 Notes:
 
+- Hera is two minds: the brain reasons (`hera-brain`), the voice renders
+  (`hera`). The brain never speaks; the voice never decides facts. See
+  `docs/13-two-mind-hera.md`.
 - OpenRouter free tier uses one account-wide key for all three interns.
 - Sage is a reasoning model; its lane sends `reasoning: {enabled: false}` so it
   answers instead of spending the whole token cap thinking.
-- Hera's lane carries an `x-opencode-session` header and reasoning effort low
-  by default, high for complex topics.
+- Hera's brain lane carries an `x-opencode-session` header and reasoning effort
+  low by default, high for complex topics.
 - The roster is still primarily a persona and authority distinction; the lanes
   make each duty cheap and concurrency-safe rather than rate-limited by one
   provider.

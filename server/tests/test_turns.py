@@ -1,0 +1,130 @@
+"""Two-mind turn routing.
+
+Exercises ``_run`` with fake lanes: no network, no keys. Verifies the consult
+path (brain brief -> voice render) and the voice-only path, plus bookkeeping.
+"""
+
+import asyncio
+
+from hera.api.turns import TurnRequest, _run
+from hera.llm import Completion
+from hera.memory import MemoryStore
+from hera.persona import Mode, load_persona
+
+
+class FakeLane:
+    def __init__(self, model: str, brief: str = "FACT: 42") -> None:
+        self.model = model
+        self.brief = brief
+        self.complete_calls: list[list] = []
+        self.streamed: list[str] = []
+
+    def complete(self, messages, *, reasoning_effort=None) -> Completion:
+        self.complete_calls.append(messages)
+        return Completion(model=self.model, content=self.brief)
+
+    async def astream(self, messages, *, reasoning_effort=None):
+        for chunk in ("Hello", " world"):
+            self.streamed.append(chunk)
+            yield chunk
+
+
+def _memory_with_user() -> MemoryStore:
+    m = MemoryStore(":memory:")
+    eid = m.add_entity("person:mutaal")
+    m.add_alias(eid, "user")
+    return m
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict]] = []
+
+    async def publish(self, event_type, payload: dict) -> None:
+        val = event_type.value if hasattr(event_type, "value") else event_type
+        self.events.append((val, payload))
+
+
+def _run_turn(body, mode, reasoning, monkeypatch, brain, voice):
+    rec = Recorder()
+
+    def fake_ready(agent):
+        return brain if agent == "hera-brain" else voice
+
+    monkeypatch.setattr("hera.api.turns._lane_ready", fake_ready)
+    m = _memory_with_user()
+    persona = load_persona()
+    asyncio.run(_run(body, mode, reasoning, m, persona, "turn_1", rec.publish))
+    return m, rec
+
+
+def test_consult_path_brain_then_voice(monkeypatch) -> None:
+    brain = FakeLane("deepseek-v4.1-flash")
+    voice = FakeLane("Cydonia-24B")
+    body = TurnRequest(session_id="ses_x", text="why is my code failing", agent="hera")
+
+    m, rec = _run_turn(body, Mode.WORK, "low", monkeypatch, brain, voice)
+
+    # Brain reasoned, voice rendered.
+    assert len(brain.complete_calls) == 1
+    assert voice.streamed == ["Hello", " world"]
+
+    stages = [p for t, p in rec.events if t == "turn.stage"]
+    assert stages == [
+        {"stage": "thinking", "model": "deepseek-v4.1-flash"},
+        {"stage": "speaking", "model": "Cydonia-24B"},
+    ]
+
+    # Only the spoken answer is persisted, exactly once.
+    assert m.recent_messages("ses_x", agent="hera") == [
+        ("user", "why is my code failing"),
+        ("assistant", "Hello world"),
+    ]
+
+    # The brief is never journalled (journal feeds nightly extraction).
+    rows = m.conn.execute("SELECT entry FROM journal").fetchall()
+    assert not any("FACT: 42" in r["entry"] for r in rows)
+
+    # The brief is in the ledger under the brain lane.
+    lanes = [r["lane"] for r in m.conn.execute("SELECT lane FROM outbound").fetchall()]
+    assert "hera-brain" in lanes
+    assert "hera" in lanes
+    assert m.verify_audit_chain() is True
+
+
+def test_gentle_path_voice_only(monkeypatch) -> None:
+    brain = FakeLane("deepseek-v4.1-flash")
+    voice = FakeLane("Cydonia-24B")
+    body = TurnRequest(session_id="ses_y", text="i had a rough day", agent="hera")
+
+    m, rec = _run_turn(body, Mode.GENTLE, "low", monkeypatch, brain, voice)
+
+    assert brain.complete_calls == []
+    assert voice.streamed == ["Hello", " world"]
+
+    stages = [p for t, p in rec.events if t == "turn.stage"]
+    assert stages == [{"stage": "speaking", "model": "Cydonia-24B"}]
+
+    # One outbound record (voice), no brain brief.
+    lanes = [r["lane"] for r in m.conn.execute("SELECT lane FROM outbound").fetchall()]
+    assert lanes == ["hera"]
+
+
+def test_missing_voice_degrades_to_brain(monkeypatch) -> None:
+    brain = FakeLane("deepseek-v4.1-flash")
+    body = TurnRequest(session_id="ses_z", text="why is my code failing", agent="hera")
+
+    rec = Recorder()
+
+    def fake_ready(agent):
+        return brain if agent == "hera-brain" else None
+
+    monkeypatch.setattr("hera.api.turns._lane_ready", fake_ready)
+    m = _memory_with_user()
+    persona = load_persona()
+    asyncio.run(_run(body, Mode.WORK, "low", m, persona, "turn_3", rec.publish))
+
+    # Degraded to brain-only; no consult (no voice to render).
+    assert len(brain.complete_calls) == 0
+    assert brain.streamed == ["Hello", " world"]
+    assert m.recent_messages("ses_z", agent="hera")[-1] == ("assistant", "Hello world")

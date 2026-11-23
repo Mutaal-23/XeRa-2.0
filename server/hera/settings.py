@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     xeno_model: str = ""
 
+    # Hera voice lane (Infermatic). The brain stays on the OpenCode Go lane
+    # (llm_* above). The voice renders her spoken reply; it is uncensored and
+    # must never be used for reasoning or memory extraction.
+    infermatic_api_key: SecretStr = SecretStr("")
+    infermatic_base_url: str = "https://api.infermatic.ai/v1"
+    hera_voice_model: str = ""
+
     @property
     def is_dev(self) -> bool:
         return self.env == "development"

@@ -48,7 +48,7 @@ class Scheduler:
 
     async def run_nightly(self, memory=None, provider=None, _bus=bus) -> int:
         memory = memory if memory is not None else get_memory()
-        provider = provider if provider is not None else build("hera")
+        provider = provider if provider is not None else build("hera-brain")
         result = extract_facts(memory, provider)
         await _bus.broadcast(
             EventType.NIGHTLY_EXTRACTED,

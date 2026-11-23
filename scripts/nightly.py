@@ -18,7 +18,7 @@ from hera.state import get_memory
 
 def main() -> None:
     memory = get_memory()
-    provider = build("hera")
+    provider = build("hera-brain")
     result = extract_facts(memory, provider)
     print(
         f"scanned={result.scanned} written={result.written} cursor={result.cursor}"

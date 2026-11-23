@@ -74,13 +74,24 @@ enforced by the adapter. See `docs/09-agents.md`.
 **D-025 — ~~Every agent uses the DeepSeek lane for now.~~ Superseded by D-026.**
 The single-lane assumption was replaced once the worker keys arrived.
 
-**D-026 — Each agent gets its own model lane.**
+**D-026 — Each agent gets its own model lane.** *(amended by D-027)*
 Hera → OpenCode Go `deepseek-v4.1-flash` (reasoning low, high for complex);
 Xeno → Groq `openai/gpt-oss-120b`; Forge → OpenRouter
 `particle-ai/particle-1:free`; Sage → OpenRouter
 `nvidia/nemotron-3-ultra-550b-a55b:free` (reasoning disabled); Lens →
 OpenRouter `nvidia/nemotron-3.5-super-vl:free`. One OpenRouter key covers all
 three interns. The mapping lives in `config/agents.yaml` and `server/hera/lanes.py`.
+
+**D-027 — Hera is two minds: a voice lane and a brain lane.**
+Hera's *brain* stays on OpenCode Go `deepseek-v4.1-flash` (`hera-brain` lane) —
+reasoning, decisions, task execution and nightly memory extraction. Her *voice*
+moves to Infermatic `TheDrummer/Cydonia-24B-v4.3` (`hera` lane) — tone,
+feelings and the reply you actually read and hear. On work/complex turns the
+brain produces a neutral brief and the voice renders it; the brief is never
+journalled, so nightly extraction stays on the brain and never touches the
+uncensored voice model. Reason: an RP fine-tune gives her a warm, uncensored
+voice but is unreliable at reasoning and JSON; the two jobs want different
+models. See `docs/13-two-mind-hera.md`.
 
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,

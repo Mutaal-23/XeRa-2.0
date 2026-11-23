@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, HTTPException, status
@@ -22,7 +23,13 @@ from hera.agents import get as get_agent
 from hera.classify import detect_mode, detect_reasoning
 from hera.events import Event, EventType, bus
 from hera.lanes import build as build_lane
-from hera.orchestration import build_plan, new_turn_id, run_turn
+from hera.orchestration import (
+    build_plan,
+    new_turn_id,
+    record_brief,
+    resolve_routing,
+    run_turn,
+)
 from hera.persona import Mode
 from hera.state import get_memory, get_persona
 
@@ -37,6 +44,10 @@ class TurnRequest(BaseModel):
     agent: str = "hera"
     mode: str | None = None
     reasoning_effort: str | None = None
+    route: str = "auto"  # auto | voice | brain
+
+
+_ROUTES = {"auto", "voice", "brain"}
 
 
 def _mode(raw: str) -> Mode:
@@ -50,6 +61,14 @@ def _format(event: Event) -> str:
     return f"event: {event.type.value}\ndata: {event.to_json()}\n\n"
 
 
+def _lane_ready(agent: str):
+    """Build a lane, or return None when it is unknown or unconfigured."""
+    try:
+        return build_lane(agent)
+    except (RuntimeError, KeyError):
+        return None
+
+
 @router.post("", status_code=status.HTTP_200_OK)
 async def create_turn(body: TurnRequest) -> StreamingResponse:
     if not bus.has_session(body.session_id):
@@ -60,23 +79,15 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
     except KeyError:
         raise HTTPException(status_code=422, detail=f"unknown agent: {body.agent}") from None
 
-    provider = build_lane(body.agent)
+    if body.route not in _ROUTES:
+        raise HTTPException(status_code=422, detail=f"unknown route: {body.route}")
+
     memory = get_memory()
     persona = get_persona()
     turn_id = new_turn_id()
 
     mode = _mode(body.mode) if body.mode else detect_mode(body.text)
     reasoning = body.reasoning_effort if body.reasoning_effort else detect_reasoning(body.text)
-
-    plan = build_plan(
-        question=body.text,
-        persona=persona,
-        memory=memory,
-        agent=body.agent,
-        mode=mode,
-        reasoning_effort=reasoning,
-        history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
-    )
 
     frames: asyncio.Queue[str] = asyncio.Queue()
 
@@ -89,19 +100,7 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
 
         async def run() -> None:
             try:
-                deltas = provider.astream(
-                    plan.messages, reasoning_effort=plan.reasoning_effort
-                )
-                await run_turn(
-                    plan=plan,
-                    deltas=deltas,
-                    memory=memory,
-                    emit=publish,
-                    question=body.text,
-                    model=provider.model,
-                    session_id=body.session_id,
-                )
-                await publish(EventType.TURN_ENDED, {})
+                await _run(body, mode, reasoning, memory, persona, turn_id, publish)
             except Exception as exc:
                 log.exception("turn %s failed", turn_id)
                 await publish(EventType.ERROR, {"message": f"{type(exc).__name__}"})
@@ -121,6 +120,164 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+async def _run(
+    body: TurnRequest,
+    mode: Mode,
+    reasoning: str | None,
+    memory,
+    persona,
+    turn_id: str,
+    publish,
+) -> None:
+    """Execute one turn: a single lane, or Hera's two-mind routing."""
+    # The user's message is recorded exactly once, before any lane runs.
+    memory.message_add(body.session_id, "user", "user", body.text)
+
+    if body.agent != "hera":
+        provider = build_lane(body.agent)
+        await publish(EventType.TURN_STAGE, {"stage": "speaking", "model": provider.model})
+        plan = build_plan(
+            question=body.text,
+            persona=persona,
+            memory=memory,
+            agent=body.agent,
+            mode=mode,
+            reasoning_effort=reasoning,
+            history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
+        )
+        await run_turn(
+            plan=plan,
+            deltas=provider.astream(plan.messages, reasoning_effort=plan.reasoning_effort),
+            memory=memory,
+            emit=publish,
+            question=body.text,
+            model=provider.model,
+            session_id=body.session_id,
+            persist_user=False,
+        )
+        await publish(EventType.TURN_ENDED, {"degraded": False})
+        return
+
+    # Hera: two minds. Brain reasons, voice renders.
+    brain = _lane_ready("hera-brain")
+    voice = _lane_ready("hera")
+    routing = resolve_routing(
+        mode=mode,
+        reasoning=reasoning,
+        route=body.route,
+        brain_ready=brain is not None,
+        voice_ready=voice is not None,
+    )
+    if routing.action == "none":
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="no intelligence lane configured for hera",
+        )
+
+    history = memory.recent_messages(body.session_id, limit=40, agent=body.agent)
+
+    if routing.action == "brain":
+        await publish(EventType.TURN_STAGE, {"stage": "thinking", "model": brain.model})
+        plan = build_plan(
+            question=body.text,
+            persona=persona,
+            memory=memory,
+            agent=body.agent,
+            mode=mode,
+            reasoning_effort=reasoning,
+            history=history,
+            kind="brain",
+        )
+        await run_turn(
+            plan=plan,
+            deltas=brain.astream(plan.messages, reasoning_effort=plan.reasoning_effort),
+            memory=memory,
+            emit=publish,
+            question=body.text,
+            model=brain.model,
+            session_id=body.session_id,
+            lane="hera-brain",
+            persist_user=False,
+        )
+    elif routing.action == "voice":
+        await publish(EventType.TURN_STAGE, {"stage": "speaking", "model": voice.model})
+        plan = build_plan(
+            question=body.text,
+            persona=persona,
+            memory=memory,
+            agent=body.agent,
+            mode=mode,
+            reasoning_effort=reasoning,
+            history=history,
+        )
+        await run_turn(
+            plan=plan,
+            deltas=voice.astream(plan.messages),
+            memory=memory,
+            emit=publish,
+            question=body.text,
+            model=voice.model,
+            session_id=body.session_id,
+            persist_user=False,
+        )
+    else:  # consult: brain reasons, then voice renders its brief.
+        await publish(EventType.TURN_STAGE, {"stage": "thinking", "model": brain.model})
+        brain_plan = build_plan(
+            question=body.text,
+            persona=persona,
+            memory=memory,
+            agent=body.agent,
+            mode=mode,
+            reasoning_effort=reasoning,
+            history=history,
+            kind="brain",
+        )
+        started = time.monotonic()
+        try:
+            brief = (
+                await asyncio.to_thread(
+                    brain.complete, brain_plan.messages, reasoning_effort=reasoning
+                )
+            ).content
+            ok = True
+        except Exception:
+            brief = ""
+            ok = False
+            log.exception("brain brief failed for turn %s", turn_id)
+        record_brief(
+            memory=memory,
+            question=body.text,
+            brief=brief,
+            model=brain.model,
+            ok=ok,
+            seconds=time.monotonic() - started,
+        )
+
+        await publish(EventType.TURN_STAGE, {"stage": "speaking", "model": voice.model})
+        voice_plan = build_plan(
+            question=body.text,
+            persona=persona,
+            memory=memory,
+            agent=body.agent,
+            mode=mode,
+            reasoning_effort=reasoning,
+            history=history,
+            brief=brief,
+        )
+        await run_turn(
+            plan=voice_plan,
+            deltas=voice.astream(voice_plan.messages),
+            memory=memory,
+            emit=publish,
+            question=body.text,
+            model=voice.model,
+            session_id=body.session_id,
+            persist_user=False,
+        )
+
+    await publish(EventType.TURN_ENDED, {"degraded": routing.degraded})
 
 
 @router.get("/agents")

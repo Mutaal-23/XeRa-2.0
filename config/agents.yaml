@@ -15,8 +15,12 @@ agents:
     role: chief_of_staff
     privacy_scope: full
     lane: hera
-    model: deepseek-v4.1-flash
-    duty: companion voice, decisions, final answer
+    model: TheDrummer/Cydonia-24B-v4.3
+    duty: companion voice, feelings, final spoken answer
+    brain:
+      lane: hera-brain
+      model: deepseek-v4.1-flash
+      duty: reasoning, decisions, task execution, memory extraction
     authority:
       can_spawn: [interns]
       can_direct: [xeno, interns]
