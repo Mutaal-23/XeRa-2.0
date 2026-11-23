@@ -100,6 +100,15 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS commitments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL,
+    due_at TEXT,
+    recurrence TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -240,6 +249,56 @@ class MemoryStore:
             (key, value),
         )
         self.conn.commit()
+
+    # -- commitments (memory of the future) -----------------------------------
+
+    def commitment_add(
+        self, text: str, due_at: str | None = None, recurrence: str | None = None
+    ) -> int:
+        cur = self.conn.execute(
+            "INSERT INTO commitments (text, due_at, recurrence) VALUES (?, ?, ?)",
+            (text, due_at, recurrence),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def commitment_list(self, status: str = "open") -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id, text, due_at, recurrence, status FROM commitments WHERE status = ? ORDER BY id",
+            (status,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def commitment_complete(self, commitment_id: int) -> None:
+        self.conn.execute(
+            "UPDATE commitments SET status = 'done' WHERE id = ?", (commitment_id,)
+        )
+        self.conn.commit()
+
+    def commitment_reschedule(self, commitment_id: int, due_at: str) -> None:
+        self.conn.execute(
+            "UPDATE commitments SET due_at = ? WHERE id = ?", (due_at, commitment_id)
+        )
+        self.conn.commit()
+
+    def commitment_get(self, commitment_id: int) -> dict | None:
+        row = self.conn.execute(
+            "SELECT id, text, due_at, recurrence, status FROM commitments WHERE id = ?",
+            (commitment_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def commitment_due(self, now_iso: str) -> list[dict]:
+        """Open commitments whose due_at is at or before now (one-off only)."""
+        rows = self.conn.execute(
+            """
+            SELECT id, text, due_at, recurrence, status FROM commitments
+            WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ?
+            ORDER BY due_at
+            """,
+            (now_iso,),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def profile(self, entity: str = "user") -> list[Fact]:
         """Current facts for an entity, resolved through aliases."""
