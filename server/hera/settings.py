@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     infermatic_base_url: str = "https://api.infermatic.ai/v1"
     hera_voice_model: str = ""
 
+    # Perception: local screen OCR. tesseract language pack (urdu needs the
+    # `tesseract-data-urd` system package installed).
+    ocr_lang: str = "eng"
+    capture_timeout: float = 15.0  # seconds; a portal prompt must not hang us
+
     @property
     def is_dev(self) -> bool:
         return self.env == "development"

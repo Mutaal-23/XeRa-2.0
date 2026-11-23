@@ -37,6 +37,7 @@ class EventType(str, Enum):
     APPROVAL_RESOLVED = "approval.resolved"
     REMINDER_DUE = "reminder.due"
     NIGHTLY_EXTRACTED = "nightly.extracted"
+    PERCEPTION_CAPTURED = "perception.captured"
     ERROR = "error"
 
 

@@ -28,6 +28,7 @@ class Lane:
     session_header: bool = False
     reasoning_effort: str = ""
     reasoning_disable: bool = False
+    max_tokens: int = 256
     extra_headers: dict[str, str] = field(default_factory=dict)
 
     def build(self) -> OpenAICompatible:
@@ -38,6 +39,7 @@ class Lane:
             session_header=self.session_header,
             reasoning_effort=self.reasoning_effort,
             reasoning_disable=self.reasoning_disable,
+            max_tokens=self.max_tokens,
             extra_headers=self.extra_headers,
         )
 
@@ -56,6 +58,7 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
             config.infermatic_base_url,
             config.hera_voice_model,
             config.infermatic_api_key.get_secret_value(),
+            max_tokens=512,
         ),
         "hera-brain": Lane(
             "hera-brain",
@@ -64,6 +67,7 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
             config.llm_api_key.get_secret_value(),
             session_header=config.llm_session_header,
             reasoning_effort=config.llm_reasoning_effort,
+            max_tokens=config.llm_max_tokens,
         ),
         "xeno": Lane(
             "xeno",

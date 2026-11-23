@@ -93,6 +93,14 @@ uncensored voice model. Reason: an RP fine-tune gives her a warm, uncensored
 voice but is unreliable at reasoning and JSON; the two jobs want different
 models. See `docs/13-two-mind-hera.md`.
 
+**D-028 — Screen reading is local-first OCR, on demand.**
+Screen text is captured with `grim` and read with `tesseract`, both local:
+frames and text never leave the device (D-011). Capture is explicit
+(`POST /api/v1/perception/screen`), never background. Vision-model
+*understanding* of a frame (Lens) is a later path behind the multimodal
+`Message` change. The capture call carries a timeout so a compositor consent
+prompt can never hang the server. See `docs/14-perception.md`.
+
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,
 audit and approvals. The runtime reads and writes memory through the adapter's

@@ -28,6 +28,7 @@
         "approval.resolved",
         "reminder.due",
         "nightly.extracted",
+        "perception.captured",
         "error"
       ]
     },
