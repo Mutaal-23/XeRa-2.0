@@ -156,3 +156,30 @@ def test_from_settings_reads_configured_values() -> None:
     client = OpenAICompatible.from_settings(config)
     assert client.model == "glm-5.3-flash"
     assert client.session_header is True
+
+
+def test_image_content_shapes_multimodal_parts() -> None:
+    from hera.llm import image_content
+
+    parts = image_content("describe this", b"\x89PNG")
+    assert parts[0] == {"type": "text", "text": "describe this"}
+    assert parts[1]["type"] == "image_url"
+    assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_multimodal_message_serializes_as_is() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, content=b'{"choices":[{"message":{"content":""}}]}', request=request
+        )
+
+    client = provider(transport=httpx.MockTransport(handler))
+    parts = [
+        {"type": "text", "text": "hi"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+    ]
+    client._client.send(client._request([Message("user", parts)], stream=False))
+    assert captured["body"]["messages"][0]["content"] == parts

@@ -14,6 +14,11 @@ default: it binds to `127.0.0.1`.
 | GET | `/api/v1/sessions/{id}/events` | SSE timeline (avatar, captions, presence) |
 | POST | `/api/v1/turns` | ask a turn, stream the answer as SSE |
 | GET | `/api/v1/turns/agents` | list answerable agents |
+| POST | `/api/v1/reminders` | create a reminder (natural-language schedule) |
+| GET | `/api/v1/reminders` | list open reminders |
+| GET | `/api/v1/reminders/due` | reminders due now |
+| POST | `/api/v1/perception/screen` | capture + OCR the screen (local) |
+| POST | `/api/v1/perception/describe` | describe an image or screen via the Lens lane |
 
 ## Sessions
 
@@ -35,6 +40,9 @@ POST /api/v1/turns
 `agent` defaults to `hera`; also `xeno`, `forge`, `sage`, `lens`.
 `mode` is `normal` | `work` | `gentle`.
 `reasoning_effort` is optional (`low` | `high`) and overrides the lane default.
+`route` is optional (`auto` | `voice` | `brain`) and overrides Hera's routing:
+`auto` sends gentle/normal to the voice lane and work/complex to the brain, whose
+brief the voice then renders.
 
 The response is Server-Sent Events:
 
@@ -42,12 +50,19 @@ The response is Server-Sent Events:
 event: turn.started
 data: {"type":"turn.started","session_id":"…","seq":2,"turn_id":"…","payload":{}}
 
+event: turn.stage
+data: {"type":"turn.stage",…,"payload":{"stage":"thinking","model":"deepseek-v4.1-flash"}}
+
 event: turn.token
 data: {"type":"turn.token",…,"payload":{"text":"Hello"}}
 
 event: turn.ended
-data: {"type":"turn.ended",…}
+data: {"type":"turn.ended",…,"payload":{"degraded":false}}
 ```
+
+`turn.stage` flips between `thinking` and `speaking` as Hera moves between her
+brain and voice lanes. `turn.ended.degraded` is `true` when a lane was missing
+and she fell back to the other.
 
 Consume **either** this stream or the session events stream for the same turn,
 not both.

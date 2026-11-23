@@ -12,6 +12,7 @@ The key is never logged and never placed in the request body.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import threading
 import uuid
@@ -22,7 +23,7 @@ import httpx
 
 from hera.settings import Settings, settings
 
-__all__ = ["Message", "OpenAICompatible", "ProviderError"]
+__all__ = ["Message", "OpenAICompatible", "ProviderError", "image_content"]
 
 
 class ProviderError(RuntimeError):
@@ -32,13 +33,28 @@ class ProviderError(RuntimeError):
 @dataclass(frozen=True)
 class Message:
     role: str
-    content: str
+    content: str | list[dict]
 
 
 @dataclass(frozen=True)
 class Completion:
     model: str
     content: str
+
+
+def image_content(
+    text: str, image_bytes: bytes, mime_type: str = "image/png"
+) -> list[dict]:
+    """OpenAI-compatible multimodal content: text plus one base64 image.
+
+    Returns the list form for ``Message.content``. Raw pixels leave the device
+    only when a caller builds a vision request; this helper just shapes them.
+    """
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    return [
+        {"type": "text", "text": text},
+        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+    ]
 
 
 class OpenAICompatible:

@@ -41,6 +41,25 @@ Request body (all optional):
 hangs, grant the prompt (or pre-authorise the portal) once; the timeout in
 `hera/perception.py` prevents the server from stalling regardless.
 
+## Describing an image (vision)
+
+`POST /api/v1/perception/describe` sends one image to the Lens lane and returns
+its description. This is the one path where raw pixels leave the device.
+
+```json
+{ "image_b64": "…", "prompt": "what is this" }
+```
+
+or capture the screen first (needs the portal grant above):
+
+```json
+{ "region": "0,0 800x600", "prompt": "what does this screen show" }
+```
+
+Provide exactly one of `image_b64` or `region`. The reply is `{"text": "…"}`.
+The lane is whatever `lens` resolves to in `hera.lanes`; the endpoint is
+provider-agnostic.
+
 ## Fakes
 
 `capture_png`, `ocr_text` and `read_screen` take injectable `runner`/`capture`/
