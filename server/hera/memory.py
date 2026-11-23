@@ -95,6 +95,11 @@ CREATE TABLE IF NOT EXISTS audit (
     prev_hash TEXT NOT NULL,
     hash TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -205,6 +210,37 @@ class MemoryStore:
             for r in rows
         ]
 
+    def has_current_fact(self, entity_id: int, attribute: str, value: str) -> bool:
+        row = self.conn.execute(
+            """
+            SELECT 1 FROM facts
+            WHERE entity_id = ? AND attribute = ? AND value = ? AND valid_to IS NULL
+            LIMIT 1
+            """,
+            (entity_id, attribute, value),
+        ).fetchone()
+        return row is not None
+
+    def ensure_entity(self, name: str, kind: str = "person") -> int:
+        """Return the canonical id for a name, creating the entity if absent."""
+        entity_id = self.resolve(name)
+        if entity_id is None:
+            entity_id = self.add_entity(name, kind)
+            self.add_alias(entity_id, name)
+        return entity_id
+
+    def meta_get(self, key: str, default: str | None = None) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else default
+
+    def meta_set(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        self.conn.commit()
+
     def profile(self, entity: str = "user") -> list[Fact]:
         """Current facts for an entity, resolved through aliases."""
         entity_id = self.resolve(entity)
@@ -222,6 +258,13 @@ class MemoryStore:
         self.conn.execute("INSERT INTO journal_fts (entry) VALUES (?)", (entry,))
         self.conn.commit()
         return cur.lastrowid
+
+    def journal_since(self, cursor: int, limit: int = 50) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id, entry FROM journal WHERE id > ? ORDER BY id LIMIT ?",
+            (cursor, limit),
+        ).fetchall()
+        return [{"id": r["id"], "entry": r["entry"]} for r in rows]
 
     def recall(self, question: str, limit: int = 2) -> list[str]:
         """Keyword recall over the journal, skipping the echo and capping size.

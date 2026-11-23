@@ -7,20 +7,26 @@ appear in logs or reprs.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_SERVER_DIR = Path(__file__).resolve().parents[1]
+_ENV_FILE = _SERVER_DIR / ".env"
+_DATA_DIR = _SERVER_DIR / "data"
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="HERA_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="HERA_", env_file=_ENV_FILE, extra="ignore")
 
     host: str = "127.0.0.1"
     port: int = 8787
     env: str = "development"
 
-    # Data
-    data_dir: str = "data"
-    db_path: str = "data/hera.db"
+    # Data. Absolute so the server and scripts are location-independent.
+    data_dir: str = str(_DATA_DIR)
+    db_path: str = str(_DATA_DIR / "hera.db")
 
     # Runtime selection. Empty means "no runtime configured yet".
     runtime: str = "none"
