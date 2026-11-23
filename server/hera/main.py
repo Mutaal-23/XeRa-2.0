@@ -6,12 +6,30 @@ persistence. It is deliberately not an agent runtime.
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from hera import __version__
 from hera.api import events, health, reminders, sessions, turns
+from hera.scheduler import Scheduler
 from hera.settings import settings
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    scheduler = Scheduler()
+    task = asyncio.create_task(scheduler.loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 def create_app() -> FastAPI:
@@ -19,6 +37,7 @@ def create_app() -> FastAPI:
         title="Hera",
         version=__version__,
         summary="Integration service for the Hera companion",
+        lifespan=_lifespan,
     )
 
     if settings.is_dev:

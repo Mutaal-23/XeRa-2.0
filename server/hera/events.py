@@ -34,6 +34,8 @@ class EventType(str, Enum):
     TASK_UPDATED = "task.updated"
     APPROVAL_REQUESTED = "approval.requested"
     APPROVAL_RESOLVED = "approval.resolved"
+    REMINDER_DUE = "reminder.due"
+    NIGHTLY_EXTRACTED = "nightly.extracted"
     ERROR = "error"
 
 
@@ -140,6 +142,22 @@ class EventBus:
 
     def unsubscribe(self, session_id: str, queue: asyncio.Queue[Event]) -> None:
         self._subscribers[session_id].discard(queue)
+
+    async def broadcast(self, event_type: EventType, payload: dict[str, Any] | None = None) -> int:
+        """Deliver a non-turn event to every active session's subscribers."""
+        async with self._lock:
+            delivered = 0
+            for session_id in list(self._sessions):
+                event = Event(
+                    type=event_type,
+                    session_id=session_id,
+                    seq=self._next(session_id),
+                    payload=payload or {},
+                )
+                for queue in list(self._subscribers[session_id]):
+                    queue.put_nowait(event)
+                delivered += 1
+            return delivered
 
 
 bus = EventBus()

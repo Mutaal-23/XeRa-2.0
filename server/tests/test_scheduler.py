@@ -1,0 +1,66 @@
+from datetime import datetime
+
+from hera.scheduler import Scheduler
+
+
+class FakeBus:
+    def __init__(self) -> None:
+        self.events: list[tuple] = []
+
+    async def broadcast(self, event_type, payload) -> int:
+        self.events.append((event_type, payload))
+        return 1
+
+
+class FakeProvider:
+    model = "fake"
+
+    def complete(self, messages, *, reasoning_effort=None):
+        from hera.llm import Completion
+
+        return Completion(model="fake", content="[]")
+
+
+def test_should_run_nightly_only_after_hour_and_once_per_day() -> None:
+    s = Scheduler(nightly_hour=3)
+    assert s._should_run_nightly(datetime(2026, 11, 23, 2, 59)) is False
+    assert s._should_run_nightly(datetime(2026, 11, 23, 3, 0)) is True
+
+    s._last_nightly_date = datetime(2026, 11, 23).date()
+    assert s._should_run_nightly(datetime(2026, 11, 23, 4, 0)) is False
+    assert s._should_run_nightly(datetime(2026, 11, 24, 4, 0)) is True
+
+
+def test_check_reminders_fires_and_broadcasts() -> None:
+    import asyncio
+
+    from hera.memory import MemoryStore
+
+    m = MemoryStore(":memory:")
+    past = datetime(2026, 11, 23, 10, 0, 0).isoformat(timespec="seconds")
+    m.commitment_add("call mom", past, None)
+
+    fake = FakeBus()
+    s = Scheduler()
+    count = asyncio.run(s.check_reminders(memory=m, _bus=fake))
+
+    assert count == 1
+    assert fake.events[0][0].value == "reminder.due"
+    assert fake.events[0][1]["text"] == "call mom"
+
+
+def test_run_nightly_broadcasts_result() -> None:
+    import asyncio
+
+    from hera.memory import MemoryStore
+
+    m = MemoryStore(":memory:")
+    m.journal_add("user: my name is Mutaal\nhera: noted")
+
+    fake = FakeBus()
+    s = Scheduler()
+    written = asyncio.run(s.run_nightly(memory=m, provider=FakeProvider(), _bus=fake))
+
+    assert written == 0  # fake provider returns no facts
+    assert fake.events[0][0].value == "nightly.extracted"
+    assert fake.events[0][1] == {"scanned": 1, "written": 0}

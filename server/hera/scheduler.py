@@ -1,0 +1,72 @@
+"""In-process scheduler.
+
+Runs alongside the server: checks due reminders every interval and runs nightly
+memory extraction once a day, after the configured hour. Data is maintained
+here; delivery (nudge, notification, voice) is the frontend's job, so the
+scheduler also broadcasts ``reminder.due`` and ``nightly.extracted`` events on
+the shared timeline.
+
+Standalone cron/timer equivalents live in ``scripts/`` for owners who prefer
+OS-level scheduling.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import date, datetime
+
+from hera.events import EventType, bus
+from hera.lanes import build
+from hera.nightly import extract_facts
+from hera.reminders import fire_due
+from hera.settings import settings
+from hera.state import get_memory
+
+log = logging.getLogger("hera.scheduler")
+
+
+class Scheduler:
+    def __init__(self, *, interval: int | None = None, nightly_hour: int | None = None) -> None:
+        self.interval = interval if interval is not None else settings.scheduler_interval
+        self.nightly_hour = nightly_hour if nightly_hour is not None else settings.nightly_hour
+        self._last_nightly_date: date | None = None
+
+    def _should_run_nightly(self, now: datetime) -> bool:
+        # Once a day, after the configured hour. If the server was off at that
+        # hour, the first tick after startup catches up.
+        return self._last_nightly_date != now.date() and now.hour >= self.nightly_hour
+
+    async def check_reminders(self, memory=None, _bus=bus) -> int:
+        memory = memory if memory is not None else get_memory()
+        due = fire_due(memory)
+        for row in due:
+            await _bus.broadcast(
+                EventType.REMINDER_DUE, {"id": row["id"], "text": row["text"]}
+            )
+        return len(due)
+
+    async def run_nightly(self, memory=None, provider=None, _bus=bus) -> int:
+        memory = memory if memory is not None else get_memory()
+        provider = provider if provider is not None else build("hera")
+        result = extract_facts(memory, provider)
+        await _bus.broadcast(
+            EventType.NIGHTLY_EXTRACTED,
+            {"scanned": result.scanned, "written": result.written},
+        )
+        return result.written
+
+    async def loop(self) -> None:
+        while True:
+            try:
+                now = datetime.now()
+                if self._should_run_nightly(now):
+                    written = await self.run_nightly()
+                    self._last_nightly_date = now.date()
+                    log.info("nightly extraction wrote %s facts", written)
+                await self.check_reminders()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("scheduler tick failed")
+            await asyncio.sleep(self.interval)

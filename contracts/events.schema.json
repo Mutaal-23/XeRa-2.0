@@ -25,6 +25,8 @@
         "task.updated",
         "approval.requested",
         "approval.resolved",
+        "reminder.due",
+        "nightly.extracted",
         "error"
       ]
     },

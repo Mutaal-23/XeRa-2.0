@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # Empty means "do not send the parameter". Complex topics override per turn.
     llm_reasoning_effort: str = ""
 
+    # Scheduler
+    scheduler_interval: int = 60  # seconds between reminder checks
+    nightly_hour: int = 3  # local hour after which nightly extraction runs once
+
     # Worker lanes: Xeno (Groq) and the interns (OpenRouter, one key, three models).
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
