@@ -103,6 +103,15 @@ the device, so it is never run in the background. The capture call carries a
 timeout so a compositor consent prompt can never hang the server. See
 `docs/14-perception.md`.
 
+**D-029 — Tools declare permissions and run behind an approval gate.**
+Every tool declares its permissions (read/change/network/execute), whether it
+needs approval, and whether it is reversible. The gate in `hera/tools.py`
+enforces the declaration before the tool runs: a tool that needs approval
+returns a pending approval and emits `approval.requested`; the owner resolves
+it (approve/deny) and the tool is re-run with the approval id. Camera and
+network tools require approval; local OCR does not. This is D-014 in code.
+See `docs/15-tools.md`.
+
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,
 audit and approvals. The runtime reads and writes memory through the adapter's

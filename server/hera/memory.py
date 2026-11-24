@@ -14,6 +14,7 @@ import hashlib
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 GENESIS = hashlib.sha256(b"xera-genesis").hexdigest()
@@ -109,6 +110,17 @@ CREATE TABLE IF NOT EXISTS commitments (
     status TEXT NOT NULL DEFAULT 'open',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tool TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    requested_at TEXT NOT NULL,
+    expires_at TEXT,
+    resolved_at TEXT,
+    actor TEXT NOT NULL DEFAULT 'user'
+);
 """
 
 
@@ -125,7 +137,7 @@ class MemoryStore:
     def __init__(self, path: str | Path = ":memory:") -> None:
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(path))
+        self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(_SCHEMA)
         self.conn.commit()
@@ -432,6 +444,67 @@ class MemoryStore:
         )
         self.conn.commit()
         return cur.lastrowid
+
+    # -- approvals -------------------------------------------------------------
+
+    def approval_request(
+        self, tool: str, subject: str, *, ttl_seconds: int = 300, actor: str = "user"
+    ) -> int:
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(seconds=ttl_seconds)).isoformat()
+        cur = self.conn.execute(
+            "INSERT INTO approvals (tool, subject, status, requested_at, expires_at, actor) "
+            "VALUES (?, ?, 'pending', ?, ?, ?)",
+            (tool, subject, now.isoformat(), expires, actor),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def approval_get(self, approval_id: int) -> dict | None:
+        row = self.conn.execute(
+            "SELECT * FROM approvals WHERE id = ?", (approval_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def approval_status(self, approval_id: int) -> str | None:
+        row = self.conn.execute(
+            "SELECT status, expires_at FROM approvals WHERE id = ?", (approval_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        now = datetime.now(timezone.utc).isoformat()
+        if row["status"] == "pending" and row["expires_at"] and row["expires_at"] < now:
+            self.conn.execute(
+                "UPDATE approvals SET status='expired', resolved_at=? WHERE id=?",
+                (now, approval_id),
+            )
+            self.conn.commit()
+            return "expired"
+        return row["status"]
+
+    def approval_resolve(self, approval_id: int, decision: str) -> str | None:
+        row = self.conn.execute(
+            "SELECT status, expires_at FROM approvals WHERE id = ?", (approval_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["status"] != "pending":
+            return row["status"]
+        now = datetime.now(timezone.utc).isoformat()
+        if row["expires_at"] and row["expires_at"] < now:
+            self.conn.execute(
+                "UPDATE approvals SET status='expired', resolved_at=? WHERE id=?",
+                (now, approval_id),
+            )
+            self.conn.commit()
+            return "expired"
+        status = "approved" if decision == "approve" else "denied"
+        self.conn.execute(
+            "UPDATE approvals SET status=?, resolved_at=? WHERE id=?",
+            (status, now, approval_id),
+        )
+        self.conn.commit()
+        return status
 
     # -- audit (hash-chained) --------------------------------------------------
 

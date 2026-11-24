@@ -19,6 +19,9 @@ default: it binds to `127.0.0.1`.
 | GET | `/api/v1/reminders/due` | reminders due now |
 | POST | `/api/v1/perception/screen` | capture + OCR the screen (local) |
 | POST | `/api/v1/perception/describe` | describe an image or screen via the Lens lane |
+| GET | `/api/v1/tools` | list tools and their permission declarations |
+| POST | `/api/v1/tools/{name}/run` | run a tool behind the approval gate |
+| POST | `/api/v1/approvals/{id}/resolve` | approve or deny a pending approval |
 
 ## Sessions
 

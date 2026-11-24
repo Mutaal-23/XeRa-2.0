@@ -1,0 +1,172 @@
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from hera.main import app
+from hera.memory import MemoryStore
+from hera.tools import Tool, get, register, run_tool
+
+client = TestClient(app)
+
+
+def _fresh_memory(monkeypatch) -> MemoryStore:
+    m = MemoryStore(":memory:")
+    monkeypatch.setattr("hera.api.tools.get_memory", lambda: m)
+    return m
+
+
+def test_tool_public_shape() -> None:
+    async def noop(args):
+        return {}
+
+    t = Tool("x.y", "desc", frozenset({"read"}), requires_approval=False, run=noop)
+    assert t.public() == {
+        "name": "x.y",
+        "description": "desc",
+        "permissions": ["read"],
+        "requires_approval": False,
+        "reversible": True,
+    }
+
+
+def test_gate_runs_no_approval_tool() -> None:
+    async def echo(args):
+        return {"got": args["k"]}
+
+    register(Tool("test.echo", "d", frozenset({"read"}), requires_approval=False, run=echo))
+    m = MemoryStore(":memory:")
+    r = asyncio.run(run_tool("test.echo", {"k": "v"}, m))
+    assert r == {"status": "ok", "tool": "test.echo", "got": "v"}
+
+
+def test_gate_requires_approval_then_runs() -> None:
+    ran = []
+
+    async def secret(args):
+        ran.append(args)
+        return {"done": True}
+
+    register(Tool("test.secret", "d", frozenset({"execute"}), requires_approval=True, run=secret))
+    m = MemoryStore(":memory:")
+
+    r1 = asyncio.run(run_tool("test.secret", {"a": 1}, m))
+    assert r1["status"] == "pending"
+    aid = r1["approval_id"]
+    assert ran == []
+
+    # Deny blocks execution.
+    m.approval_resolve(aid, "deny")
+    r2 = asyncio.run(run_tool("test.secret", {"a": 1}, m, approval_id=aid))
+    assert r2["status"] == "denied"
+    assert ran == []
+
+    # A fresh approval, then approve, then run.
+    r3 = asyncio.run(run_tool("test.secret", {"a": 1}, m))
+    m.approval_resolve(r3["approval_id"], "approve")
+    r4 = asyncio.run(run_tool("test.secret", {"a": 1}, m, approval_id=r3["approval_id"]))
+    assert r4["status"] == "ok"
+    assert ran == [{"a": 1}]
+    assert m.verify_audit_chain() is True
+
+
+def test_approval_expires() -> None:
+    m = MemoryStore(":memory:")
+    aid = m.approval_request("t", "subj", ttl_seconds=-1)
+    assert m.approval_status(aid) == "expired"
+    assert m.approval_resolve(aid, "approve") == "expired"
+
+
+def test_unknown_tool_raises() -> None:
+    import pytest
+
+    with pytest.raises(KeyError):
+        get("nope.nothing")
+
+
+def test_capture_frame_builds_ffmpeg_command() -> None:
+    from hera.camera import capture_frame
+
+    seen: list[list[str]] = []
+
+    def fake(cmd):
+        seen.append(cmd)
+        return b"PNG"
+
+    assert capture_frame("/dev/video1", runner=fake) == b"PNG"
+    assert "/dev/video1" in seen[0]
+    assert "-f" in seen[0] and "v4l2" in seen[0]
+
+
+def test_generate_encodes_prompt() -> None:
+    from hera.images import generate
+
+    seen: list[str] = []
+
+    def fake(url):
+        seen.append(url)
+        return b"IMG"
+
+    assert generate("a cat", fetch=fake) == b"IMG"
+    assert "a%20cat" in seen[0]
+
+
+def test_list_tools_endpoint() -> None:
+    r = client.get("/api/v1/tools")
+    assert r.status_code == 200
+    names = {t["name"] for t in r.json()["tools"]}
+    assert {"screen.read", "camera.capture", "image.generate"} <= names
+
+
+def test_run_no_approval_tool_endpoint(monkeypatch) -> None:
+    _fresh_memory(monkeypatch)
+
+    async def fake(args):
+        return {"text": "hello"}
+
+    register(Tool("screen.read", "d", frozenset({"read"}), requires_approval=False, run=fake))
+    r = client.post("/api/v1/tools/screen.read/run", json={"args": {}})
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+    assert r.json()["text"] == "hello"
+
+
+def test_approval_flow_endpoint(monkeypatch) -> None:
+    _fresh_memory(monkeypatch)
+
+    async def fake(args):
+        return {"path": "/tmp/x.png", "bytes": 4}
+
+    register(Tool("camera.capture", "d", frozenset({"read"}), requires_approval=True, run=fake))
+
+    r1 = client.post("/api/v1/tools/camera.capture/run", json={"args": {}})
+    assert r1.status_code == 200
+    body1 = r1.json()
+    assert body1["status"] == "pending"
+    aid = body1["approval_id"]
+
+    r2 = client.post(f"/api/v1/approvals/{aid}/resolve", json={"decision": "approve"})
+    assert r2.status_code == 200
+    assert r2.json()["status"] == "approved"
+
+    r3 = client.post("/api/v1/tools/camera.capture/run", json={"args": {}, "approval_id": aid})
+    assert r3.json()["status"] == "ok"
+    assert r3.json()["path"] == "/tmp/x.png"
+
+
+def test_run_denied_tool_endpoint(monkeypatch) -> None:
+    m = _fresh_memory(monkeypatch)
+
+    async def fake(args):
+        return {"done": True}
+
+    register(Tool("camera.capture", "d", frozenset({"read"}), requires_approval=True, run=fake))
+
+    aid = m.approval_request("camera.capture", "{}")
+    m.approval_resolve(aid, "deny")
+
+    r = client.post("/api/v1/tools/camera.capture/run", json={"args": {}, "approval_id": aid})
+    assert r.json()["status"] == "denied"
+
+
+def test_unknown_tool_endpoint_is_404() -> None:
+    assert client.post("/api/v1/tools/nope/run", json={}).status_code == 404

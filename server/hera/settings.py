@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     ocr_lang: str = "eng"
     capture_timeout: float = 15.0  # seconds; a portal prompt must not hang us
 
+    # Tools: camera capture and free image generation (Pollinations).
+    camera_device: str = "/dev/video0"
+    pollinations_base: str = "https://image.pollinations.ai/prompt"
+    approval_ttl_seconds: int = 300
+
     @property
     def is_dev(self) -> bool:
         return self.env == "development"

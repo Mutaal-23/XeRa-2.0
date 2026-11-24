@@ -26,6 +26,7 @@
         "task.updated",
         "approval.requested",
         "approval.resolved",
+        "tool.ran",
         "reminder.due",
         "nightly.extracted",
         "perception.captured",
@@ -136,6 +137,36 @@
               "action": { "type": "string" },
               "detail": { "type": "string" },
               "expires_at": { "type": "string", "format": "date-time" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "approval.resolved" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["approval_id", "decision"],
+            "properties": {
+              "approval_id": { "type": "string" },
+              "decision": { "enum": ["approved", "denied", "expired"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "tool.ran" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["tool", "status"],
+            "properties": {
+              "tool": { "type": "string" },
+              "status": { "type": "string" }
             }
           }
         }
