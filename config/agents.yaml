@@ -15,7 +15,7 @@ agents:
     role: chief_of_staff
     privacy_scope: full
     lane: hera
-    model: TheDrummer/Cydonia-24B-v4.3
+    model: z-ai/glm-4.7-flash
     duty: companion voice, feelings, final spoken answer
     brain:
       lane: hera-brain

@@ -44,6 +44,9 @@ class Lane:
         )
 
 
+_CACHE: dict[str, OpenAICompatible] = {}
+
+
 def configured(config: Settings | None = None) -> dict[str, Lane]:
     """The lane map. Keys are agent/lane names, matching ``config/agents.yaml``.
 
@@ -105,10 +108,24 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
 
 
 def build(agent: str, config: Settings | None = None) -> OpenAICompatible:
-    """Build the provider for one agent, or raise if it is not configured."""
+    """Build the provider for one agent, or raise if it is not configured.
+
+    With the default settings the provider is cached, so its HTTP client keeps
+    the connection alive between turns instead of paying a TLS handshake each
+    time. Tests that pass an explicit config always get a fresh client.
+    """
+    if config is None:
+        cached = _CACHE.get(agent)
+        if cached is not None:
+            return cached
+
     lane = configured(config).get(agent)
     if lane is None:
         raise KeyError(f"unknown agent: {agent}")
     if not lane.base_url or not lane.model:
         raise RuntimeError(f"lane {agent} is not configured")
-    return lane.build()
+
+    provider = lane.build()
+    if config is None:
+        _CACHE[agent] = provider
+    return provider

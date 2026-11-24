@@ -22,14 +22,29 @@ from hera.settings import settings
 async def _lifespan(app: FastAPI):
     scheduler = Scheduler()
     task = asyncio.create_task(scheduler.loop())
+    task_warm = asyncio.create_task(_warm_embeddings())
     try:
         yield
     finally:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        for pending in (task, task_warm):
+            pending.cancel()
+        for pending in (task, task_warm):
+            try:
+                await pending
+            except asyncio.CancelledError:
+                pass
+
+
+async def _warm_embeddings() -> None:
+    """Load the local embedder at boot so the first turn is not slower."""
+    try:
+        from hera.embeddings import from_settings
+
+        embedder = from_settings()
+        if embedder is not None:
+            await asyncio.to_thread(embedder.embed, ["warm"])
+    except Exception:  # noqa: BLE001 - warmup must never block startup
+        pass
 
 
 def create_app() -> FastAPI:

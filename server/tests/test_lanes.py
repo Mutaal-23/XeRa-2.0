@@ -93,3 +93,17 @@ def test_build_unknown_agent_raises() -> None:
 
     with pytest.raises(KeyError):
         build("nobody", CONFIG)
+
+
+def test_default_build_is_cached(monkeypatch) -> None:
+    from hera.lanes import _CACHE, Lane
+
+    _CACHE.clear()
+    lane = Lane("cached", "https://example.test/v1", "m", "k")
+    monkeypatch.setattr("hera.lanes.configured", lambda config=None: {"cached": lane})
+    try:
+        first = build("cached")
+        second = build("cached")
+        assert first is second
+    finally:
+        _CACHE.clear()

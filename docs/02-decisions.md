@@ -136,6 +136,15 @@ No paid TTS service is used and audio never leaves the machine. The voice is
 off until `HERA_TTS_VOICE` names a `.onnx` voice. See
 `docs/16-semantic-and-voice.md`.
 
+**D-033 — The voice lane favours latency over size.**
+Measured first-token latency on NanoGPT: 70B roleplay finetunes take 10–12s
+with wide variance; `z-ai/glm-4.7-flash` takes ~1.7s warm and keeps a usable
+companion voice. The default voice model is therefore GLM 4.7 Flash. Richer
+70B models (Euryale, Artemis) remain a one-line swap in `HERA_VOICE_MODEL`.
+Providers are cached per lane so the HTTP connection is reused across turns
+instead of paying a TLS handshake each message, and the local embedder is
+warmed at boot.
+
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,
 audit and approvals. The runtime reads and writes memory through the adapter's
