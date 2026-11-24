@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from hera import __version__
-from hera.api import events, health, perception, reminders, sessions, tools, turns
+from hera.api import events, health, perception, reminders, sessions, speech, tools, turns
 from hera.scheduler import Scheduler
 from hera.settings import settings
 
@@ -56,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(reminders.router)
     app.include_router(perception.router)
     app.include_router(tools.router)
+    app.include_router(speech.router)
     return app
 
 

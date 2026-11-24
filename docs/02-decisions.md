@@ -122,6 +122,20 @@ provider-agnostic: switching providers is an `.env` change, not a code change.
 Check any lane live with `scripts/verify_lanes.py`. See
 `docs/13-two-mind-hera.md`.
 
+**D-031 — Semantic recall runs locally, beside keyword recall.**
+Journal entries are embedded on-device with `fastembed` (ONNX, CPU, default
+`BAAI/bge-small-en-v1.5`) and searched by cosine similarity. No embedding
+request leaves the machine and no paid endpoint is used. Semantic results are
+merged with FTS5 keyword recall; a missing embedder degrades to keyword-only
+without breaking a turn. Embeddings are not served by the subscription plan.
+See `docs/16-semantic-and-voice.md`.
+
+**D-032 — Audible voice runs locally through Piper.**
+Speech is rendered on-device with Piper (ONNX) from a configured voice file.
+No paid TTS service is used and audio never leaves the machine. The voice is
+off until `HERA_TTS_VOICE` names a `.onnx` voice. See
+`docs/16-semantic-and-voice.md`.
+
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,
 audit and approvals. The runtime reads and writes memory through the adapter's

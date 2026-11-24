@@ -71,6 +71,15 @@ class Settings(BaseSettings):
     lens_base_url: str = ""
     lens_api_key: SecretStr = SecretStr("")
 
+    # Semantic recall. Local embeddings (fastembed, ONNX, CPU) beside FTS5 — no
+    # paid endpoint. Optional: without fastembed, keyword recall still works.
+    embedding_enabled: bool = True
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+
+    # Audible voice. Local TTS (Piper, ONNX). Audio never leaves the machine.
+    tts_voice: str = ""  # path to a Piper .onnx voice; empty means disabled
+    tts_timeout: float = 30.0
+
     # Perception: local screen OCR. tesseract language pack (urdu needs the
     # `tesseract-data-urd` system package installed).
     ocr_lang: str = "eng"

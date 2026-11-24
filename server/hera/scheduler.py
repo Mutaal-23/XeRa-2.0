@@ -56,6 +56,17 @@ class Scheduler:
         )
         return result.written
 
+    async def index_embeddings(self, memory=None) -> int:
+        """Embed new journal entries for semantic recall. No-op when disabled."""
+        from hera.embeddings import from_settings
+        from hera.semantic import index_pending
+
+        embedder = from_settings()
+        if embedder is None:
+            return 0
+        memory = memory if memory is not None else get_memory()
+        return await asyncio.to_thread(index_pending, memory, embedder)
+
     async def loop(self) -> None:
         while True:
             try:
@@ -65,6 +76,9 @@ class Scheduler:
                     self._last_nightly_date = now.date()
                     log.info("nightly extraction wrote %s facts", written)
                 await self.check_reminders()
+                indexed = await self.index_embeddings()
+                if indexed:
+                    log.info("embedded %s journal entries", indexed)
             except asyncio.CancelledError:
                 raise
             except Exception:

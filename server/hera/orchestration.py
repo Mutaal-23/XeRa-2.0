@@ -65,6 +65,7 @@ def build_plan(
     history: list[tuple[str, str]] | None = None,
     kind: str = "voice",
     brief: str | None = None,
+    extra_recall: list[str] | None = None,
 ) -> TurnPlan:
     """Plan a turn: persona + profile in the system, recall and history in the turn.
 
@@ -93,6 +94,8 @@ def build_plan(
     user = question
     if scope in (_FULL, _TASK):
         recalled = memory.recall(question)
+        if extra_recall:
+            recalled = list(recalled) + [e for e in extra_recall if e not in recalled]
         if recalled:
             block = "Relevant memory:\n" + "\n".join(f"- {entry}" for entry in recalled)
             user = f"{block}\n\n{user}"

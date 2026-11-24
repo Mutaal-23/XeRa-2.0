@@ -11,6 +11,8 @@ generalises so other people and things can be remembered too.
 from __future__ import annotations
 
 import hashlib
+import json
+import math
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -74,6 +76,13 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS journal_fts USING fts5(entry);
+
+CREATE TABLE IF NOT EXISTS journal_embeddings (
+    journal_id INTEGER PRIMARY KEY,
+    model TEXT NOT NULL,
+    vector TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 CREATE TABLE IF NOT EXISTS outbound (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -378,6 +387,49 @@ class MemoryStore:
             if len(kept) == limit:
                 break
         return kept
+
+    # -- semantic recall -------------------------------------------------------
+
+    def embedding_put(self, journal_id: int, model: str, vector: list[float]) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO journal_embeddings (journal_id, model, vector) "
+            "VALUES (?, ?, ?)",
+            (journal_id, model, json.dumps(vector)),
+        )
+        self.conn.commit()
+
+    def journal_unembedded(self, model: str, limit: int = 50) -> list[dict]:
+        rows = self.conn.execute(
+            """
+            SELECT j.id, j.entry FROM journal j
+            LEFT JOIN journal_embeddings e
+              ON e.journal_id = j.id AND e.model = ?
+            WHERE e.journal_id IS NULL
+            ORDER BY j.id LIMIT ?
+            """,
+            (model, limit),
+        ).fetchall()
+        return [{"id": r["id"], "entry": r["entry"]} for r in rows]
+
+    def embedding_search(
+        self, vector: list[float], model: str, k: int = 3, min_score: float = 0.25
+    ) -> list[str]:
+        """Cosine search over indexed journal entries, highest score first."""
+        rows = self.conn.execute(
+            "SELECT j.entry, e.vector FROM journal_embeddings e "
+            "JOIN journal j ON j.id = e.journal_id WHERE e.model = ?",
+            (model,),
+        ).fetchall()
+        query_norm = math.sqrt(sum(x * x for x in vector)) or 1.0
+        scored: list[tuple[float, str]] = []
+        for row in rows:
+            other = json.loads(row["vector"])
+            denom = query_norm * (math.sqrt(sum(x * x for x in other)) or 1.0)
+            score = sum(a * b for a, b in zip(vector, other)) / denom
+            if score >= min_score:
+                scored.append((score, row["entry"]))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [entry for _, entry in scored[:k]]
 
     # -- conversation history -------------------------------------------------
 

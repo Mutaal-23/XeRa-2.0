@@ -69,6 +69,21 @@ def _lane_ready(agent: str):
         return None
 
 
+async def _semantic_recall(memory, text: str) -> list[str]:
+    """Best-effort semantic recall. Missing embedder or any error returns none."""
+    try:
+        from hera.embeddings import from_settings
+        from hera.semantic import recall as semantic_recall
+
+        embedder = from_settings()
+        if embedder is None:
+            return []
+        return await asyncio.to_thread(semantic_recall, memory, embedder, text)
+    except Exception:  # noqa: BLE001 - recall must never break a turn
+        log.debug("semantic recall skipped", exc_info=True)
+        return []
+
+
 @router.post("", status_code=status.HTTP_200_OK)
 async def create_turn(body: TurnRequest) -> StreamingResponse:
     if not bus.has_session(body.session_id):
@@ -134,6 +149,7 @@ async def _run(
     """Execute one turn: a single lane, or Hera's two-mind routing."""
     # The user's message is recorded exactly once, before any lane runs.
     memory.message_add(body.session_id, "user", "user", body.text)
+    semantic = await _semantic_recall(memory, body.text)
 
     if body.agent != "hera":
         provider = build_lane(body.agent)
@@ -146,6 +162,7 @@ async def _run(
             mode=mode,
             reasoning_effort=reasoning,
             history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
+            extra_recall=semantic,
         )
         await run_turn(
             plan=plan,
@@ -189,6 +206,7 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             kind="brain",
+            extra_recall=semantic,
         )
         await run_turn(
             plan=plan,
@@ -211,6 +229,7 @@ async def _run(
             mode=mode,
             reasoning_effort=reasoning,
             history=history,
+            extra_recall=semantic,
         )
         await run_turn(
             plan=plan,
@@ -233,6 +252,7 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             kind="brain",
+            extra_recall=semantic,
         )
         started = time.monotonic()
         try:
@@ -265,6 +285,7 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             brief=brief,
+            extra_recall=semantic,
         )
         await run_turn(
             plan=voice_plan,

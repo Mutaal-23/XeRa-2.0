@@ -22,6 +22,7 @@ default: it binds to `127.0.0.1`.
 | GET | `/api/v1/tools` | list tools and their permission declarations |
 | POST | `/api/v1/tools/{name}/run` | run a tool behind the approval gate |
 | POST | `/api/v1/approvals/{id}/resolve` | approve or deny a pending approval |
+| POST | `/api/v1/speech/synthesize` | render text to WAV locally (Piper) |
 
 ## Sessions
 
