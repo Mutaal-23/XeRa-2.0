@@ -112,6 +112,16 @@ it (approve/deny) and the tool is re-run with the approval id. Camera and
 network tools require approval; local OCR does not. This is D-014 in code.
 See `docs/15-tools.md`.
 
+**D-030 — NanoGPT is the intelligence provider (supersedes D-022).**
+One NanoGPT key serves Hera's voice, brain, vision lane and embeddings. The
+voice and the brain use different models but share the key; the voice still
+never reasons. OpenCode Go is no longer renewed. `HERA_NANOGPT_API_KEY` holds
+the shared key, `HERA_LLM_*` may override the brain, and a populated
+`HERA_LENS_BASE_URL`/`_API_KEY` moves Lens off OpenRouter. Lanes are
+provider-agnostic: switching providers is an `.env` change, not a code change.
+Check any lane live with `scripts/verify_lanes.py`. See
+`docs/13-two-mind-hera.md`.
+
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,
 audit and approvals. The runtime reads and writes memory through the adapter's

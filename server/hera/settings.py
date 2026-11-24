@@ -57,12 +57,19 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     xeno_model: str = ""
 
-    # Hera voice lane (Infermatic). The brain stays on the OpenCode Go lane
-    # (llm_* above). The voice renders her spoken reply; it is uncensored and
-    # must never be used for reasoning or memory extraction.
-    infermatic_api_key: SecretStr = SecretStr("")
-    infermatic_base_url: str = "https://api.infermatic.ai/v1"
-    hera_voice_model: str = ""
+    # Intelligence provider (NanoGPT): one key serves the voice, the brain, the
+    # vision lane and embeddings. Voice and brain share the key, never the
+    # model. ``llm_*`` above may override the brain separately.
+    nanogpt_api_key: SecretStr = SecretStr("")
+    nanogpt_base_url: str = "https://nano-gpt.com/api/v1"
+
+    # Hera voice lane. Renders her spoken reply; never reasons or extracts memory.
+    voice_model: str = ""
+
+    # Optional vision override so Lens can share the intelligence key while
+    # Forge/Sage stay on OpenRouter. Empty means "use OpenRouter".
+    lens_base_url: str = ""
+    lens_api_key: SecretStr = SecretStr("")
 
     # Perception: local screen OCR. tesseract language pack (urdu needs the
     # `tesseract-data-urd` system package installed).
@@ -80,11 +87,23 @@ class Settings(BaseSettings):
 
     @property
     def llm_configured(self) -> bool:
-        return bool(self.llm_base_url and self.llm_model)
+        return bool(self.brain_base_url and self.llm_model)
 
     @property
     def llm_key_present(self) -> bool:
-        return bool(self.llm_api_key.get_secret_value())
+        return bool(self.intelligence_key.get_secret_value())
+
+    @property
+    def intelligence_key(self) -> SecretStr:
+        """The single intelligence key: explicit brain key first, then NanoGPT."""
+        if self.llm_api_key.get_secret_value():
+            return self.llm_api_key
+        return self.nanogpt_api_key
+
+    @property
+    def brain_base_url(self) -> str:
+        """Brain base URL: explicit override, else the intelligence provider."""
+        return self.llm_base_url or self.nanogpt_base_url
 
 
 settings = Settings()

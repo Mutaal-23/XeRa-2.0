@@ -52,10 +52,13 @@ brain works, so the delay reads as her thinking rather than a stall.
 `server/.env`:
 
 ```
-HERA_INFERMATIC_API_KEY=…
-HERA_INFERMATIC_BASE_URL=https://api.infermatic.ai/v1
-HERA_HERA_VOICE_MODEL=TheDrummer/Cydonia-24B-v4.3
+HERA_NANOGPT_API_KEY=…
+HERA_NANOGPT_BASE_URL=https://nano-gpt.com/api/v1
+HERA_VOICE_MODEL=<voice model id>
+HERA_LLM_MODEL=<brain model id>
 ```
 
-The brain reuses the existing `HERA_LLM_*` (OpenCode Go) settings. Verify the
-Infermatic base URL and exact served model id with the provider before enabling.
+The brain shares the NanoGPT key and defaults to `HERA_NANOGPT_BASE_URL`;
+`HERA_LLM_BASE_URL` / `HERA_LLM_API_KEY` override it. Verify the base URL and
+exact served model ids with the provider, then run
+`scripts/verify_lanes.py` — it checks every configured lane and prints no keys.

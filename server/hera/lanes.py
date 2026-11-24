@@ -52,19 +52,23 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
     """
     config = config or settings
     openrouter_key = config.openrouter_api_key.get_secret_value()
+    lens_key = (
+        config.lens_api_key.get_secret_value() or openrouter_key
+    )
+    lens_base = config.lens_base_url or config.openrouter_base_url
     return {
         "hera": Lane(
             "hera-voice",
-            config.infermatic_base_url,
-            config.hera_voice_model,
-            config.infermatic_api_key.get_secret_value(),
+            config.nanogpt_base_url,
+            config.voice_model,
+            config.nanogpt_api_key.get_secret_value(),
             max_tokens=512,
         ),
         "hera-brain": Lane(
             "hera-brain",
-            config.llm_base_url,
+            config.brain_base_url,
             config.llm_model,
-            config.llm_api_key.get_secret_value(),
+            config.intelligence_key.get_secret_value(),
             session_header=config.llm_session_header,
             reasoning_effort=config.llm_reasoning_effort,
             max_tokens=config.llm_max_tokens,
@@ -92,10 +96,10 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
         ),
         "lens": Lane(
             "lens",
-            config.openrouter_base_url,
+            lens_base,
             config.lens_model,
-            openrouter_key,
-            extra_headers=OPENROUTER_HEADERS,
+            lens_key,
+            extra_headers=OPENROUTER_HEADERS if lens_base == config.openrouter_base_url else {},
         ),
     }
 
