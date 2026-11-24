@@ -239,3 +239,26 @@ def test_record_brief_is_not_journalled_or_messaged() -> None:
     assert outbound["lane"] == "hera-brain"
     assert outbound["answer_chars"] == len("SECRET DRAFT")
     assert m.verify_audit_chain() is True
+
+
+def test_concise_brain_plan_adds_brief_note() -> None:
+    plan = build_plan(
+        question="explain WAL",
+        persona=persona,
+        memory=_memory_with_user(),
+        kind="brain",
+        concise=True,
+    )
+    system = _system(plan)
+    assert "brief another model will speak" in system
+    assert "Do not roleplay" in system
+
+
+def test_voice_plan_is_unchanged_by_concise_flag() -> None:
+    plan = build_plan(
+        question="hello",
+        persona=persona,
+        memory=_memory_with_user(),
+        kind="voice",
+    )
+    assert "brief another model will speak" not in _system(plan)

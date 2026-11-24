@@ -44,6 +44,13 @@ _VOICE_BRIEF_NOTE = (
     "exactly as written.\n"
 )
 
+# Injected into the brain prompt when its answer is only a brief for the voice.
+_BRAIN_BRIEF_NOTE = (
+    "This answer is a brief another model will speak. Be concise: at most about "
+    "120 words unless the user asked for code or a detailed explanation. Keep "
+    "any code block exact."
+)
+
 
 @dataclass
 class TurnPlan:
@@ -66,6 +73,7 @@ def build_plan(
     kind: str = "voice",
     brief: str | None = None,
     extra_recall: list[str] | None = None,
+    concise: bool = False,
 ) -> TurnPlan:
     """Plan a turn: persona + profile in the system, recall and history in the turn.
 
@@ -78,6 +86,8 @@ def build_plan(
 
     if kind == "brain":
         system = BRAIN_SYSTEM
+        if concise:
+            system = f"{system}\n\n{_BRAIN_BRIEF_NOTE}"
     else:
         system = compile_system(persona, mode)
         if brief:

@@ -110,11 +110,18 @@ class OpenAICompatible:
         headers.update(self.extra_headers)
         return headers
 
-    def _request(self, messages: list[Message], *, stream: bool, reasoning_effort: str | None = None) -> httpx.Request:
+    def _request(
+        self,
+        messages: list[Message],
+        *,
+        stream: bool,
+        reasoning_effort: str | None = None,
+        max_tokens: int | None = None,
+    ) -> httpx.Request:
         payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "max_tokens": self.max_tokens,
+            "max_tokens": max_tokens or self.max_tokens,
             "stream": stream,
         }
         if self.reasoning_disable:
@@ -132,10 +139,19 @@ class OpenAICompatible:
         )
 
     def complete(
-        self, messages: list[Message], *, reasoning_effort: str | None = None
+        self,
+        messages: list[Message],
+        *,
+        reasoning_effort: str | None = None,
+        max_tokens: int | None = None,
     ) -> Completion:
         response = self._client.send(
-            self._request(messages, stream=False, reasoning_effort=reasoning_effort)
+            self._request(
+                messages,
+                stream=False,
+                reasoning_effort=reasoning_effort,
+                max_tokens=max_tokens,
+            )
         )
         if response.status_code != 200:
             raise ProviderError(

@@ -31,6 +31,7 @@ from hera.orchestration import (
     run_turn,
 )
 from hera.persona import Mode
+from hera.settings import settings
 from hera.state import get_memory, get_persona
 
 log = logging.getLogger("hera.turns")
@@ -253,12 +254,16 @@ async def _run(
             history=history,
             kind="brain",
             extra_recall=semantic,
+            concise=True,
         )
         started = time.monotonic()
         try:
             brief = (
                 await asyncio.to_thread(
-                    brain.complete, brain_plan.messages, reasoning_effort=reasoning
+                    brain.complete,
+                    brain_plan.messages,
+                    reasoning_effort=reasoning,
+                    max_tokens=settings.brief_max_tokens,
                 )
             ).content
             ok = True

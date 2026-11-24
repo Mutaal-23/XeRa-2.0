@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     # Hera voice lane. Renders her spoken reply; never reasons or extracts memory.
     voice_model: str = ""
 
+    # A consult brief is a summary for the voice, not an essay. Cap it so the
+    # voice can start sooner.
+    brief_max_tokens: int = 320
+
     # Optional vision override so Lens can share the intelligence key while
     # Forge/Sage stay on OpenRouter. Empty means "use OpenRouter".
     lens_base_url: str = ""

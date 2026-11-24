@@ -19,7 +19,7 @@ class FakeLane:
         self.complete_calls: list[list] = []
         self.streamed: list[str] = []
 
-    def complete(self, messages, *, reasoning_effort=None) -> Completion:
+    def complete(self, messages, *, reasoning_effort=None, max_tokens=None) -> Completion:
         self.complete_calls.append(messages)
         return Completion(model=self.model, content=self.brief)
 

@@ -183,3 +183,17 @@ def test_multimodal_message_serializes_as_is() -> None:
     ]
     client._client.send(client._request([Message("user", parts)], stream=False))
     assert captured["body"]["messages"][0]["content"] == parts
+
+
+def test_complete_sends_max_tokens_override() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, content=b'{"choices":[{"message":{"content":"ok"}}]}', request=request
+        )
+
+    client = provider(transport=httpx.MockTransport(handler))
+    client.complete([Message("user", "hi")], max_tokens=7)
+    assert captured["body"]["max_tokens"] == 7

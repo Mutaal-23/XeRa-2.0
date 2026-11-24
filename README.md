@@ -23,16 +23,35 @@ carried as written decisions, not as code.
 
 ## Status
 
-Phase 0, day one: repository, contracts, docs and runnable shells.
+The backend is complete as a companion core; the UI is a working client.
 
 | Area | State |
 | --- | --- |
-| Assistant runtime | Hermes Agent, leading candidate, POC required |
-| Avatar | Persona Engine (Live2D), candidate, isolation required |
-| UI | React + TypeScript + Vite + Tauri 2 |
-| Integration service | FastAPI, thin adapter only |
-| Voice | sherpa-onnx + Silero VAD + WebRTC APM + Kokoro |
-| Storage | SQLite + FTS5 |
+| Conversation | Streaming turns, two-mind Hera (voice + brain), mode/route control |
+| Memory | SQLite + FTS5, local embeddings, facts, journal, commitments, audit |
+| Voice | Piper, local WAV (`/api/v1/speech/synthesize`) |
+| Perception | Screen OCR (grim + tesseract) and Lens vision |
+| Tools | Permission gate, approvals, camera, image generation |
+| Scheduling | Reminders and nightly memory extraction |
+| Intelligence | NanoGPT: `z-ai/glm-4.7-flash` voice, `deepseek/deepseek-v4.1-flash` brain |
+| UI | React + TypeScript + Vite, dark/light, section rail |
+| Runtime | Hermes vs native remains an open decision (D-016) |
+| Avatar | Placeholder; contract is stable (D-017) |
+
+## Configure
+
+Copy `server/.env.example` to `server/.env` and fill in:
+
+```bash
+HERA_NANOGPT_API_KEY=...            # voice, brain, vision, embeddings
+HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
+HERA_VOICE_MODEL=z-ai/glm-4.7-flash
+HERA_LLM_MODEL=deepseek/deepseek-v4.1-flash
+HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech
+```
+
+Check every configured lane with `cd server && .venv/bin/python scripts/verify_lanes.py`.
+
 
 ## Layout
 
