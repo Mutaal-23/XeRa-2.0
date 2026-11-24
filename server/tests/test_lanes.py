@@ -6,7 +6,7 @@ from hera.settings import Settings
 CONFIG = Settings(
     _env_file=None,
     nanogpt_api_key="ng_key",  # type: ignore[arg-type]
-    nanogpt_base_url="https://nano-gpt.com/api/v1",
+    nanogpt_base_url="https://api.nano-gpt.com/api/v1",
     voice_model="Sao10K/Euryale-70B",
     llm_model="deepseek-v4.1-flash",
     llm_max_tokens=1024,
@@ -27,7 +27,7 @@ def test_six_lanes_are_configured() -> None:
 def test_hera_voice_lane_uses_intelligence_key() -> None:
     lane = configured(CONFIG)["hera"]
     assert lane.model == "Sao10K/Euryale-70B"
-    assert lane.base_url == "https://nano-gpt.com/api/v1"
+    assert lane.base_url == "https://api.nano-gpt.com/api/v1"
     assert lane.api_key == "ng_key"
     # The voice renders; it never carries reasoning flags.
     assert lane.reasoning_effort == ""
@@ -37,7 +37,7 @@ def test_hera_voice_lane_uses_intelligence_key() -> None:
 def test_brain_falls_back_to_intelligence_provider() -> None:
     lane = configured(CONFIG)["hera-brain"]
     assert lane.model == "deepseek-v4.1-flash"
-    assert lane.base_url == "https://nano-gpt.com/api/v1"
+    assert lane.base_url == "https://api.nano-gpt.com/api/v1"
     assert lane.api_key == "ng_key"
     assert lane.session_header is False
     assert lane.max_tokens == 1024
@@ -61,10 +61,10 @@ def test_explicit_brain_override_wins() -> None:
 
 def test_lens_can_share_the_intelligence_key() -> None:
     config = CONFIG.model_copy(
-        update={"lens_base_url": "https://nano-gpt.com/api/v1", "lens_api_key": SecretStr("ng_key")}
+        update={"lens_base_url": "https://api.nano-gpt.com/api/v1", "lens_api_key": SecretStr("ng_key")}
     )
     lane = configured(config)["lens"]
-    assert lane.base_url == "https://nano-gpt.com/api/v1"
+    assert lane.base_url == "https://api.nano-gpt.com/api/v1"
     assert lane.api_key == "ng_key"
     assert lane.extra_headers == {}
 

@@ -53,7 +53,7 @@ brain works, so the delay reads as her thinking rather than a stall.
 
 ```
 HERA_NANOGPT_API_KEY=…
-HERA_NANOGPT_BASE_URL=https://nano-gpt.com/api/v1
+HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
 HERA_VOICE_MODEL=<voice model id>
 HERA_LLM_MODEL=<brain model id>
 ```

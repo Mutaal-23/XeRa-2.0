@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     # vision lane and embeddings. Voice and brain share the key, never the
     # model. ``llm_*`` above may override the brain separately.
     nanogpt_api_key: SecretStr = SecretStr("")
-    nanogpt_base_url: str = "https://nano-gpt.com/api/v1"
+    nanogpt_base_url: str = "https://api.nano-gpt.com/api/v1"
 
     # Hera voice lane. Renders her spoken reply; never reasons or extracts memory.
     voice_model: str = ""
