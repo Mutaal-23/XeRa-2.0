@@ -15,13 +15,22 @@ router = APIRouter(tags=["system"])
 
 
 def _capabilities() -> dict[str, object]:
+    voice_ready = bool(
+        settings.nanogpt_base_url
+        and settings.voice_model
+        and settings.nanogpt_api_key.get_secret_value()
+    )
+    brain_ready = settings.llm_configured and settings.llm_key_present
     return {
         "runtime": settings.runtime,
         "runtime_configured": settings.runtime != "none",
-        "llm_configured": settings.llm_configured,
+        "llm_configured": brain_ready,
         "llm_model": settings.llm_model or None,
         "llm_key_present": settings.llm_key_present,
-        "voice": "not_configured",
+        "brain_ready": brain_ready,
+        "voice": "configured" if voice_ready else "not_configured",
+        "voice_model": settings.voice_model or None,
+        "lens_shared": bool(settings.lens_base_url),
         "avatar": "not_configured",
     }
 
