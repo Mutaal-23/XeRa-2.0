@@ -8,9 +8,12 @@ is testable without a voice model.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable
+from pathlib import Path
 
 from hera.settings import settings
 
@@ -23,12 +26,23 @@ class SpeechUnavailable(RuntimeError):
     """TTS is not configured or failed."""
 
 
+def _piper_bin() -> str:
+    """Locate the piper executable, including a venv that is not on PATH."""
+    if settings.tts_command:
+        return settings.tts_command
+    found = shutil.which("piper")
+    if found:
+        return found
+    sibling = Path(sys.executable).parent / "piper"
+    return str(sibling) if sibling.exists() else "piper"
+
+
 def _piper(text: str, voice: str) -> bytes:
     fd, path = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:
         proc = subprocess.run(
-            ["piper", "--model", voice, "--output_file", path],
+            [_piper_bin(), "--model", voice, "--output_file", path],
             input=text.encode("utf-8"),
             capture_output=True,
             timeout=settings.tts_timeout,

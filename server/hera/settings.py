@@ -78,6 +78,7 @@ class Settings(BaseSettings):
 
     # Audible voice. Local TTS (Piper, ONNX). Audio never leaves the machine.
     tts_voice: str = ""  # path to a Piper .onnx voice; empty means disabled
+    tts_command: str = ""  # piper binary; empty means auto-detect
     tts_timeout: float = 30.0
 
     # Perception: local screen OCR. tesseract language pack (urdu needs the
