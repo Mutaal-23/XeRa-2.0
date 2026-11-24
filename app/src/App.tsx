@@ -1,65 +1,208 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createSession, getHealth, type Health, type SessionInfo } from "./lib/api";
 import { useTimeline } from "./lib/useTimeline";
+import { ChatPanel } from "./components/ChatPanel";
+import { Drawer } from "./components/Drawer";
+import { IconRail, type Section } from "./components/IconRail";
 import { Presence } from "./components/Presence";
-import { Thread } from "./components/Thread";
-import { StatusRail } from "./components/StatusRail";
+import {
+  AgentsPanel,
+  MemoryPanel,
+  SettingsPanel,
+  ThinkingPanel,
+  ToolsPanel,
+  VoicePanel,
+} from "./components/Sections";
+
+interface ChatSession {
+  id: string;
+  title: string;
+}
+
+const TITLES: Record<Exclude<Section, "chat">, string> = {
+  memory: "Memory",
+  thinking: "Thinking & routing",
+  agents: "Agents",
+  voice: "Voice",
+  tools: "Tools & approvals",
+  settings: "Settings",
+};
+
+const SUBTITLES: Record<Exclude<Section, "chat">, string> = {
+  memory: "What she knows and remembers",
+  thinking: "Two minds: brain and voice",
+  agents: "Hera, Xeno and the interns",
+  voice: "Local speech, on this machine",
+  tools: "Everything acts through a permission gate",
+  settings: "Service and appearance",
+};
 
 export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [session, setSession] = useState<SessionInfo | null>(null);
+  const [chats, setChats] = useState<ChatSession[]>([]);
+  const [open, setOpen] = useState<Exclude<Section, "chat"> | null>(null);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-
     async function boot() {
       try {
         const [status, created] = await Promise.all([getHealth(), createSession()]);
         if (cancelled) return;
         setHealth(status);
         setSession(created);
+        setChats([{ id: created.session_id, title: "New Chat" }]);
       } catch (cause) {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "service unreachable");
-        }
+        if (!cancelled) setError(cause instanceof Error ? cause.message : "Service unreachable");
       }
     }
-
     void boot();
     return () => {
       cancelled = true;
     };
   }, []);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
   const timeline = useTimeline(session?.session_id ?? null);
-  const runtimeReady = health?.capabilities.runtime_configured ?? false;
+  const ready = (health?.capabilities.brain_ready ?? health?.capabilities.llm_configured) ?? false;
+
+  const activeSection: Section = open ?? "chat";
+
+  async function newChat() {
+    try {
+      const created = await createSession();
+      setSession(created);
+      setChats((prev) => [{ id: created.session_id, title: "New Chat" }, ...prev]);
+      setOpen(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create a chat");
+    }
+  }
+
+  function retitle(title: string) {
+    if (!session) return;
+    setChats((prev) =>
+      prev.map((chat) => (chat.id === session.session_id ? { ...chat, title } : chat)),
+    );
+  }
+
+  function refreshHealth() {
+    void getHealth().then(setHealth);
+  }
+
+  const drawer = useMemo(() => {
+    if (!open) return null;
+    switch (open) {
+      case "memory":
+        return <MemoryPanel />;
+      case "thinking":
+        return <ThinkingPanel health={health} stage={timeline.stage} state={timeline.state} />;
+      case "agents":
+        return <AgentsPanel />;
+      case "voice":
+        return <VoicePanel health={health} />;
+      case "tools":
+        return <ToolsPanel />;
+      case "settings":
+        return (
+          <SettingsPanel
+            health={health}
+            session={session}
+            theme={theme}
+            onToggleTheme={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
+            onRefresh={refreshHealth}
+          />
+        );
+    }
+  }, [open, health, session, theme, timeline.stage, timeline.state]);
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          <span className="brand-name">XeRa</span>
-          <span className="brand-meta">2.0</span>
-        </div>
-        <div className="statusline">
-          <span className={`dot ${timeline.connected ? "dot-live" : "dot-idle"}`} />
-          <span>{timeline.connected ? "timeline connected" : "timeline offline"}</span>
-          <span className="divider" />
-          <span className="state-chip">{timeline.state}</span>
-        </div>
-        <div className="topbar-actions">
-          {error ? <span className="error-text">{error}</span> : null}
-          <span className="version">{health ? `v${health.version}` : "connecting"}</span>
-        </div>
-      </header>
+    <div className="app">
+      <IconRail
+        active={activeSection}
+        theme={theme}
+        onToggleTheme={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
+        onSelect={(section) => {
+          if (section === "chat") setOpen(null);
+          else setOpen(section);
+        }}
+      />
 
-      <main className="layout">
-        <Presence state={timeline.state} emotion={timeline.emotion} connected={timeline.connected} />
-        <Thread turns={timeline.turns} ready={runtimeReady} />
-        <StatusRail health={health} session={session} />
-      </main>
+      <aside className="chats" aria-label="Chats">
+        <div className="chats-head">
+          <h2>Chats</h2>
+          <button type="button" className="icon-btn" onClick={newChat} aria-label="New chat" title="New Chat">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        </div>
+        <label className="search">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4 4" />
+          </svg>
+          <input type="search" placeholder="Search chats…" aria-label="Search chats" />
+        </label>
+        <ul className="chat-list">
+          {chats.map((chat) => (
+            <li key={chat.id}>
+              <button
+                type="button"
+                className={`chat-item ${chat.id === session?.session_id ? "chat-item-active" : ""}`}
+                onClick={() => {
+                  const found = chats.find((candidate) => candidate.id === chat.id);
+                  if (!found) return;
+                  setSession((current) =>
+                    current && current.session_id === chat.id
+                      ? current
+                      : { session_id: chat.id, created_at: "", client: "web", runtime: "none" },
+                  );
+                  setOpen(null);
+                }}
+              >
+                <span className="chat-dot" aria-hidden="true" />
+                <span className="chat-text">
+                  <strong>{chat.title}</strong>
+                  <span className="muted small">press to open</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="new-chat" onClick={newChat}>
+          <span aria-hidden="true">+</span> New Chat
+        </button>
+      </aside>
+
+      <ChatPanel
+        key={session?.session_id ?? "none"}
+        session={session}
+        turns={timeline.turns}
+        stage={timeline.stage}
+        ready={ready}
+        onTitle={retitle}
+      />
+
+      <Presence
+        state={timeline.state}
+        emotion={timeline.emotion}
+        connected={timeline.connected}
+        health={health}
+      />
+
+      {open ? (
+        <Drawer title={TITLES[open]} subtitle={SUBTITLES[open]} onClose={() => setOpen(null)}>
+          {drawer}
+        </Drawer>
+      ) : null}
+
+      {error ? <div className="toast">{error}</div> : null}
     </div>
   );
 }

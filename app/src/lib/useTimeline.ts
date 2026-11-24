@@ -4,6 +4,7 @@ import type { AvatarState, HeraEvent, Turn } from "./events";
 export interface Timeline {
   connected: boolean;
   state: AvatarState;
+  stage: "thinking" | "speaking" | null;
   turns: Turn[];
   lastSeq: number;
   emotion: string | null;
@@ -12,6 +13,7 @@ export interface Timeline {
 const EMPTY: Timeline = {
   connected: false,
   state: "idle",
+  stage: null,
   turns: [],
   lastSeq: 0,
   emotion: null,
@@ -42,6 +44,13 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       ];
       break;
     }
+    case "turn.stage": {
+      const stage = event.payload.stage;
+      if (stage === "thinking" || stage === "speaking") next.stage = stage;
+      if (stage === "thinking") next.state = "thinking";
+      if (stage === "speaking") next.state = "speaking";
+      break;
+    }
     case "turn.token": {
       if (!event.turn_id) break;
       const text = String(event.payload.text ?? "");
@@ -55,6 +64,8 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       next.turns = timeline.turns.map((turn) =>
         turn.id === event.turn_id ? { ...turn, done: true } : turn,
       );
+      next.stage = null;
+      next.state = "idle";
       break;
     }
     default:
@@ -94,6 +105,7 @@ export function useTimeline(sessionId: string | null): Timeline {
     const types: HeraEvent["type"][] = [
       "session.started",
       "turn.started",
+      "turn.stage",
       "turn.token",
       "turn.ended",
       "avatar.state",

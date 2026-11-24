@@ -23,6 +23,10 @@ default: it binds to `127.0.0.1`.
 | POST | `/api/v1/tools/{name}/run` | run a tool behind the approval gate |
 | POST | `/api/v1/approvals/{id}/resolve` | approve or deny a pending approval |
 | POST | `/api/v1/speech/synthesize` | render text to WAV locally (Piper) |
+| GET | `/api/v1/agents` | agent roster with lanes and models |
+| GET | `/api/v1/memory/profile` | current facts about the owner |
+| GET | `/api/v1/memory/journal` | recent journal entries |
+| GET | `/api/v1/approvals` | pending tool approvals |
 
 ## Sessions
 

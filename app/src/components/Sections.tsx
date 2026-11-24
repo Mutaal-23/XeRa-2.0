@@ -1,0 +1,362 @@
+import { useEffect, useState } from "react";
+import {
+  getAgents,
+  getApprovals,
+  getHealth,
+  getJournal,
+  getMemoryProfile,
+  getTools,
+  resolveApproval,
+  synthesizeSpeech,
+  type AgentInfo,
+  type Approval,
+  type Fact,
+  type Health,
+  type JournalEntry,
+  type SessionInfo,
+  type ToolInfo,
+} from "../lib/api";
+import type { AvatarState } from "../lib/events";
+
+function useLoad<T>(loader: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    loader()
+      .then((value) => live && setData(value))
+      .catch((cause) => live && setError(String(cause)));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+
+  return { data, error, reload: () => setTick((value) => value + 1) };
+}
+
+function Loading({ error }: { error: string | null }) {
+  return <p className="muted small">{error ?? "Loading…"}</p>;
+}
+
+function Empty({ children }: { children: string }) {
+  return <p className="muted small">{children}</p>;
+}
+
+export function MemoryPanel() {
+  const profile = useLoad(getMemoryProfile);
+  const journal = useLoad(() => getJournal(25));
+
+  return (
+    <div className="stack">
+      <section className="block">
+        <div className="block-head">
+          <h3>Known facts</h3>
+          <button type="button" className="ghost-btn" onClick={profile.reload}>
+            Refresh
+          </button>
+        </div>
+        {profile.error ? <Loading error={profile.error} /> : null}
+        {profile.data && profile.data.facts.length === 0 ? (
+          <Empty>No facts yet. She learns them from conversation.</Empty>
+        ) : null}
+        <ul className="rows">
+          {(profile.data?.facts as Fact[] | undefined)?.map((fact) => (
+            <li key={fact.attribute + fact.value} className="row">
+              <span className="row-key">{fact.attribute}</span>
+              <span className="row-value">{fact.value}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="block">
+        <div className="block-head">
+          <h3>Journal</h3>
+          <button type="button" className="ghost-btn" onClick={journal.reload}>
+            Refresh
+          </button>
+        </div>
+        {journal.error ? <Loading error={journal.error} /> : null}
+        {journal.data && journal.data.entries.length === 0 ? (
+          <Empty>Nothing journalled yet.</Empty>
+        ) : null}
+        <ul className="journal">
+          {(journal.data?.entries as JournalEntry[] | undefined)?.map((entry) => (
+            <li key={entry.id}>
+              <span className="muted small">{entry.agent_id} · {entry.created_at}</span>
+              <p>{entry.entry.slice(0, 240)}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+interface ThinkingProps {
+  health: Health | null;
+  stage: "thinking" | "speaking" | null;
+  state: AvatarState;
+}
+
+const ROUTES = [
+  ["gentle", "Voice only", "Her own mind, softest tone."],
+  ["normal", "Voice only", "She answers directly in her voice."],
+  ["work", "Brain → Voice", "The brain reasons; the voice renders."],
+  ["complex", "Brain → Voice", "Auto-detected from the message."],
+];
+
+export function ThinkingPanel({ health, stage, state }: ThinkingProps) {
+  const caps = health?.capabilities;
+  return (
+    <div className="stack">
+      <section className="block">
+        <h3>Current state</h3>
+        <ul className="rows">
+          <li className="row">
+            <span className="row-key">Stage</span>
+            <span className="row-value">{stage ?? state}</span>
+          </li>
+          <li className="row">
+            <span className="row-key">Brain</span>
+            <span className="row-value">{caps?.llm_model ?? "—"}</span>
+          </li>
+          <li className="row">
+            <span className="row-key">Voice</span>
+            <span className="row-value">{caps?.voice_model ?? "—"}</span>
+          </li>
+          <li className="row">
+            <span className="row-key">Brain ready</span>
+            <span className="row-value">{caps?.brain_ready ?? caps?.llm_configured ? "yes" : "no"}</span>
+          </li>
+        </ul>
+      </section>
+
+      <section className="block">
+        <h3>Routing</h3>
+        <p className="muted small">
+          Two minds: the brain reasons and never speaks; the voice renders and never
+          decides facts. Work and complex turns consult the brain first.
+        </p>
+        <ul className="rows">
+          {ROUTES.map(([mode, path, note]) => (
+            <li key={mode} className="row row-tall">
+              <span className="row-key">{mode}</span>
+              <span>
+                <strong>{path}</strong>
+                <span className="muted small"> — {note}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+export function AgentsPanel() {
+  const { data, error, reload } = useLoad(getAgents);
+  return (
+    <div className="stack">
+      <div className="block-head">
+        <h3>Roster</h3>
+        <button type="button" className="ghost-btn" onClick={reload}>
+          Refresh
+        </button>
+      </div>
+      {error ? <Loading error={error} /> : null}
+      <ul className="cards">
+        {(data?.agents as AgentInfo[] | undefined)?.map((agent) => (
+          <li key={agent.name} className="agent-card">
+            <div className="agent-avatar">{agent.name.slice(0, 1)}</div>
+            <div>
+              <strong>{agent.name}</strong>
+              <span className="muted small"> · {agent.role}{agent.relation ? ` · ${agent.relation}` : ""}</span>
+              <p className="mono small">{agent.model}</p>
+            </div>
+            <span className="tag">{agent.lane}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+interface VoiceProps {
+  health: Health | null;
+}
+
+export function VoicePanel({ health }: VoiceProps) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const caps = health?.capabilities;
+
+  async function speak() {
+    setBusy(true);
+    setNote(null);
+    try {
+      const blob = await synthesizeSpeech("Hello. I am Hera. This is how I sound.");
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+      setNote("Playing a local sample.");
+    } catch (cause) {
+      setNote(cause instanceof Error ? cause.message : "Speech unavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <section className="block">
+        <h3>Voice lane</h3>
+        <ul className="rows">
+          <li className="row">
+            <span className="row-key">Renderer</span>
+            <span className="row-value">{caps?.voice_model ?? "not set"}</span>
+          </li>
+          <li className="row">
+            <span className="row-key">Status</span>
+            <span className="row-value">{caps?.voice ?? "—"}</span>
+          </li>
+          <li className="row">
+            <span className="row-key">Speech</span>
+            <span className="row-value">{caps ? "Piper (local)" : "—"}</span>
+          </li>
+        </ul>
+      </section>
+      <section className="block">
+        <h3>Test</h3>
+        <p className="muted small">
+          Renders on this machine with Piper. Audio never leaves the device.
+        </p>
+        <button type="button" className="primary-btn" onClick={speak} disabled={busy}>
+          {busy ? "Rendering…" : "Play a sample"}
+        </button>
+        {note ? <p className="muted small">{note}</p> : null}
+      </section>
+    </div>
+  );
+}
+
+export function ToolsPanel() {
+  const tools = useLoad(getTools);
+  const approvals = useLoad(getApprovals);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function decide(id: number, decision: "approve" | "deny") {
+    try {
+      await resolveApproval(id, decision);
+      setNote(`Approval ${id} ${decision}d.`);
+      approvals.reload();
+    } catch (cause) {
+      setNote(cause instanceof Error ? cause.message : "Failed");
+    }
+  }
+
+  return (
+    <div className="stack">
+      <section className="block">
+        <div className="block-head">
+          <h3>Pending approvals</h3>
+          <button type="button" className="ghost-btn" onClick={approvals.reload}>
+            Refresh
+          </button>
+        </div>
+        {approvals.error ? <Loading error={approvals.error} /> : null}
+        {approvals.data && approvals.data.approvals.length === 0 ? (
+          <Empty>Nothing waiting. Camera and network tools ask first.</Empty>
+        ) : null}
+        <ul className="rows">
+          {(approvals.data?.approvals as Approval[] | undefined)?.map((approval) => (
+            <li key={approval.id} className="row row-tall">
+              <span>
+                <strong>{approval.tool}</strong>
+                <span className="muted small"> — {approval.subject}</span>
+              </span>
+              <span className="row-actions">
+                <button type="button" className="ghost-btn" onClick={() => decide(approval.id, "deny")}>
+                  Deny
+                </button>
+                <button type="button" className="primary-btn small" onClick={() => decide(approval.id, "approve")}>
+                  Approve
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {note ? <p className="muted small">{note}</p> : null}
+      </section>
+
+      <section className="block">
+        <h3>Available tools</h3>
+        {tools.error ? <Loading error={tools.error} /> : null}
+        <ul className="cards">
+          {(tools.data?.tools as ToolInfo[] | undefined)?.map((tool) => (
+            <li key={tool.name} className="tool-card">
+              <div>
+                <strong>{tool.name}</strong>
+                <p className="muted small">{tool.description}</p>
+              </div>
+              <div className="tags">
+                {tool.permissions.map((permission) => (
+                  <span key={permission} className="tag">{permission}</span>
+                ))}
+                {tool.requires_approval ? <span className="tag tag-warn">approval</span> : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+interface SettingsProps {
+  health: Health | null;
+  session: SessionInfo | null;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
+  onRefresh: () => void;
+}
+
+export function SettingsPanel({ health, session, theme, onToggleTheme, onRefresh }: SettingsProps) {
+  const caps = health?.capabilities;
+  return (
+    <div className="stack">
+      <section className="block">
+        <div className="block-head">
+          <h3>Service</h3>
+          <button type="button" className="ghost-btn" onClick={onRefresh}>
+            Refresh
+          </button>
+        </div>
+        <ul className="rows">
+          <li className="row"><span className="row-key">Version</span><span className="row-value">{health?.version ?? "—"}</span></li>
+          <li className="row"><span className="row-key">Env</span><span className="row-value">{health?.env ?? "—"}</span></li>
+          <li className="row"><span className="row-key">Session</span><span className="row-value mono">{session?.session_id ?? "—"}</span></li>
+          <li className="row"><span className="row-key">Brain</span><span className="row-value">{caps?.llm_model ?? "—"}</span></li>
+          <li className="row"><span className="row-key">Voice</span><span className="row-value">{caps?.voice_model ?? "—"}</span></li>
+          <li className="row"><span className="row-key">Lens</span><span className="row-value">{caps?.lens_shared ? "shared key" : "OpenRouter"}</span></li>
+        </ul>
+      </section>
+
+      <section className="block">
+        <h3>Appearance</h3>
+        <button type="button" className="primary-btn" onClick={onToggleTheme}>
+          Switch to {theme === "dark" ? "light" : "dark"} mode
+        </button>
+      </section>
+    </div>
+  );
+}
+
+export function useHealth() {
+  return useLoad(getHealth);
+}

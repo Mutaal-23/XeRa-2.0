@@ -6,7 +6,10 @@ export interface Capabilities {
   llm_configured: boolean;
   llm_model: string | null;
   llm_key_present: boolean;
+  brain_ready?: boolean;
   voice: string;
+  voice_model?: string | null;
+  lens_shared?: boolean;
   avatar: string;
 }
 
@@ -25,11 +28,50 @@ export interface SessionInfo {
   runtime: string;
 }
 
+export interface AgentInfo {
+  name: string;
+  relation: string;
+  role: string;
+  privacy_scope: string;
+  lane: string;
+  model: string;
+}
+
+export interface Fact {
+  attribute: string;
+  value: string;
+  source: string;
+  confidence: number;
+}
+
+export interface JournalEntry {
+  id: number;
+  agent_id: string;
+  entry: string;
+  created_at: string;
+}
+
+export interface ToolInfo {
+  name: string;
+  description: string;
+  permissions: string[];
+  requires_approval: boolean;
+  reversible: boolean;
+}
+
+export interface Approval {
+  id: number;
+  tool: string;
+  subject: string;
+  status: string;
+  requested_at: string;
+  expires_at: string | null;
+}
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
+  const response = await fetch(path, { headers: JSON_HEADERS, ...init });
   if (!response.ok) {
     const detail = await response.text().catch(() => response.statusText);
     throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
@@ -57,4 +99,75 @@ export function createSession(client = "web"): Promise<SessionInfo> {
 
 export async function closeSession(sessionId: string): Promise<void> {
   await fetch(`${BASE}/sessions/${sessionId}`, { method: "DELETE" });
+}
+
+export interface TurnOptions {
+  agent?: string;
+  mode?: "normal" | "work" | "gentle";
+  route?: "auto" | "voice" | "brain";
+  reasoning_effort?: "low" | "high";
+}
+
+/**
+ * Send a turn. The streamed body is drained; the answer arrives on the
+ * session's event stream, which the UI already listens to.
+ */
+export async function sendTurn(
+  sessionId: string,
+  text: string,
+  options: TurnOptions = {},
+): Promise<void> {
+  const response = await fetch(`${BASE}/turns`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ session_id: sessionId, text, ...options }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => response.statusText);
+    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+  }
+  await response.text();
+}
+
+export function getAgents(): Promise<{ agents: AgentInfo[] }> {
+  return request<{ agents: AgentInfo[] }>(`${BASE}/agents`);
+}
+
+export function getMemoryProfile(): Promise<{ facts: Fact[] }> {
+  return request<{ facts: Fact[] }>(`${BASE}/memory/profile`);
+}
+
+export function getJournal(limit = 20): Promise<{ entries: JournalEntry[] }> {
+  return request<{ entries: JournalEntry[] }>(`${BASE}/memory/journal?limit=${limit}`);
+}
+
+export function getTools(): Promise<{ tools: ToolInfo[] }> {
+  return request<{ tools: ToolInfo[] }>(`${BASE}/tools`);
+}
+
+export function getApprovals(): Promise<{ approvals: Approval[] }> {
+  return request<{ approvals: Approval[] }>(`${BASE}/approvals`);
+}
+
+export function resolveApproval(
+  id: number,
+  decision: "approve" | "deny",
+): Promise<{ status: string }> {
+  return request<{ status: string }>(`${BASE}/approvals/${id}/resolve`, {
+    method: "POST",
+    body: JSON.stringify({ decision }),
+  });
+}
+
+export async function synthesizeSpeech(text: string): Promise<Blob> {
+  const response = await fetch(`${BASE}/speech/synthesize`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ text }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => response.statusText);
+    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+  }
+  return response.blob();
 }

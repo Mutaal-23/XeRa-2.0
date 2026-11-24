@@ -1,9 +1,11 @@
+import type { Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 
 interface Props {
   state: AvatarState;
   emotion: string | null;
   connected: boolean;
+  health: Health | null;
 }
 
 const LABELS: Record<AvatarState, string> = {
@@ -16,44 +18,33 @@ const LABELS: Record<AvatarState, string> = {
   error: "Needs attention",
 };
 
-export function Presence({ state, emotion, connected }: Props) {
+export function Presence({ state, emotion, connected, health }: Props) {
+  const caps = health?.capabilities;
   return (
-    <section className="panel presence" aria-label="Presence">
-      <div className={`stage stage-${state}`}>
+    <section className={`presence-panel stage-${state}`} aria-label="Presence">
+      <div className="avatar-stage">
         <div className="aura" aria-hidden="true" />
-        <div className="figure" aria-hidden="true">
-          <div className="figure-head" />
-          <div className="figure-body" />
+        <div className="halo" aria-hidden="true" />
+        <div className="avatar">
+          <span>H</span>
         </div>
         <div className="stage-caption">
           <strong>{LABELS[state]}</strong>
-          <span>{emotion ? `feeling ${emotion}` : "avatar renderer pending"}</span>
+          <span>{emotion ? `feeling ${emotion}` : "avatar placeholder"}</span>
         </div>
       </div>
 
-      <dl className="facts">
-        <div>
-          <dt>Agent</dt>
-          <dd>Hera</dd>
+      <footer className="presence-foot">
+        <div className="presence-status">
+          <span className={`dot ${connected ? "dot-live" : "dot-idle"}`} />
+          <span>Hera {connected ? "Online" : "Offline"}</span>
         </div>
-        <div>
-          <dt>State</dt>
-          <dd>{state}</dd>
+        <span className="divider" />
+        <div className="presence-voice" title="Configured voice model">
+          <span className="muted small">Voice</span>
+          <span className="voice-name">{caps?.voice_model ?? "not set"}</span>
         </div>
-        <div>
-          <dt>Emotion</dt>
-          <dd>{emotion ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>Link</dt>
-          <dd>{connected ? "live" : "offline"}</dd>
-        </div>
-      </dl>
-
-      <p className="note">
-        The Presence panel is a placeholder. It is driven by the same event contract the
-        avatar renderer will consume, so swapping in Live2D changes nothing upstream.
-      </p>
+      </footer>
     </section>
   );
 }

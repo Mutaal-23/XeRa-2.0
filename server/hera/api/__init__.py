@@ -1,5 +1,15 @@
 """HTTP surface."""
 
-from hera.api import events, health, perception, reminders, sessions, speech, tools, turns
+from hera.api import events, health, inspect, perception, reminders, sessions, speech, tools, turns
 
-__all__ = ["events", "health", "perception", "reminders", "sessions", "speech", "tools", "turns"]
+__all__ = [
+    "events",
+    "health",
+    "inspect",
+    "perception",
+    "reminders",
+    "sessions",
+    "speech",
+    "tools",
+    "turns",
+]

@@ -346,6 +346,13 @@ class MemoryStore:
         ).fetchall()
         return [{"id": r["id"], "entry": r["entry"]} for r in rows]
 
+    def journal_recent(self, limit: int = 20) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id, agent_id, entry, created_at FROM journal ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def recall(self, question: str, limit: int = 2) -> list[str]:
         """Keyword recall over the journal, skipping the echo and capping size.
 
@@ -557,6 +564,17 @@ class MemoryStore:
         )
         self.conn.commit()
         return status
+
+    def approvals_pending(self, limit: int = 20) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM approvals WHERE status = 'pending' ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        out: list[dict] = []
+        for row in rows:
+            if self.approval_status(row["id"]) == "pending":
+                out.append(dict(row))
+        return out
 
     # -- audit (hash-chained) --------------------------------------------------
 
