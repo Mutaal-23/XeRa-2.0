@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 import { AvatarStage } from "./AvatarStage";
+import { PortraitAvatar } from "./PortraitAvatar";
 
 interface Props {
   state: AvatarState;
@@ -22,7 +23,6 @@ const LABELS: Record<AvatarState, string> = {
 
 export function Presence({ state, emotion, connected, health }: Props) {
   const caps = health?.capabilities;
-  const [imageFailed, setImageFailed] = useState(false);
   const [live2dFailed, setLive2dFailed] = useState(false);
   const modelUrl = import.meta.env.VITE_AVATAR_MODEL as string | undefined;
   return (
@@ -37,18 +37,8 @@ export function Presence({ state, emotion, connected, health }: Props) {
             url={modelUrl}
             onError={() => setLive2dFailed(true)}
           />
-        ) : imageFailed ? (
-          <div className="avatar">
-            <span>H</span>
-          </div>
         ) : (
-          <div className="avatar-portrait">
-            <img
-              src="/avatar/hera.png"
-              alt="Hera"
-              onError={() => setImageFailed(true)}
-            />
-          </div>
+          <PortraitAvatar state={state} emotion={emotion} />
         )}
         <div className="stage-caption">
           <strong>{LABELS[state]}</strong>

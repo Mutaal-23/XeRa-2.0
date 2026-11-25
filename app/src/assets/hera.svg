@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 812" role="img" aria-label="Hera">
+  <defs>
+    <linearGradient id="paHair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a2622"/>
+      <stop offset="0.55" stop-color="#241715"/>
+      <stop offset="1" stop-color="#170e0d"/>
+    </linearGradient>
+    <linearGradient id="paIris" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a4a30"/>
+      <stop offset="0.55" stop-color="#a9714a"/>
+      <stop offset="1" stop-color="#4a2a1c"/>
+    </linearGradient>
+    <linearGradient id="paHoodie" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#202028"/>
+      <stop offset="1" stop-color="#121218"/>
+    </linearGradient>
+    <radialGradient id="paSkin" cx="0.5" cy="0.35" r="0.75">
+      <stop offset="0" stop-color="#fbe9dc"/>
+      <stop offset="0.7" stop-color="#f6ddcc"/>
+      <stop offset="1" stop-color="#eec8b2"/>
+    </radialGradient>
+    <style>
+      .pa-head { transform-box: view-box; transform-origin: 320px 430px; animation: pa-sway 7s ease-in-out infinite; }
+      .pa-blink { transform-box: view-box; transform-origin: 320px 362px; animation: pa-blink 5.6s infinite; }
+      @keyframes pa-sway {
+        0%, 100% { transform: rotate(-0.6deg) translateY(0); }
+        50% { transform: rotate(0.6deg) translateY(-3px); }
+      }
+      @keyframes pa-blink {
+        0%, 92%, 100% { transform: scaleY(1); }
+        95% { transform: scaleY(0.07); }
+      }
+    </style>
+  </defs>
+
+  <g class="pa-head">
+    <!-- back hair -->
+    <path fill="url(#paHair)" d="M320 128 C192 128 112 226 108 372 C104 502 88 640 80 768 L190 812 L450 812 L560 768 C552 640 536 502 532 372 C528 226 448 128 320 128 Z"/>
+
+    <!-- shoulders / hoodie -->
+    <path fill="url(#paHoodie)" d="M100 812 C104 700 166 620 244 590 L280 576 L360 576 L396 590 C474 620 536 700 540 812 Z"/>
+    <path fill="#0d0d12" d="M244 590 Q320 642 396 590 L412 622 Q320 682 228 622 Z"/>
+    <path fill="url(#paHoodie)" d="M392 604 C468 632 522 704 530 812 L464 812 C456 724 424 664 372 626 Z" opacity="0.75"/>
+    <path fill="#f2ece4" d="M292 578 L320 650 L348 578 L336 574 L320 614 L304 574 Z"/>
+    <path stroke="#3a3a46" stroke-width="4" stroke-linecap="round" d="M320 650 L320 812"/>
+    <path stroke="#3a3a46" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.7" d="M250 720 Q320 748 390 720"/>
+
+    <!-- neck -->
+    <path fill="#eec8b2" d="M286 486 L354 486 L360 580 L280 580 Z"/>
+    <path fill="#dcb09a" d="M286 486 Q320 518 354 486 L354 512 Q320 544 286 512 Z"/>
+
+    <!-- ears -->
+    <ellipse cx="182" cy="360" rx="22" ry="35" fill="#f3d6c3"/>
+    <ellipse cx="458" cy="360" rx="22" ry="35" fill="#f3d6c3"/>
+
+    <!-- face -->
+    <path fill="url(#paSkin)" d="M320 168 C408 168 460 238 460 336 C460 424 402 506 320 536 C238 506 180 424 180 336 C180 238 232 168 320 168 Z"/>
+    <path fill="#e8bfa9" opacity="0.35" d="M186 330 C190 250 240 190 320 186 C400 190 450 250 454 330 C420 288 380 268 320 268 C260 268 220 288 186 330 Z"/>
+
+    <!-- brows -->
+    <path stroke="#2c1a16" stroke-width="8" stroke-linecap="round" fill="none" d="M210 306 Q252 290 292 304"/>
+    <path stroke="#2c1a16" stroke-width="8" stroke-linecap="round" fill="none" d="M348 304 Q388 290 430 306"/>
+
+    <!-- eyes (blink group) -->
+    <g class="pa-blink">
+      <g class="pa-pupils">
+        <ellipse cx="252" cy="362" rx="47" ry="31" fill="#fdf8f3"/>
+        <ellipse cx="388" cy="362" rx="47" ry="31" fill="#fdf8f3"/>
+        <circle cx="252" cy="366" r="27" fill="url(#paIris)"/>
+        <circle cx="388" cy="366" r="27" fill="url(#paIris)"/>
+        <circle cx="252" cy="368" r="12" fill="#20130f"/>
+        <circle cx="388" cy="368" r="12" fill="#20130f"/>
+        <circle cx="241" cy="352" r="9" fill="#ffffff" opacity="0.92"/>
+        <circle cx="389" cy="352" r="9" fill="#ffffff" opacity="0.92"/>
+        <circle cx="263" cy="379" r="4" fill="#ffffff" opacity="0.65"/>
+        <circle cx="411" cy="379" r="4" fill="#ffffff" opacity="0.65"/>
+      </g>
+      <path fill="#241715" d="M204 352 Q252 312 300 352 Q252 333 204 352 Z"/>
+      <path fill="#241715" d="M340 352 Q388 312 436 352 Q388 333 340 352 Z"/>
+      <path stroke="#241715" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.55" d="M212 386 Q252 397 292 386"/>
+      <path stroke="#241715" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.55" d="M348 386 Q388 397 428 386"/>
+      <path stroke="#e6bda7" stroke-width="2" stroke-linecap="round" fill="none" d="M214 330 Q252 319 290 331"/>
+      <path stroke="#e6bda7" stroke-width="2" stroke-linecap="round" fill="none" d="M350 331 Q388 319 426 330"/>
+    </g>
+
+    <!-- nose -->
+    <path stroke="#d9a98f" stroke-width="3" stroke-linecap="round" fill="none" d="M318 420 Q324 428 330 420"/>
+
+    <!-- mouth -->
+    <path class="pa-mouth-closed" stroke="#b45a52" stroke-width="4" stroke-linecap="round" fill="none" d="M300 462 Q320 472 340 462"/>
+    <path class="pa-mouth-smile" stroke="#b45a52" stroke-width="4" stroke-linecap="round" fill="none" d="M296 458 Q320 480 344 458"/>
+    <g class="pa-mouth-open">
+      <ellipse cx="320" cy="466" rx="17" ry="11" fill="#6e2f2b"/>
+      <ellipse cx="320" cy="472" rx="11" ry="5" fill="#a8514e"/>
+    </g>
+
+    <!-- front hair / bangs -->
+    <path fill="url(#paHair)" d="M180 330 C186 214 250 152 320 152 C390 152 454 214 460 330 C450 318 440 312 430 318 C420 302 405 296 392 306 C380 294 365 292 352 304 C340 294 322 294 310 304 C296 294 282 296 270 306 C256 296 242 302 232 314 C218 308 200 318 180 330 Z"/>
+    <path fill="url(#paHair)" d="M304 154 C282 208 258 268 238 330 C258 324 274 312 286 296 C296 314 310 324 324 330 C322 274 316 208 310 154 Z"/>
+    <path fill="#5a3e36" opacity="0.35" d="M236 186 C258 166 284 156 310 154 L302 188 C282 192 262 202 248 216 Z"/>
+    <path fill="url(#paHair)" d="M188 300 C172 382 172 474 180 566 L206 566 C196 472 198 384 216 308 Z"/>
+    <path fill="url(#paHair)" d="M452 300 C468 382 468 474 460 566 L434 566 C444 472 442 384 424 308 Z"/>
+
+    <!-- red clip -->
+    <g transform="rotate(-18 422 252)">
+      <rect x="404" y="246" width="36" height="11" rx="5.5" fill="#e0553f"/>
+      <rect x="410" y="250" width="22" height="3.5" rx="1.75" fill="#ff9a83" opacity="0.8"/>
+    </g>
+  </g>
+</svg>

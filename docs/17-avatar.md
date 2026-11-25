@@ -49,16 +49,17 @@ same events, so the swap is a component change, not a contract change.
 
 Two renderers, chosen at build time:
 
-**Default — living portrait.** `app/public/avatar/hera.png` (generated to match
-the reference face), with breathing and a speaking cadence, a soft vignette and
-the state caption. No rigging required.
+**Default — vector anime avatar.** `app/src/assets/hera.svg`, inlined so state
+can drive it: a slow sway, a blink every ~5.6s, a talking mouth while
+`speaking`, pupils that look up while `thinking`, and a smile on happy moods.
+No rigging, no licence, no network.
 
 **Optional — Live2D.** Set `VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json`
 and the Cubism renderer takes over.
 
 | Piece | Where |
 | --- | --- |
-| Portrait | `app/public/avatar/hera.png` |
+| Vector avatar | `app/src/assets/hera.svg` + `PortraitAvatar.tsx` |
 | Cubism Core | `app/public/assets/live2dcubismcore.min.js`, loaded by `<script>` before the bundle |
 | Live2D renderer | `app/src/components/AvatarStage.tsx` (`pixi.js` 6 + `pixi-live2d-display` 0.4) |
 

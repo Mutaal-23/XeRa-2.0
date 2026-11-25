@@ -108,9 +108,10 @@ to the internet.
 
 ## Avatar
 
-**Default:** a living portrait at `app/public/avatar/hera.png` — generated to
-match the reference face, with breathing, a speaking cadence and a soft vignette.
-Replace the file to change her face.
+**Default:** a hand-drawn vector anime avatar at `app/src/assets/hera.svg` —
+dark hair with a red clip, brown eyes, black hoodie. It blinks, talks while
+`speaking`, looks up while `thinking`, and smiles on happy moods. Edit the SVG to
+change her face; no dependencies, no licence.
 
 **Optional Live2D:** the Cubism renderer is wired but off unless you name a
 model:
