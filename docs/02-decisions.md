@@ -167,7 +167,13 @@ measured as a real need.
 ## Open decision records
 
 **D-016 — Hermes vs an alternative runtime.** Pending Phase 1.
-**D-017 — Avatar renderer path.** Pending Phase 3 isolation test.
+**D-017 — Avatar renderer path: Cubism Web SDK (decided).**
+Persona Engine fails the isolation gate: no licence (all rights reserved), a
+mandatory NVIDIA/CUDA stack, a C#/.NET desktop app built around ImGui and
+Spout, and no way to embed its renderer in the web UI. The avatar will be a
+Cubism Web SDK renderer (`pixi-live2d-display` + PixiJS) inside the React app,
+driven only by `avatar.state`, `emotion.changed` and speech events. Cubism SDK
+and model licences must be cleared before any distribution.
 **D-018 — Desktop shell.** Pending native audio and avatar tests.
 **D-019 — Android PWA vs native.** Pending browser capability tests.
 **D-020 — Whether semantic memory is needed.** Pending retrieval evaluation.

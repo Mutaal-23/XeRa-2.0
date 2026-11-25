@@ -114,7 +114,9 @@ rounded frame and adds a breathing animation. Without the file it falls back to
 the monogram, so nothing breaks.
 
 Live2D/animated avatars remain a later phase (D-017); the event contract
-(`avatar.state`, `emotion.changed`) is already there for it.
+(`avatar.state`, `emotion.changed`) is already there for it. The chosen path is
+a Cubism Web SDK renderer (`pixi-live2d-display` + PixiJS) animated by those
+events; Persona Engine was rejected (no licence, CUDA-only, C#/Spout desktop).
 
 
 ## Documentation

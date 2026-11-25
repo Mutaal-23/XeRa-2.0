@@ -8,7 +8,7 @@ removed by decision D-002 and D-003.
 | Source | Role | Status |
 | --- | --- | --- |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | Assistant runtime | Leading candidate, Phase 1 gate |
-| [Persona Engine](https://github.com/Arcevalis/persona-engine) | Live2D renderer and expressions | Candidate, avatar subsystem only |
+| [Persona Engine](https://github.com/Arcevalis/persona-engine) | Live2D renderer and expressions | Rejected after isolation test (D-017) |
 
 ## Reference only (no code, no dependency)
 

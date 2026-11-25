@@ -4,9 +4,9 @@
 | --- | --- | --- |
 | Runtime cannot cancel a stream cleanly | Stale speech plays after interruption | Phase 1 cancellation test is a hard gate |
 | Runtime tool permissions are advisory | Model acts without approval | Verify enforcement in code; wrap with the adapter if needed |
-| Persona Engine cannot be separated | Avatar drags a whole voice/LLM stack in | Fallback to a small Cubism Web SDK renderer |
-| Live2D / Cubism licensing | Cannot distribute | Check SDK and model terms before Phase 3 work |
-| Persona Engine needs an NVIDIA GPU | Renderer unavailable on target hardware | Test early; fallback renderer |
+| Persona Engine cannot be separated | Avatar drags a whole voice/LLM stack in | Resolved: rejected (D-017) |
+| Live2D / Cubism licensing | Cannot distribute | Check SDK and model terms before distribution |
+| Persona Engine needs an NVIDIA GPU | Renderer unavailable on target hardware | Resolved: rejected (D-017) |
 | Voice latency not reached on target hardware | Companion feels slow | Baseline first, then optimise one stage at a time |
 | Echo triggers false interruptions | She keeps cutting herself off | WebRTC AEC plus a confirmation window before barge-in |
 | ASR accuracy on code-switched Urdu/English | Voice unusable for real speech | Measure early; fall back to English or a larger model |
