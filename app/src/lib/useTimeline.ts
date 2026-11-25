@@ -5,6 +5,7 @@ export interface Timeline {
   connected: boolean;
   state: AvatarState;
   stage: "thinking" | "speaking" | null;
+  outfitUrl: string | null;
   turns: Turn[];
   lastSeq: number;
   emotion: string | null;
@@ -14,6 +15,7 @@ const EMPTY: Timeline = {
   connected: false,
   state: "idle",
   stage: null,
+  outfitUrl: null,
   turns: [],
   lastSeq: 0,
   emotion: null,
@@ -29,6 +31,11 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
     case "avatar.state": {
       const state = event.payload.state as AvatarState | undefined;
       if (state) next.state = state;
+      break;
+    }
+    case "avatar.outfit": {
+      const outfitUrl = event.payload.url;
+      if (typeof outfitUrl === "string") next.outfitUrl = outfitUrl;
       break;
     }
     case "emotion.changed": {
@@ -109,6 +116,7 @@ export function useTimeline(sessionId: string | null): Timeline {
       "turn.token",
       "turn.ended",
       "avatar.state",
+      "avatar.outfit",
       "caption.updated",
       "speech.started",
       "speech.ended",

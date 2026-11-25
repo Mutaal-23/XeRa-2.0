@@ -37,7 +37,9 @@ export function AvatarStage({ state, emotion, url, onError }: Props) {
   const appRef = useRef<PIXI.Application | null>(null);
   const modelRef = useRef<Live2DModel | null>(null);
   const stateRef = useRef(state);
+  const onErrorRef = useRef(onError);
   stateRef.current = state;
+  onErrorRef.current = onError;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -83,7 +85,7 @@ export function AvatarStage({ state, emotion, url, onError }: Props) {
       })
       .catch((cause) => {
         console.warn("Live2D model failed to load", cause);
-        onError?.();
+        onErrorRef.current?.();
       });
 
     // Mouth movement while she speaks. Replace with real audio amplitude later.
@@ -113,7 +115,7 @@ export function AvatarStage({ state, emotion, url, onError }: Props) {
       appRef.current = null;
       modelRef.current = null;
     };
-  }, [onError]);
+  }, [url]);
 
   useEffect(() => {
     const model = modelRef.current;

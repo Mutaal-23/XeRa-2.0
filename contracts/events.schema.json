@@ -16,6 +16,7 @@
         "turn.token",
         "turn.ended",
         "avatar.state",
+        "avatar.outfit",
         "caption.updated",
         "speech.started",
         "speech.audio_chunk",
@@ -62,6 +63,23 @@
               "state": {
                 "enum": ["idle", "listening", "thinking", "speaking", "interrupted", "working", "error"]
               }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "avatar.outfit" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["outfit", "label", "url"],
+            "properties": {
+              "outfit": { "type": "string" },
+              "label": { "type": "string" },
+              "url": { "type": "string" },
+              "night": { "type": "boolean" }
             }
           }
         }

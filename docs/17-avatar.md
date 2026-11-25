@@ -47,36 +47,35 @@ same events, so the swap is a component change, not a contract change.
 
 ## Prototype (running now)
 
-Two renderers, chosen at build time:
+**Default — VRM.** Hera is the VRoid model from `/models/hera/*.vrm`, rendered
+with `three` + `@pixiv/three-vrm`:
 
-**Default — vector anime avatar.** `app/src/assets/hera.svg`, inlined so state
-can drive it: a slow sway, a blink every ~5.6s, a talking mouth while
-`speaking`, pupils that look up while `thinking`, and a smile on happy moods.
-No rigging, no licence, no network.
+- camera frames a bust; the scene sways gently and breathes
+- `blink` on a 2.4–5.6s random timer
+- `aa` lip-sync while `speaking`
+- `emotion.changed` → `happy` / `sad` / `angry` / `relaxed` / `surprised`
+- `lookAt` keeps her eyes on the viewer
+- `avatar.outfit` swaps the model live, no reload
 
-**Optional — Live2D.** Set `VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json`
-and the Cubism renderer takes over.
+**Wardrobe (server-side, `hera/wardrobe.py`).** She chooses; the UI only renders:
+
+- night (22:00–07:00) → **casual**
+- day default → **blue dress**
+- about one day in seven → a special outfit (red, formal pink, white shirt),
+  deterministic per date so it never flickers
+- an explicit request ("wear the red dress") overrides the rest of that day
+- the chosen label is injected into her voice prompt, so she knows what she has on
+
+`GET /api/v1/avatar` returns `{outfit, label, url, night}`.
 
 | Piece | Where |
 | --- | --- |
-| Vector avatar | `app/src/assets/hera.svg` + `PortraitAvatar.tsx` |
-| Cubism Core | `app/public/assets/live2dcubismcore.min.js`, loaded by `<script>` before the bundle |
-| Live2D renderer | `app/src/components/AvatarStage.tsx` (`pixi.js` 6 + `pixi-live2d-display` 0.4) |
+| VRMs | `app/public/models/hera/*.vrm` (gitignored) |
+| VRM renderer | `app/src/components/VrmAvatar.tsx` |
+| Wardrobe | `server/hera/wardrobe.py`, `server/hera/api/avatar.py` |
 
-Live2D behaviour, when enabled:
-
-- `idle` → Idle motion
-- `speaking` / `listening` → TapBody motion
-- `emotion.changed` → `F01`–`F08` expressions (map in `AvatarStage.tsx`)
-- `speaking` → `ParamMouthOpenY` animation (placeholder for real audio amplitude)
-
-If a renderer fails the panel falls back to the portrait, then to the monogram.
-
-The Cubism sample model is not committed: sample data has its own terms and is
-not redistributed here. Any model you drop in must be licence-cleared.
-
-The service worker is network-first for navigations, so a rebuild never serves
-a cached `index.html` pointing at deleted asset hashes.
+**Fallbacks:** optional Live2D via `VITE_AVATAR_MODEL`, then the vector avatar,
+then the monogram.
 
 ## Before shipping
 

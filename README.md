@@ -108,26 +108,25 @@ to the internet.
 
 ## Avatar
 
-**Default:** a hand-drawn vector anime avatar at `app/src/assets/hera.svg` —
-dark hair with a red clip, brown eyes, black hoodie. It blinks, talks while
-`speaking`, looks up while `thinking`, and smiles on happy moods. Edit the SVG to
-change her face; no dependencies, no licence.
+Hera is a **VRM** (VRoid) model rendered with three.js, not a picture. She
+blinks, lip-syncs while speaking, looks at you, and changes expression with
+`emotion.changed`.
 
-**Optional Live2D:** the Cubism renderer is wired but off unless you name a
-model:
+Models live in `app/public/models/hera/` (gitignored). The server chooses the
+outfit (`hera/wardrobe.py`):
 
-```bash
-# put <name>.model3.json + moc3 + textures + motions under
-app/public/models/<name>/
-VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json npm run build
-```
+| When | Outfit |
+| --- | --- |
+| night, 22:00–07:00 | casual hoodie |
+| day, default | navy blue dress |
+| ~1 day in 7 | a special outfit (red / formal pink / white shirt) |
+| you ask | whatever you name — "wear the red dress" |
 
-Behaviour: Idle motion, TapBody while speaking, expressions F01–F08 on
-`emotion.changed`, mouth movement on `ParamMouthOpenY`. If the model fails to
-load it falls back to the portrait, then the monogram.
+There is no outfit button; she decides. `GET /api/v1/avatar` reports the choice,
+and `avatar.outfit` events swap the model live.
 
-D-017 chose the Cubism Web SDK path; Persona Engine was rejected (no licence,
-CUDA-only, C#/Spout desktop).
+Optional Live2D (off by default):
+`VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json npm run build`.
 
 
 ## Documentation

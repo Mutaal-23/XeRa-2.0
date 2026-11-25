@@ -653,6 +653,17 @@ select {
   height: 100% !important;
 }
 
+.vrm-avatar {
+  position: absolute;
+  inset: 0;
+}
+
+.vrm-avatar canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
 .portrait-avatar {
   position: absolute;
   inset: 0;

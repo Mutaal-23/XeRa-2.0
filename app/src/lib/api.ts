@@ -68,6 +68,13 @@ export interface Approval {
   expires_at: string | null;
 }
 
+export interface AvatarInfo {
+  outfit: string;
+  label: string;
+  url: string;
+  night: boolean;
+}
+
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -147,6 +154,10 @@ export function getTools(): Promise<{ tools: ToolInfo[] }> {
 
 export function getApprovals(): Promise<{ approvals: Approval[] }> {
   return request<{ approvals: Approval[] }>(`${BASE}/approvals`);
+}
+
+export function getAvatar(): Promise<AvatarInfo> {
+  return request<AvatarInfo>(`${BASE}/avatar`);
 }
 
 export function resolveApproval(

@@ -33,6 +33,9 @@ from hera.orchestration import (
 from hera.persona import Mode
 from hera.settings import settings
 from hera.state import get_memory, get_persona
+from hera.wardrobe import label as outfit_label
+from hera.wardrobe import payload as outfit_payload
+from hera.wardrobe import sync as sync_outfit
 
 log = logging.getLogger("hera.turns")
 
@@ -150,6 +153,9 @@ async def _run(
     """Execute one turn: a single lane, or Hera's two-mind routing."""
     # The user's message is recorded exactly once, before any lane runs.
     memory.message_add(body.session_id, "user", "user", body.text)
+    outfit, outfit_changed = sync_outfit(memory, text=body.text)
+    if outfit_changed:
+        await publish(EventType.AVATAR_OUTFIT, outfit_payload(outfit))
     semantic = await _semantic_recall(memory, body.text)
 
     if body.agent != "hera":
@@ -231,6 +237,7 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             extra_recall=semantic,
+            outfit=outfit_label(outfit),
         )
         await run_turn(
             plan=plan,
@@ -291,6 +298,7 @@ async def _run(
             history=history,
             brief=brief,
             extra_recall=semantic,
+            outfit=outfit_label(outfit),
         )
         await run_turn(
             plan=voice_plan,

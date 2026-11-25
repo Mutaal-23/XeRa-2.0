@@ -15,6 +15,7 @@ export type EventType =
   | "turn.token"
   | "turn.ended"
   | "avatar.state"
+  | "avatar.outfit"
   | "caption.updated"
   | "speech.started"
   | "speech.audio_chunk"

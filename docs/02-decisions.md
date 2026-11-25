@@ -164,6 +164,14 @@ hosted databases are excluded on both the privacy rule and the cost rule.
 Postgres is considered only if semantic search or multi-device sync is
 measured as a real need.
 
+**D-034 — VRM is the avatar format (supersedes D-017).**
+Hera and Xeno are VRM 1.0 models made in VRoid Studio. The client renders them
+with `three` + `@pixiv/three-vrm`, driving the standard expression presets
+(`happy`, `sad`, `angry`, `relaxed`, `surprised`, `aa`, `blink`). Live2D stays
+available behind `VITE_AVATAR_MODEL` but is not the default. The server owns
+the wardrobe: night → casual, day → blue dress, a rare special outfit, and an
+explicit request overrides the day. See `docs/17-avatar.md`.
+
 ## Open decision records
 
 **D-016 — Hermes vs an alternative runtime.** Pending Phase 1.

@@ -74,6 +74,7 @@ def build_plan(
     brief: str | None = None,
     extra_recall: list[str] | None = None,
     concise: bool = False,
+    outfit: str | None = None,
 ) -> TurnPlan:
     """Plan a turn: persona + profile in the system, recall and history in the turn.
 
@@ -92,6 +93,8 @@ def build_plan(
         system = compile_system(persona, mode)
         if brief:
             system = f"{system}\n\n{_VOICE_BRIEF_NOTE}{brief}"
+        if outfit:
+            system = f"{system}\n\nYou are wearing {outfit} right now."
 
     if scope == _FULL:
         facts = memory.profile("user")

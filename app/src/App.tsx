@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createSession, getHealth, type Health, type SessionInfo } from "./lib/api";
+import { createSession, getAvatar, getHealth, type Health, type SessionInfo } from "./lib/api";
 import { useTimeline } from "./lib/useTimeline";
 import { ChatPanel } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
@@ -44,15 +44,25 @@ export function App() {
   const [open, setOpen] = useState<Exclude<Section, "chat"> | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [error, setError] = useState<string | null>(null);
+  const [vrmUrl, setVrmUrl] = useState(
+    () =>
+      (import.meta.env.VITE_AVATAR_VRM as string | undefined) ??
+      "/models/hera/blue-dress.vrm",
+  );
 
   useEffect(() => {
     let cancelled = false;
     async function boot() {
       try {
-        const [status, created] = await Promise.all([getHealth(), createSession()]);
+        const [status, created, avatarInfo] = await Promise.all([
+          getHealth(),
+          createSession(),
+          getAvatar(),
+        ]);
         if (cancelled) return;
         setHealth(status);
         setSession(created);
+        setVrmUrl(avatarInfo.url);
         setChats([{ id: created.session_id, title: "New Chat" }]);
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : "Service unreachable");
@@ -70,6 +80,10 @@ export function App() {
 
   const timeline = useTimeline(session?.session_id ?? null);
   const ready = (health?.capabilities.brain_ready ?? health?.capabilities.llm_configured) ?? false;
+
+  useEffect(() => {
+    if (timeline.outfitUrl) setVrmUrl(timeline.outfitUrl);
+  }, [timeline.outfitUrl]);
 
   const activeSection: Section = open ?? "chat";
 
@@ -194,6 +208,7 @@ export function App() {
         emotion={timeline.emotion}
         connected={timeline.connected}
         health={health}
+        vrmUrl={vrmUrl}
       />
 
       {open ? (

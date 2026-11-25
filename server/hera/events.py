@@ -25,6 +25,7 @@ class EventType(str, Enum):
     TURN_TOKEN = "turn.token"
     TURN_ENDED = "turn.ended"
     AVATAR_STATE = "avatar.state"
+    AVATAR_OUTFIT = "avatar.outfit"
     CAPTION_UPDATED = "caption.updated"
     SPEECH_STARTED = "speech.started"
     SPEECH_AUDIO_CHUNK = "speech.audio_chunk"
