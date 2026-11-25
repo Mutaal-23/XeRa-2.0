@@ -45,6 +45,34 @@ A Cubism Web SDK renderer inside the React app:
 The current `Presence` panel is the fallback renderer and already consumes the
 same events, so the swap is a component change, not a contract change.
 
+## Prototype (running now)
+
+A Live2D prototype is wired into the presence panel:
+
+| Piece | Where |
+| --- | --- |
+| Cubism Core | `app/public/assets/live2dcubismcore.min.js`, loaded by `<script>` before the bundle |
+| Renderer | `app/src/components/AvatarStage.tsx` (`pixi.js` 6 + `pixi-live2d-display` 0.4) |
+| Model | `app/public/models/haru/Haru.model3.json` (sample, **gitignored**) |
+
+Behaviour driven by the existing events:
+
+- `idle` → Idle motion
+- `speaking` / `listening` → TapBody motion
+- `emotion.changed` → `F01`–`F08` expressions (map in `AvatarStage.tsx`)
+- `speaking` → `ParamMouthOpenY` animation (placeholder for real audio amplitude)
+
+Swap in your own model with `VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json`.
+If loading fails the panel falls back to `app/public/avatar.png`, then to the
+monogram.
+
+The sample model is not committed: Live2D sample data has its own terms and is
+not redistributed here. Copy one from the Cubism SDK, or drop in a
+licence-cleared model of your own.
+
+The service worker is network-first for navigations, so a rebuild never serves
+a cached `index.html` pointing at deleted asset hashes.
+
 ## Before shipping
 
 - **Cubism SDK licence** — free tier exists, but terms must be read and met.

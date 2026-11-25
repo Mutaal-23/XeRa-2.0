@@ -12,6 +12,8 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon.svg" />
+    <!-- Cubism Core must load before the app bundle; it sets window.Live2DCubismCore. -->
+    <script src="/assets/live2dcubismcore.min.js"></script>
     <title>XeRa</title>
   </head>
   <body>

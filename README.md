@@ -108,15 +108,27 @@ to the internet.
 
 ## Avatar
 
-Drop your portrait at `app/public/avatar.png` (portrait crop, square-ish) and
-rebuild the UI (`cd app && npm run build`). The presence panel masks it into the
-rounded frame and adds a breathing animation. Without the file it falls back to
-the monogram, so nothing breaks.
+A Live2D prototype is wired in: `app/public/assets/live2dcubismcore.min.js` plus
+`pixi-live2d-display`. The model lives at
+`app/public/models/haru/Haru.model3.json` (sample, gitignored).
+
+Replace it with your own model:
+
+```bash
+# put <name>.model3.json + moc3 + textures + motions under:
+app/public/models/<name>/
+# then build with:
+VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json npm run build
+```
+
+Behaviour: Idle motion, TapBody while speaking, expressions F01–F08 on
+`emotion.changed`, mouth movement on `ParamMouthOpenY`. If the model fails to
+load it falls back to `app/public/avatar.png`, then the monogram.
 
 Live2D/animated avatars remain a later phase (D-017); the event contract
 (`avatar.state`, `emotion.changed`) is already there for it. The chosen path is
-a Cubism Web SDK renderer (`pixi-live2d-display` + PixiJS) animated by those
-events; Persona Engine was rejected (no licence, CUDA-only, C#/Spout desktop).
+a Cubism Web SDK renderer; Persona Engine was rejected (no licence, CUDA-only,
+C#/Spout desktop).
 
 
 ## Documentation

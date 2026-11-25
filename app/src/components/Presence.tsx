@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
+import { AvatarStage } from "./AvatarStage";
 
 interface Props {
   state: AvatarState;
@@ -22,23 +23,28 @@ const LABELS: Record<AvatarState, string> = {
 export function Presence({ state, emotion, connected, health }: Props) {
   const caps = health?.capabilities;
   const [imageFailed, setImageFailed] = useState(false);
+  const [live2dFailed, setLive2dFailed] = useState(false);
   return (
     <section className={`presence-panel stage-${state}`} aria-label="Presence">
       <div className="avatar-stage">
         <div className="aura" aria-hidden="true" />
         <div className="halo" aria-hidden="true" />
-        <div className="avatar">
-          {imageFailed ? (
-            <span>H</span>
-          ) : (
-            <img
-              className="avatar-img"
-              src="/avatar.png"
-              alt="Hera"
-              onError={() => setImageFailed(true)}
-            />
-          )}
-        </div>
+        {live2dFailed ? (
+          <div className="avatar">
+            {imageFailed ? (
+              <span>H</span>
+            ) : (
+              <img
+                className="avatar-img"
+                src="/avatar.png"
+                alt="Hera"
+                onError={() => setImageFailed(true)}
+              />
+            )}
+          </div>
+        ) : (
+          <AvatarStage state={state} emotion={emotion} onError={() => setLive2dFailed(true)} />
+        )}
         <div className="stage-caption">
           <strong>{LABELS[state]}</strong>
           <span>{emotion ? `feeling ${emotion}` : "avatar placeholder"}</span>
