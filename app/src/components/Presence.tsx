@@ -24,26 +24,31 @@ export function Presence({ state, emotion, connected, health }: Props) {
   const caps = health?.capabilities;
   const [imageFailed, setImageFailed] = useState(false);
   const [live2dFailed, setLive2dFailed] = useState(false);
+  const modelUrl = import.meta.env.VITE_AVATAR_MODEL as string | undefined;
   return (
     <section className={`presence-panel stage-${state}`} aria-label="Presence">
       <div className="avatar-stage">
         <div className="aura" aria-hidden="true" />
         <div className="halo" aria-hidden="true" />
-        {live2dFailed ? (
+        {modelUrl && !live2dFailed ? (
+          <AvatarStage
+            state={state}
+            emotion={emotion}
+            url={modelUrl}
+            onError={() => setLive2dFailed(true)}
+          />
+        ) : imageFailed ? (
           <div className="avatar">
-            {imageFailed ? (
-              <span>H</span>
-            ) : (
-              <img
-                className="avatar-img"
-                src="/avatar.png"
-                alt="Hera"
-                onError={() => setImageFailed(true)}
-              />
-            )}
+            <span>H</span>
           </div>
         ) : (
-          <AvatarStage state={state} emotion={emotion} onError={() => setLive2dFailed(true)} />
+          <div className="avatar-portrait">
+            <img
+              src="/avatar/hera.png"
+              alt="Hera"
+              onError={() => setImageFailed(true)}
+            />
+          </div>
         )}
         <div className="stage-caption">
           <strong>{LABELS[state]}</strong>

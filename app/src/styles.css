@@ -653,6 +653,45 @@ select {
   height: 100% !important;
 }
 
+.avatar-portrait {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.avatar-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 16%;
+  transform-origin: 50% 85%;
+  animation: breathe 7s ease-in-out infinite;
+}
+
+.stage-speaking .avatar-portrait img {
+  animation-duration: 3.2s;
+}
+
+.stage-thinking .avatar-portrait img {
+  filter: saturate(0.94) brightness(0.96);
+}
+
+.avatar-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    130% 100% at 50% 28%,
+    transparent 42%,
+    rgba(8, 8, 10, 0.66) 100%
+  );
+  pointer-events: none;
+}
+
+.stage-caption {
+  z-index: 3;
+}
+
 .stage-idle .avatar {
   animation: breathe 6s ease-in-out infinite;
 }

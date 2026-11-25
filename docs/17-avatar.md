@@ -47,28 +47,32 @@ same events, so the swap is a component change, not a contract change.
 
 ## Prototype (running now)
 
-A Live2D prototype is wired into the presence panel:
+Two renderers, chosen at build time:
+
+**Default — living portrait.** `app/public/avatar/hera.png` (generated to match
+the reference face), with breathing and a speaking cadence, a soft vignette and
+the state caption. No rigging required.
+
+**Optional — Live2D.** Set `VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json`
+and the Cubism renderer takes over.
 
 | Piece | Where |
 | --- | --- |
+| Portrait | `app/public/avatar/hera.png` |
 | Cubism Core | `app/public/assets/live2dcubismcore.min.js`, loaded by `<script>` before the bundle |
-| Renderer | `app/src/components/AvatarStage.tsx` (`pixi.js` 6 + `pixi-live2d-display` 0.4) |
-| Model | `app/public/models/haru/Haru.model3.json` (sample, **gitignored**) |
+| Live2D renderer | `app/src/components/AvatarStage.tsx` (`pixi.js` 6 + `pixi-live2d-display` 0.4) |
 
-Behaviour driven by the existing events:
+Live2D behaviour, when enabled:
 
 - `idle` → Idle motion
 - `speaking` / `listening` → TapBody motion
 - `emotion.changed` → `F01`–`F08` expressions (map in `AvatarStage.tsx`)
 - `speaking` → `ParamMouthOpenY` animation (placeholder for real audio amplitude)
 
-Swap in your own model with `VITE_AVATAR_MODEL=/models/<name>/<name>.model3.json`.
-If loading fails the panel falls back to `app/public/avatar.png`, then to the
-monogram.
+If a renderer fails the panel falls back to the portrait, then to the monogram.
 
-The sample model is not committed: Live2D sample data has its own terms and is
-not redistributed here. Copy one from the Cubism SDK, or drop in a
-licence-cleared model of your own.
+The Cubism sample model is not committed: sample data has its own terms and is
+not redistributed here. Any model you drop in must be licence-cleared.
 
 The service worker is network-first for navigations, so a rebuild never serves
 a cached `index.html` pointing at deleted asset hashes.

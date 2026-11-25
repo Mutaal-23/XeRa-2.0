@@ -6,9 +6,6 @@ import type { AvatarState } from "../lib/events";
 // The package looks for a global PIXI when it initialises its internal ticker.
 (window as unknown as { PIXI: typeof PIXI }).PIXI = PIXI;
 
-const MODEL_URL =
-  (import.meta.env.VITE_AVATAR_MODEL as string | undefined) ?? "/models/haru/Haru.model3.json";
-
 // Haru ships F01–F08. The mapping is a starting point; swap names for your model.
 const EXPRESSIONS: Record<string, string> = {
   happy: "F01",
@@ -31,10 +28,11 @@ const EXPRESSIONS: Record<string, string> = {
 interface Props {
   state: AvatarState;
   emotion: string | null;
+  url: string;
   onError?: () => void;
 }
 
-export function AvatarStage({ state, emotion, onError }: Props) {
+export function AvatarStage({ state, emotion, url, onError }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<PIXI.Application | null>(null);
   const modelRef = useRef<Live2DModel | null>(null);
@@ -72,7 +70,7 @@ export function AvatarStage({ state, emotion, onError }: Props) {
     const observer = new ResizeObserver(fit);
     observer.observe(host);
 
-    Live2DModel.from(MODEL_URL, { autoInteract: false })
+    Live2DModel.from(url, { autoInteract: false })
       .then((model) => {
         if (disposed) {
           model.destroy();
