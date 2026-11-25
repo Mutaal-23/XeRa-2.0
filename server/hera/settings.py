@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8787
     env: str = "development"
+    # Serve the built UI from the same process when app/dist exists.
+    serve_ui: bool = True
 
     # Data. Absolute so the server and scripts are location-independent.
     data_dir: str = str(_DATA_DIR)
@@ -79,6 +81,7 @@ class Settings(BaseSettings):
     # paid endpoint. Optional: without fastembed, keyword recall still works.
     embedding_enabled: bool = True
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_cache_dir: str = ""  # empty -> data/models, kept across restarts
 
     # Audible voice. Local TTS (Piper, ONNX). Audio never leaves the machine.
     tts_voice: str = ""  # path to a Piper .onnx voice; empty means disabled

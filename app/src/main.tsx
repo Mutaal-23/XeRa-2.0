@@ -11,3 +11,13 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 );
+
+// Install the app shell service worker in production builds only, so dev
+// reloads never serve a stale bundle.
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // A missing worker only costs offline caching, never the app.
+    });
+  });
+}

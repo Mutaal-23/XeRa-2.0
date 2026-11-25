@@ -84,6 +84,39 @@ npm run dev
 
 The UI runs on `http://localhost:5173` and proxies `/api` to `:8787`.
 
+## Run it as one app
+
+```bash
+./scripts/app.sh          # builds the UI once, serves UI + API, opens browser
+```
+
+One process on port 8787. The built UI is served by FastAPI, so there is no
+second server and no dev tooling. Add `--no-open` to start headless.
+
+`XeRa.desktop` is a launcher: copy it to `~/.local/share/applications/` and the
+app appears in the desktop menu.
+
+## On your phone
+
+The script binds `0.0.0.0`, so any device on the same network can open
+`http://<your-computer-LAN-ip>:8787`. The UI is a PWA: use the browser's
+"Install app" / "Add to Home Screen" for a full-screen icon.
+
+Security: there is no login yet, so this is **LAN only**. For access outside
+your home, put it behind Tailscale or a reverse proxy — never expose port 8787
+to the internet.
+
+## Avatar
+
+Drop your portrait at `app/public/avatar.png` (portrait crop, square-ish) and
+rebuild the UI (`cd app && npm run build`). The presence panel masks it into the
+rounded frame and adds a breathing animation. Without the file it falls back to
+the monogram, so nothing breaks.
+
+Live2D/animated avatars remain a later phase (D-017); the event contract
+(`avatar.state`, `emotion.changed`) is already there for it.
+
+
 ## Documentation
 
 Read in order: [Vision](docs/00-vision.md), [Architecture](docs/01-architecture.md),

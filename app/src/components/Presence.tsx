@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 
@@ -20,13 +21,23 @@ const LABELS: Record<AvatarState, string> = {
 
 export function Presence({ state, emotion, connected, health }: Props) {
   const caps = health?.capabilities;
+  const [imageFailed, setImageFailed] = useState(false);
   return (
     <section className={`presence-panel stage-${state}`} aria-label="Presence">
       <div className="avatar-stage">
         <div className="aura" aria-hidden="true" />
         <div className="halo" aria-hidden="true" />
         <div className="avatar">
-          <span>H</span>
+          {imageFailed ? (
+            <span>H</span>
+          ) : (
+            <img
+              className="avatar-img"
+              src="/avatar.png"
+              alt="Hera"
+              onError={() => setImageFailed(true)}
+            />
+          )}
         </div>
         <div className="stage-caption">
           <strong>{LABELS[state]}</strong>

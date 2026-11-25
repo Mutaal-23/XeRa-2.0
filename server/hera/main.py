@@ -8,14 +8,20 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from hera import __version__
 from hera.api import events, health, inspect, perception, reminders, sessions, speech, tools, turns
 from hera.scheduler import Scheduler
 from hera.settings import settings
+
+_UI_DIR = Path(__file__).resolve().parents[2] / "app" / "dist"
+_RESERVED = ("api/", "health", "ready", "docs", "openapi.json")
 
 
 @asynccontextmanager
@@ -36,7 +42,12 @@ async def _lifespan(app: FastAPI):
 
 
 async def _warm_embeddings() -> None:
-    """Load the local embedder at boot so the first turn is not slower."""
+    """Load the local embedder after the server is already answering.
+
+    Deferred so a cold model download can never delay the first page load or
+    the first request.
+    """
+    await asyncio.sleep(8)
     try:
         from hera.embeddings import from_settings
 
@@ -73,7 +84,32 @@ def create_app() -> FastAPI:
     app.include_router(tools.router)
     app.include_router(speech.router)
     app.include_router(inspect.router)
+    _mount_ui(app)
     return app
+
+
+def _mount_ui(app: FastAPI) -> None:
+    """Serve the built SPA from this process, so one command runs everything.
+
+    API and docs routes are registered before this, so they always win. An
+    unknown /api path still returns JSON, not the index page.
+    """
+    index = _UI_DIR / "index.html"
+    if not settings.serve_ui or not index.exists():
+        return
+
+    assets = _UI_DIR / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa(full_path: str):
+        if full_path.startswith(_RESERVED):
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        candidate = _UI_DIR / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(index)
 
 
 app = create_app()

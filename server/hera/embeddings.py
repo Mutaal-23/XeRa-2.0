@@ -7,6 +7,8 @@ keyword recall still works.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from hera.settings import settings
 
 __all__ = ["EmbeddingUnavailable", "LocalEmbedder", "from_settings"]
@@ -17,8 +19,11 @@ class EmbeddingUnavailable(RuntimeError):
 
 
 class LocalEmbedder:
-    def __init__(self, model: str | None = None) -> None:
+    def __init__(self, model: str | None = None, cache_dir: str | None = None) -> None:
         self.model = model or settings.embedding_model
+        self.cache_dir = cache_dir or settings.embedding_cache_dir or str(
+            Path(settings.data_dir) / "models"
+        )
         self._impl = None
 
     def _load(self):
@@ -27,7 +32,7 @@ class LocalEmbedder:
                 from fastembed import TextEmbedding
             except ImportError as exc:  # pragma: no cover - depends on install
                 raise EmbeddingUnavailable("fastembed is not installed") from exc
-            self._impl = TextEmbedding(model_name=self.model)
+            self._impl = TextEmbedding(model_name=self.model, cache_dir=self.cache_dir)
         return self._impl
 
     def embed(self, texts: list[str]) -> list[list[float]]:
