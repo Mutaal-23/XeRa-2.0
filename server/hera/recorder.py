@@ -37,13 +37,51 @@ class RecordingError(RuntimeError):
     """The microphone could not be opened or nothing was said."""
 
 
+def _input_source() -> str | None:
+    """Pick a live audio input source, preferring a real mic over the default.
+
+    PipeWire's default source may be a monitor, a suspended device, or
+    something that isn't the microphone the owner speaks into. Enumerate
+    sources and grab the first ``Audio/Source`` that isn't a ``.monitor``
+    and isn't ``SUSPENDED``; fall back to the default otherwise.
+    """
+    pactl = shutil.which("pactl")
+    if not pactl:
+        return None
+    try:
+        out = subprocess.run(
+            [pactl, "list", "short", "sources"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except Exception:  # noqa: BLE001 - fall back to the default source
+        return None
+
+    candidates: list[str] = []
+    for line in out.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 5:
+            continue
+        _index, name, _klass, _fmt, state = parts[:5]
+        if "monitor" in name:
+            continue
+        if "SUSPENDED" in state:
+            continue
+        candidates.append(name)
+
+    return candidates[0] if candidates else None
+
+
 def _command() -> list[str]:
     """Pick the best available recorder and record raw PCM to stdout."""
     if settings.record_command:
         return [settings.record_command, "--format", "s16", "--rate", str(SAMPLE_RATE), "-"]
 
+    source = _input_source()
+
     if shutil.which("pw-record"):
-        return [
+        command = [
             "pw-record",
             "--format",
             "s16",
@@ -53,16 +91,22 @@ def _command() -> list[str]:
             str(CHANNELS),
             "-",
         ]
+        if source:
+            command[1:1] = ["--target", source]
+        return command
     if shutil.which("parecord"):
-        return [
+        command = [
             "parecord",
             "--format=s16le",
             f"--rate={SAMPLE_RATE}",
             f"--channels={CHANNELS}",
             "--raw",
         ]
+        if source:
+            command[1:1] = ["--device", source]
+        return command
     if shutil.which("arecord"):
-        return [
+        command = [
             "arecord",
             "-q",
             "-t",
@@ -72,6 +116,9 @@ def _command() -> list[str]:
             f"-r{SAMPLE_RATE}",
             f"-c{CHANNELS}",
         ]
+        if source:
+            command[1:1] = ["-D", source]
+        return command
     return []
 
 
