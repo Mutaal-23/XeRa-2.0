@@ -24,6 +24,8 @@ export type EventType =
   | "emotion.changed"
   | "gesture.requested"
   | "task.updated"
+  | "reminder.due"
+  | "nightly.extracted"
   | "approval.requested"
   | "approval.resolved"
   | "error";

@@ -71,6 +71,7 @@ export interface Approval {
 }
 
 export interface AvatarInfo {
+  agent: string;
   outfit: string;
   label: string;
   url: string;
@@ -104,6 +105,33 @@ export function createSession(client = "web"): Promise<SessionInfo> {
     method: "POST",
     body: JSON.stringify({ client }),
   });
+}
+
+export interface ChatSummary {
+  session_id: string;
+  title: string;
+  messages: number;
+  last_at: string;
+}
+
+export interface StoredMessage {
+  id: number;
+  agent: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+}
+
+export function listSessions(): Promise<{ sessions: ChatSummary[] }> {
+  return request<{ sessions: ChatSummary[] }>(`${BASE}/sessions`);
+}
+
+export function getHistory(
+  sessionId: string,
+): Promise<{ session_id: string; messages: StoredMessage[] }> {
+  return request<{ session_id: string; messages: StoredMessage[] }>(
+    `${BASE}/sessions/${sessionId}/history`,
+  );
 }
 
 export async function closeSession(sessionId: string): Promise<void> {
@@ -158,8 +186,8 @@ export function getApprovals(): Promise<{ approvals: Approval[] }> {
   return request<{ approvals: Approval[] }>(`${BASE}/approvals`);
 }
 
-export function getAvatar(): Promise<AvatarInfo> {
-  return request<AvatarInfo>(`${BASE}/avatar`);
+export function getAvatar(agent = "hera"): Promise<AvatarInfo> {
+  return request<AvatarInfo>(`${BASE}/avatar?agent=${encodeURIComponent(agent)}`);
 }
 
 export function resolveApproval(
@@ -190,6 +218,13 @@ export interface SpeechStatus {
   model: string;
   recording: boolean;
   tts: "ready" | "unavailable";
+}
+
+export function reactToPoke(region: string, agent = "hera"): Promise<{ text: string }> {
+  return request<{ text: string }>(`${BASE}/reactions`, {
+    method: "POST",
+    body: JSON.stringify({ region, agent }),
+  });
 }
 
 export function getSpeechStatus(): Promise<SpeechStatus> {

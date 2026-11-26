@@ -473,6 +473,53 @@ class MemoryStore:
         kept = [(r["role"], r["content"][:max_chars]) for r in reversed(rows)]
         return kept
 
+    def conversation(self, session_id: str, limit: int = 400) -> list[dict[str, object]]:
+        """Full stored transcript for one session, oldest first."""
+        rows = self.conn.execute(
+            """
+            SELECT id, agent, role, content, created_at FROM messages
+            WHERE session_id = ? ORDER BY id ASC LIMIT ?
+            """,
+            (session_id, limit),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def sessions(self, limit: int = 60) -> list[dict[str, object]]:
+        """Sessions ordered by activity, with a title and a message count.
+
+        The title is the first user line of the conversation, which is what a
+        person recognises a chat by. Sessions with no messages are omitted.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT session_id,
+                   COUNT(*) AS messages,
+                   MIN(id) AS first_id,
+                   MAX(created_at) AS last_at
+            FROM messages
+            GROUP BY session_id
+            ORDER BY MAX(id) DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        out: list[dict[str, object]] = []
+        for row in rows:
+            title_row = self.conn.execute(
+                "SELECT content FROM messages WHERE id = ?",
+                (row["first_id"],),
+            ).fetchone()
+            title = (title_row["content"] if title_row else "") or "New Chat"
+            out.append(
+                {
+                    "session_id": row["session_id"],
+                    "title": " ".join(str(title).split())[:60],
+                    "messages": row["messages"],
+                    "last_at": row["last_at"],
+                }
+            )
+        return out
+
     # -- outbound audit -------------------------------------------------------
 
     def outbound_record(

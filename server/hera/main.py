@@ -16,7 +16,19 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from hera import __version__
-from hera.api import avatar, events, health, inspect, perception, reminders, sessions, speech, tools, turns
+from hera.api import (
+    avatar,
+    events,
+    health,
+    inspect,
+    perception,
+    reactions,
+    reminders,
+    sessions,
+    speech,
+    tools,
+    turns,
+)
 from hera.scheduler import Scheduler
 from hera.settings import settings
 
@@ -113,6 +125,7 @@ def create_app() -> FastAPI:
     app.include_router(speech.router)
     app.include_router(inspect.router)
     app.include_router(avatar.router)
+    app.include_router(reactions.router)
     _mount_ui(app)
     return app
 

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from hera.events import EventType, UnknownSession, bus
 from hera.sessions import Session
+from hera.state import get_memory
 
 router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])
 
@@ -34,6 +35,22 @@ async def create_session(body: CreateSessionRequest | None = None) -> SessionRes
         {"client": session.client, "runtime": session.runtime},
     )
     return SessionResponse(**session.public())
+
+
+@router.get("")
+def list_sessions(limit: int = 60) -> dict[str, list[dict[str, object]]]:
+    """Past conversations, most recent first, so the client can restore them."""
+    return {"sessions": get_memory().sessions(limit=limit)}
+
+
+@router.get("/{session_id}/history")
+def session_history(session_id: str, limit: int = 400) -> dict[str, object]:
+    """The stored transcript, and re-open the session so it can continue."""
+    # A brand-new chat has no transcript yet; that is an empty history, not an
+    # error. Opening the session also lets restored chats continue.
+    messages = get_memory().conversation(session_id, limit=limit)
+    bus.open_session(session_id)
+    return {"session_id": session_id, "messages": messages}
 
 
 @router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT)

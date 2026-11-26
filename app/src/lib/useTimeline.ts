@@ -6,9 +6,11 @@ export interface Timeline {
   state: AvatarState;
   stage: "thinking" | "speaking" | null;
   outfitUrl: string | null;
+  outfitAgent: string;
   turns: Turn[];
   lastSeq: number;
   emotion: string | null;
+  reminders: Array<{ id: number; text: string }>;
 }
 
 const EMPTY: Timeline = {
@@ -16,9 +18,11 @@ const EMPTY: Timeline = {
   state: "idle",
   stage: null,
   outfitUrl: null,
+  outfitAgent: "hera",
   turns: [],
   lastSeq: 0,
   emotion: null,
+  reminders: [],
 };
 
 function reduce(timeline: Timeline, event: HeraEvent): Timeline {
@@ -35,7 +39,9 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
     }
     case "avatar.outfit": {
       const outfitUrl = event.payload.url;
+      const outfitAgent = event.payload.agent;
       if (typeof outfitUrl === "string") next.outfitUrl = outfitUrl;
+      if (typeof outfitAgent === "string") next.outfitAgent = outfitAgent;
       break;
     }
     case "emotion.changed": {
@@ -73,6 +79,14 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       );
       next.stage = null;
       next.state = "idle";
+      break;
+    }
+    case "reminder.due": {
+      const id = Number(event.payload.id);
+      const text = String(event.payload.text ?? "");
+      if (text && !timeline.reminders.some((entry) => entry.id === id)) {
+        next.reminders = [...timeline.reminders, { id, text }];
+      }
       break;
     }
     default:
@@ -124,6 +138,7 @@ export function useTimeline(sessionId: string | null): Timeline {
       "emotion.changed",
       "task.updated",
       "approval.requested",
+      "reminder.due",
       "error",
     ];
     for (const type of types) source.addEventListener(type, handle);

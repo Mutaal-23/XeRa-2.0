@@ -176,7 +176,8 @@ def test_voice_plan_injects_brief() -> None:
 def test_should_consult() -> None:
     from hera.orchestration import should_consult
 
-    assert should_consult(agent="hera", mode=Mode.WORK, reasoning="low") is True
+    # Work answers straight from the brain; a spoken handoff would only delay it.
+    assert should_consult(agent="hera", mode=Mode.WORK, reasoning="low") is False
     assert should_consult(agent="hera", mode=Mode.NORMAL, reasoning="high") is True
     assert should_consult(agent="hera", mode=Mode.GENTLE, reasoning="low") is False
     assert should_consult(agent="xeno", mode=Mode.WORK, reasoning="high") is False
@@ -195,13 +196,19 @@ def test_resolve_routing_auto_and_fallbacks() -> None:
         mode=Mode.WORK, reasoning="low", route="auto",
         brain_ready=True, voice_ready=True,
     )
+    assert (r.action, r.degraded) == ("brain", False)
+
+    r = resolve_routing(
+        mode=Mode.NORMAL, reasoning="high", route="auto",
+        brain_ready=True, voice_ready=True,
+    )
     assert (r.action, r.degraded) == ("consult", False)
 
     r = resolve_routing(
         mode=Mode.WORK, reasoning="low", route="auto",
         brain_ready=True, voice_ready=False,
     )
-    assert (r.action, r.degraded) == ("brain", True)
+    assert (r.action, r.degraded) == ("brain", False)
 
     r = resolve_routing(
         mode=Mode.WORK, reasoning="low", route="auto",

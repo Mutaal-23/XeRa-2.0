@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   cancelListening,
+  getHistory,
   sendTurn,
   startListening,
   stopListening,
@@ -16,11 +17,21 @@ interface Msg {
   done?: boolean;
 }
 
+export type Companion = "hera" | "xeno";
+
+const COMPANIONS: Array<{ id: Companion; name: string; note: string }> = [
+  { id: "hera", name: "Hera", note: "with you" },
+  { id: "xeno", name: "Xeno", note: "technical" },
+];
+
 interface Props {
   session: SessionInfo | null;
+  agent: Companion;
+  onAgent: (agent: Companion) => void;
   turns: Turn[];
   stage: "thinking" | "speaking" | null;
   ready: boolean;
+  reminders: Array<{ id: number; text: string }>;
   asrReady: boolean;
   onTitle: (title: string) => void;
   onListeningChange: (listening: boolean) => void;
@@ -28,9 +39,12 @@ interface Props {
 
 export function ChatPanel({
   session,
+  agent,
+  onAgent,
   turns,
   stage,
   ready,
+  reminders,
   asrReady,
   onTitle,
   onListeningChange,
@@ -40,8 +54,35 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const listeningRef = useRef(false);
+  const sessionId = session?.session_id ?? null;
+
+  // Restore the stored transcript so a reload or an old chat is not empty.
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    void getHistory(sessionId)
+      .then(({ messages }) => {
+        if (cancelled) return;
+        setMessages((prev) => {
+          if (prev.length) return prev;
+          return messages
+            .filter((message) => message.content.trim())
+            .map((message) => ({
+              id: `m-${message.id}`,
+              role: message.role,
+              text: message.content,
+              done: true,
+            }));
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
 
   useEffect(() => {
     setMessages((prev) => {
@@ -84,7 +125,7 @@ export function ChatPanel({
     onTitle(value.slice(0, 48));
 
     try {
-      await sendTurn(session.session_id, value);
+      await sendTurn(session.session_id, value, { agent });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Send failed");
     }
@@ -121,6 +162,7 @@ export function ChatPanel({
     }
 
     setError(null);
+    stopSpeech();
     try {
       await startListening();
       setListening(true);
@@ -152,11 +194,60 @@ export function ChatPanel({
             ))}
           </ol>
         )}
+        {reminders.map((reminder) => (
+          <div key={reminder.id} className="nudge">
+            <span className="nudge-label">Reminder</span>
+            <span>{reminder.text}</span>
+          </div>
+        ))}
         {stage === "thinking" ? <p className="stage-note">Hera is thinking…</p> : null}
         <div ref={bottomRef} />
       </div>
 
       {error ? <p className="chat-error">{error}</p> : null}
+
+      <div className="composer-top">
+        <div className="agent-picker">
+          <button
+            type="button"
+            className="agent-chip"
+            onClick={() => setPickerOpen((value) => !value)}
+            aria-expanded={pickerOpen}
+            aria-haspopup="listbox"
+            title="Who are you talking to?"
+          >
+            <span className={`agent-dot agent-${agent}`} aria-hidden="true" />
+            {COMPANIONS.find((entry) => entry.id === agent)?.name ?? "Hera"}
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          {pickerOpen ? (
+            <ul className="agent-menu" role="listbox">
+              {COMPANIONS.map((entry) => (
+                <li key={entry.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={entry.id === agent}
+                    className={entry.id === agent ? "agent-option active" : "agent-option"}
+                    onClick={() => {
+                      onAgent(entry.id);
+                      setPickerOpen(false);
+                    }}
+                  >
+                    <span className={`agent-dot agent-${entry.id}`} aria-hidden="true" />
+                    <span className="agent-option-text">
+                      <strong>{entry.name}</strong>
+                      <span className="muted small">{entry.note}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </div>
 
       <form className="composer" onSubmit={submit}>
         <button

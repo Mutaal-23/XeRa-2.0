@@ -40,3 +40,6 @@ assets/voice/
 # Tauri build output
 app/src-tauri/target/
 app/src-tauri/gen/
+
+# Packaged sidecar (built by scripts/package.sh)
+app/src-tauri/sidecar/

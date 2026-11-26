@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import type { AvatarState } from "../lib/events";
-import { speak, speechState } from "../lib/speech";
+import { speechState } from "../lib/speech";
 
 interface Props {
   state: AvatarState;
@@ -11,6 +11,7 @@ interface Props {
   url: string;
   zoom: number;
   onZoom?: (delta: number) => void;
+  onPoke?: (region: string) => void;
   onError?: () => void;
 }
 
@@ -40,24 +41,26 @@ const EMOTIONS: Record<string, string> = {
   embarrassed: "surprised",
 };
 
-const REACTIONS: Record<string, { line: string; expression: string }> = {
-  head: { line: "Hey — mind the hair.", expression: "happy" },
-  chest: { line: "Hands, please.", expression: "surprised" },
-  arm: { line: "That tickles!", expression: "surprised" },
-  body: { line: "Mm? What is it?", expression: "relaxed" },
+const REACTIONS: Record<string, { expression: string }> = {
+  head: { expression: "happy" },
+  chest: { expression: "surprised" },
+  arm: { expression: "surprised" },
+  body: { expression: "relaxed" },
 };
 
-export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props) {
+export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef(state);
   const emotionRef = useRef(emotion);
   const zoomRef = useRef(zoom);
   const onZoomRef = useRef(onZoom);
+  const onPokeRef = useRef(onPoke);
   const onErrorRef = useRef(onError);
   stateRef.current = state;
   emotionRef.current = emotion;
   zoomRef.current = zoom;
   onZoomRef.current = onZoom;
+  onPokeRef.current = onPoke;
   onErrorRef.current = onError;
 
   useEffect(() => {
@@ -183,7 +186,7 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
 
       reactionKind = region;
       reactionUntil = now + 0.9;
-      void speak(REACTIONS[region].line);
+      onPokeRef.current?.(region);
     };
 
     const onPointerUp = (event: PointerEvent) => {

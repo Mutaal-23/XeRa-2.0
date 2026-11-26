@@ -27,15 +27,15 @@ The backend is complete as a companion core; the UI is a working client.
 
 | Area | State |
 | --- | --- |
-| Conversation | Streaming turns, two-mind Hera (voice + brain), mode/route control |
+| Conversation | Streaming turns, two-mind Hera (voice + brain), work turns answer straight from the brain, Hera/Xeno switch |
 | Memory | SQLite + FTS5, local embeddings, facts, journal, commitments, audit |
 | Voice | Out: Piper (local WAV, streamed sentence by sentence). In: local faster-whisper + host recorder |
 | Perception | Screen OCR (grim + tesseract) and Lens vision |
 | Tools | Permission gate, approvals, camera, image generation |
-| Scheduling | Reminders and nightly memory extraction |
+| Scheduling | Reminders (spoken in chat when due) and nightly memory extraction |
 | Intelligence | NanoGPT: `z-ai/glm-4.7-flash` voice, `deepseek/deepseek-v4.1-flash` brain |
-| UI | React + TypeScript + Vite, dark/light, section rail |
-| Runtime | Hermes vs native remains an open decision (D-016) |
+| UI | React + TypeScript + Vite, dark/light, section rail, restored chat history |
+| Install | Portable tree + `install.sh`, no root (D-037) |
 | Avatar | VRM 1.0 in `three` + `@pixiv/three-vrm`, server-owned wardrobe (D-034) |
 
 ## Configure
@@ -52,6 +52,17 @@ HERA_ASR_MODEL=base.en               # optional local speech-to-text (faster-whi
 ```
 
 Check every configured lane with `cd server && .venv/bin/python scripts/verify_lanes.py`.
+
+## Install as an app
+
+```bash
+scripts/package.sh                 # builds dist/XeRa-<version>-x86_64.tar.zst
+tar -xf dist/XeRa-*.tar.zst && cd XeRa-* && ./install.sh
+```
+
+That copies everything (binary, service, virtualenv, voice, UI) into
+`~/.local/share/xera` and adds a desktop entry. No root, no system packages.
+The archive contains `server/.env`, so keep it private.
 
 
 ## Layout

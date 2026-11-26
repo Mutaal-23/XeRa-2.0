@@ -1,9 +1,17 @@
-import { useState } from "react";
-import type { Health } from "../lib/api";
+import { useRef, useState } from "react";
+import { reactToPoke, type Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
+import { enqueueSpeech } from "../lib/speech";
 import { AvatarStage } from "./AvatarStage";
 import { PortraitAvatar } from "./PortraitAvatar";
 import { VrmAvatar } from "./VrmAvatar";
+
+const FALLBACK: Record<string, string> = {
+  head: "Hey — mind the hair.",
+  chest: "Hands, please.",
+  arm: "That tickles.",
+  body: "Mm? What is it?",
+};
 
 interface Props {
   state: AvatarState;
@@ -11,6 +19,8 @@ interface Props {
   connected: boolean;
   health: Health | null;
   vrmUrl: string;
+  name: string;
+  agent: string;
   zoom: number;
   muted: boolean;
   onToggleMute: () => void;
@@ -24,6 +34,8 @@ export function Presence({
   connected,
   health,
   vrmUrl,
+  name,
+  agent,
   zoom,
   muted,
   onToggleMute,
@@ -31,9 +43,33 @@ export function Presence({
   onExpand,
 }: Props) {
   const caps = health?.capabilities;
+  const [bubble, setBubble] = useState<string | null>(null);
+  const bubbleTimer = useRef<number | null>(null);
+  const pokeBusy = useRef(false);
   const [live2dFailed, setLive2dFailed] = useState(false);
   const [vrmFailed, setVrmFailed] = useState(false);
   const live2dUrl = import.meta.env.VITE_AVATAR_MODEL as string | undefined;
+
+  // Touching her gets her own answer, with a canned line only as a fallback.
+  async function react(region: string) {
+    if (pokeBusy.current) return;
+    pokeBusy.current = true;
+    setBubble(FALLBACK[region] ?? FALLBACK.body);
+    if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
+    bubbleTimer.current = window.setTimeout(() => setBubble(null), 4200);
+
+    try {
+      const { text } = await reactToPoke(region, agent);
+      setBubble(text);
+      enqueueSpeech(text);
+    } catch {
+      enqueueSpeech(FALLBACK[region] ?? FALLBACK.body);
+    } finally {
+      window.setTimeout(() => {
+        pokeBusy.current = false;
+      }, 1200);
+    }
+  }
 
   return (
     <section className={`presence-panel stage-${state}`} aria-label="Presence">
@@ -55,10 +91,13 @@ export function Presence({
             zoom={zoom}
             onError={() => setVrmFailed(true)}
             onZoom={onZoom}
+            onPoke={react}
           />
         ) : (
           <PortraitAvatar state={state} emotion={emotion} />
         )}
+
+        {bubble ? <p className="avatar-bubble">{bubble}</p> : null}
 
         <div className="avatar-controls">
           <button
@@ -100,7 +139,7 @@ export function Presence({
       <footer className="presence-foot">
         <div className="presence-status">
           <span className={`dot ${connected ? "dot-live" : "dot-idle"}`} />
-          <span>Hera {connected ? "Online" : "Offline"}</span>
+          <span>{name} {connected ? "Online" : "Offline"}</span>
         </div>
         <span className="divider" />
         <div className="presence-voice" title="Configured voice model">

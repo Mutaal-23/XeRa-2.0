@@ -63,7 +63,7 @@ def test_consult_path_brain_then_voice(monkeypatch) -> None:
     voice = FakeLane("Cydonia-24B")
     body = TurnRequest(session_id="ses_x", text="why is my code failing", agent="hera")
 
-    m, rec = _run_turn(body, Mode.WORK, "low", monkeypatch, brain, voice)
+    m, rec = _run_turn(body, Mode.NORMAL, "high", monkeypatch, brain, voice)
 
     # Brain reasoned, voice rendered.
     assert len(brain.complete_calls) == 1
@@ -90,6 +90,26 @@ def test_consult_path_brain_then_voice(monkeypatch) -> None:
     assert "hera-brain" in lanes
     assert "hera" in lanes
     assert m.verify_audit_chain() is True
+
+
+def test_work_path_streams_from_the_brain(monkeypatch) -> None:
+    """Work answers directly: no brief, no second model before the first token."""
+    brain = FakeLane("deepseek-v4.1-flash")
+    voice = FakeLane("Cydonia-24B")
+    body = TurnRequest(session_id="ses_w", text="fix my retry loop", agent="hera")
+
+    m, rec = _run_turn(body, Mode.WORK, "low", monkeypatch, brain, voice)
+
+    assert brain.complete_calls == []
+    assert brain.streamed == ["Hello", " world"]
+    assert voice.streamed == []
+
+    stages = [p for t, p in rec.events if t == "turn.stage"]
+    assert stages == [{"stage": "thinking", "model": "deepseek-v4.1-flash"}]
+    assert m.recent_messages("ses_w", agent="hera") == [
+        ("user", "fix my retry loop"),
+        ("assistant", "Hello world"),
+    ]
 
 
 def test_gentle_path_voice_only(monkeypatch) -> None:

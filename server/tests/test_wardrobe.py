@@ -3,6 +3,7 @@ from datetime import datetime
 from fastapi.testclient import TestClient
 
 from hera import wardrobe
+from hera.wardrobe import resolve, sync, url
 from hera.main import app
 from hera.memory import MemoryStore
 
@@ -58,5 +59,32 @@ def test_avatar_endpoint_shape(monkeypatch) -> None:
     memory = MemoryStore(":memory:")
     monkeypatch.setattr("hera.api.avatar.get_memory", lambda: memory)
     body = client.get("/api/v1/avatar").json()
-    assert set(body) == {"outfit", "label", "url", "night"}
+    assert set(body) == {"agent", "outfit", "label", "url", "night"}
+    assert body["agent"] == "hera"
     assert body["url"].startswith("/models/hera/")
+
+
+def test_xeno_has_his_own_wardrobe(monkeypatch) -> None:
+    memory = MemoryStore(":memory:")
+    monkeypatch.setattr("hera.api.avatar.get_memory", lambda: memory)
+    day = datetime(2026, 5, 4, 12, 0)
+
+    key, _ = sync(memory, now=day, agent="xeno")
+    assert key == "suited"
+
+    night = datetime(2026, 5, 4, 23, 0)
+    key, _ = sync(memory, now=night, agent="xeno")
+    assert key == "casual"
+    assert url(key, "xeno") == "/models/xeno/black-hoodie.vrm"
+
+    # His outfit never leaks into hers.
+    assert resolve(memory, now=day, agent="hera") == "blue-dress"
+
+
+def test_avatar_endpoint_serves_xeno(monkeypatch) -> None:
+    memory = MemoryStore(":memory:")
+    monkeypatch.setattr("hera.api.avatar.get_memory", lambda: memory)
+    body = client.get("/api/v1/avatar?agent=xeno").json()
+    assert body["agent"] == "xeno"
+    assert body["url"].startswith("/models/xeno/")
+    assert client.get("/api/v1/avatar?agent=nobody").status_code == 404

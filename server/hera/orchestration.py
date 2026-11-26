@@ -136,10 +136,15 @@ def build_plan(
 
 
 def should_consult(*, agent: str, mode: Mode, reasoning: str | None) -> bool:
-    """Does this turn need the brain to reason before the voice speaks?"""
+    """Does this turn need a brain brief before the voice renders it?
+
+    Work turns do not: for code, commands and real tasks the brain's own words
+    are the answer, and re-narrating them through the voice only added ~4s
+    before the first visible token. Work streams straight from the brain.
+    """
     if agent != "hera":
         return False
-    return mode is Mode.WORK or reasoning == "high"
+    return mode is not Mode.WORK and reasoning == "high"
 
 
 @dataclass(frozen=True)
@@ -169,7 +174,11 @@ def resolve_routing(
     if route == "voice":
         return Routing("voice", False) if voice_ready else Routing("brain", True)
 
-    # auto
+    # auto: real work goes straight to the brain, so the answer starts
+    # streaming on the first token instead of after a spoken handoff.
+    if mode is Mode.WORK:
+        return Routing("brain", False) if brain_ready else Routing("voice", True)
+
     consult = should_consult(
         agent="hera", mode=mode, reasoning=reasoning
     )

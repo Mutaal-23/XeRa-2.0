@@ -185,6 +185,25 @@ any client that does have a browser microphone. The model is warmed after boot
 so the first push-to-talk is not slow; a failure hides the mic, never breaks a
 turn. See `docs/16-semantic-and-voice.md`.
 
+**D-036 — Work answers stream from the brain, not through a spoken handoff.**
+A work turn used to run the brain to completion and then have the voice
+re-narrate the brief: measured 8.1s before the first visible token, and the
+token budget was sometimes spent entirely on reasoning, leaving an empty brief.
+Work turns now stream the brain's own answer (measured 3.4s to first token, same
+prompt, same machine). The consult path survives for normal turns explicitly
+asking for high reasoning, where the voice still renders the answer. The brief
+also runs at low reasoning effort, because it is a handoff, not the answer.
+
+**D-037 — XeRa ships as a portable tree, not a system package.**
+The desktop binary, the Python service, its virtualenv, the UI, the voice model
+and the config are assembled into one archive by `scripts/package.sh`; the
+included `scripts/install.sh` copies it to `~/.local/share/xera` and writes a
+desktop entry. No root, no distro packaging, uninstall = remove one folder.
+A `.deb` was built first and rejected: this machine runs Arch, the artifact was
+307 MB, and it still would not run. The installed tree keeps its database under
+the install folder, so an installed copy is self-contained. The archive contains
+`server/.env` — it is a private artifact and must not be shared.
+
 ## Open decision records
 
 **D-016 — Hermes vs an alternative runtime.** Pending Phase 1.

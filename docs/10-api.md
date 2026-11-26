@@ -11,7 +11,9 @@ default: it binds to `127.0.0.1`.
 | GET | `/ready` | readiness |
 | POST | `/api/v1/sessions` | create a session |
 | DELETE | `/api/v1/sessions/{id}` | close a session |
+| GET | `/api/v1/sessions` | past conversations, most recent first |
 | GET | `/api/v1/sessions/{id}/events` | SSE timeline (avatar, captions, presence) |
+| GET | `/api/v1/sessions/{id}/history` | stored transcript; re-opens the chat |
 | POST | `/api/v1/turns` | ask a turn, stream the answer as SSE |
 | GET | `/api/v1/turns/agents` | list answerable agents |
 | POST | `/api/v1/reminders` | create a reminder (natural-language schedule) |
@@ -23,6 +25,13 @@ default: it binds to `127.0.0.1`.
 | POST | `/api/v1/tools/{name}/run` | run a tool behind the approval gate |
 | POST | `/api/v1/approvals/{id}/resolve` | approve or deny a pending approval |
 | POST | `/api/v1/speech/synthesize` | render text to WAV locally (Piper) |
+| GET | `/api/v1/speech/status` | local ASR/TTS availability |
+| POST | `/api/v1/speech/listen/start` | open the microphone (host recorder) |
+| POST | `/api/v1/speech/listen/stop` | close it and return the transcript |
+| POST | `/api/v1/speech/listen/cancel` | discard the recording |
+| POST | `/api/v1/speech/transcribe` | transcribe a raw audio body |
+| POST | `/api/v1/reactions` | one in-character line for a poke |
+| GET | `/api/v1/avatar?agent=` | current outfit and model for an agent |
 | GET | `/api/v1/agents` | agent roster with lanes and models |
 | GET | `/api/v1/memory/profile` | current facts about the owner |
 | GET | `/api/v1/memory/journal` | recent journal entries |

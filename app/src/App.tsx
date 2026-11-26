@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createSession, getAvatar, getHealth, type Health, type SessionInfo } from "./lib/api";
-import { enqueueSpeech, setMuted as setSpeechMuted } from "./lib/speech";
+import {
+  createSession,
+  getAvatar,
+  getHealth,
+  listSessions,
+  type Health,
+  type SessionInfo,
+} from "./lib/api";
+import { enqueueSpeech, stopSpeech, setMuted as setSpeechMuted } from "./lib/speech";
 import { useTimeline } from "./lib/useTimeline";
-import { ChatPanel } from "./components/ChatPanel";
+import { ChatPanel, type Companion } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
 import { IconRail, type Section } from "./components/IconRail";
 import { Presence } from "./components/Presence";
@@ -61,6 +68,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [avatarOnly, setAvatarOnly] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [agent, setAgent] = useState<Companion>("hera");
   const [zoom, setZoom] = useState(1);
   const [vrmUrl, setVrmUrl] = useState(
     () =>
@@ -82,6 +90,21 @@ export function App() {
         setSession(created);
         setVrmUrl(avatarInfo.url);
         setChats([{ id: created.session_id, title: "New Chat" }]);
+
+        // Past conversations live on the server; restore them beside the new one.
+        try {
+          const { sessions } = await listSessions();
+          if (cancelled) return;
+          setChats((prev) => {
+            const known = new Set(prev.map((chat) => chat.id));
+            const restored = sessions
+              .filter((entry) => !known.has(entry.session_id))
+              .map((entry) => ({ id: entry.session_id, title: entry.title }));
+            return [...prev, ...restored];
+          });
+        } catch {
+          // History is a convenience; a failure must not block a new chat.
+        }
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : "Service unreachable");
       }
@@ -100,10 +123,11 @@ export function App() {
   const ready = (health?.capabilities.brain_ready ?? health?.capabilities.llm_configured) ?? false;
 
   useEffect(() => {
-    if (timeline.outfitUrl) setVrmUrl(timeline.outfitUrl);
-  }, [timeline.outfitUrl]);
+    if (timeline.outfitUrl && timeline.outfitAgent === agent) setVrmUrl(timeline.outfitUrl);
+  }, [timeline.outfitUrl, timeline.outfitAgent, agent]);
 
   const streams = useRef<Map<string, number>>(new Map());
+  const noticed = useRef<Set<number>>(new Set());
   const [listening, setListening] = useState(false);
 
   // Speak sentence by sentence as tokens arrive: the first finished sentence
@@ -130,6 +154,24 @@ export function App() {
     }
     streams.current = live;
   }, [timeline.turns, muted]);
+
+  // A due reminder is something she says, not a toast the UI owns.
+  useEffect(() => {
+    for (const reminder of timeline.reminders) {
+      if (noticed.current.has(reminder.id)) continue;
+      noticed.current.add(reminder.id);
+      if (!muted) enqueueSpeech(reminder.text);
+    }
+  }, [timeline.reminders, muted]);
+
+  function switchAgent(next: Companion) {
+    if (next === agent) return;
+    stopSpeech();
+    setAgent(next);
+    void getAvatar(next)
+      .then((info) => setVrmUrl(info.url))
+      .catch(() => undefined);
+  }
 
   function toggleMuted() {
     setMuted((value) => {
@@ -253,9 +295,12 @@ export function App() {
         <ChatPanel
           key={session?.session_id ?? "none"}
           session={session}
+          agent={agent}
+          onAgent={switchAgent}
           turns={timeline.turns}
           stage={timeline.stage}
           ready={ready}
+          reminders={timeline.reminders}
           asrReady={health?.capabilities.asr === "configured"}
           onTitle={retitle}
           onListeningChange={setListening}
@@ -282,6 +327,8 @@ export function App() {
         connected={timeline.connected}
         health={health}
         vrmUrl={vrmUrl}
+        name={agent === "xeno" ? "Xeno" : "Hera"}
+        agent={agent}
         zoom={zoom}
         muted={muted}
         onToggleMute={toggleMuted}

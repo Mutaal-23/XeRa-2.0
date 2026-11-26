@@ -93,4 +93,11 @@ Phase 0 is complete.
 
 ## Today
 
-Phase 0, step one: repository, contracts, documentation, runnable shells.
+Past the prototypes: the service, the UI, the avatar, voice in both directions
+and a portable install all work. What is left is depth, not scaffolding.
+
+- Chat history is stored and restored server-side (D-035 follows).
+- Work turns answer straight from the brain, 3.4s to first token (D-036).
+- Packaging is a portable tree with `install.sh` (D-037).
+- Open: which runtime wins (D-016), Android vs native (D-019), and whether the
+  self-improvement loop needs more than the persona commit trail (D-020).

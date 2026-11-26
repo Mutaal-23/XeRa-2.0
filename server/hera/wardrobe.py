@@ -1,9 +1,9 @@
-"""Wardrobe: Hera chooses what to wear.
+"""Wardrobe: each agent chooses what to wear.
 
 Rules:
 - Night (22:00–07:00) → casual.
-- Day default → the navy blue dress.
-- Roughly one day in seven she picks a special outfit, chosen deterministically
+- Day default → Hera's navy blue dress, Xeno's suit.
+- Roughly one day in seven Hera picks a special outfit, chosen deterministically
   from the date so it never flickers within a day.
 - An explicit request from the owner ("wear the red dress") overrides the rest
   of that day.
@@ -33,6 +33,15 @@ OUTFITS: dict[str, tuple[str, str]] = {
     "white-shirt": ("white shirt and patterned skirt", "/models/hera/white-shirt.vrm"),
 }
 
+XENO_OUTFITS: dict[str, tuple[str, str]] = {
+    "casual": ("black hoodie", "/models/xeno/black-hoodie.vrm"),
+    "suited": ("black suit", "/models/xeno/suited.vrm"),
+}
+
+WARDROBES: dict[str, dict[str, tuple[str, str]]] = {"hera": OUTFITS, "xeno": XENO_OUTFITS}
+DEFAULTS: dict[str, str] = {"hera": DAY_DEFAULT, "xeno": "suited"}
+SPECIALS: dict[str, tuple[str, ...]] = {"hera": SPECIAL, "xeno": ()}
+
 _VERB = re.compile(
     r"\b(wear|wearing|put on|change into|switch to|dress in|get dressed|try on)\b"
 )
@@ -42,20 +51,34 @@ def is_night(now: datetime) -> bool:
     return now.hour >= NIGHT_START or now.hour < NIGHT_END
 
 
-def label(key: str) -> str:
-    return OUTFITS.get(key, OUTFITS[DAY_DEFAULT])[0]
+def _wardrobe(agent: str) -> dict[str, tuple[str, str]]:
+    return WARDROBES.get(agent, OUTFITS)
 
 
-def url(key: str) -> str:
-    return OUTFITS.get(key, OUTFITS[DAY_DEFAULT])[1]
+def _default(agent: str) -> str:
+    return DEFAULTS.get(agent, DAY_DEFAULT)
 
 
-def pick_day(now: datetime) -> str:
+def _key(name: str, agent: str) -> str:
+    """Meta key. Hera keeps the original unprefixed names."""
+    return name if agent == "hera" else f"{agent}_{name}"
+
+
+def label(key: str, agent: str = "hera") -> str:
+    return _wardrobe(agent).get(key, _wardrobe(agent)[_default(agent)])[0]
+
+
+def url(key: str, agent: str = "hera") -> str:
+    return _wardrobe(agent).get(key, _wardrobe(agent)[_default(agent)])[1]
+
+
+def pick_day(now: datetime, agent: str = "hera") -> str:
     """Deterministic per date: stable all day, sometimes special."""
-    rng = random.Random(now.date().isoformat())
-    if rng.random() < SPECIAL_CHANCE:
-        return rng.choice(SPECIAL)
-    return DAY_DEFAULT
+    specials = SPECIALS.get(agent, ())
+    rng = random.Random(f"{agent}:{now.date().isoformat()}")
+    if specials and rng.random() < SPECIAL_CHANCE:
+        return rng.choice(specials)
+    return _default(agent)
 
 
 def detect_request(text: str | None) -> str | None:
@@ -73,44 +96,56 @@ def detect_request(text: str | None) -> str | None:
         return "blue-dress"
     if "casual" in said or "hoodie" in said or "comfortable" in said:
         return "casual"
+    if "suit" in said:
+        return "suited"
     return None
 
 
-def resolve(memory: MemoryStore, now: datetime | None = None) -> str:
-    """The outfit she is wearing right now."""
+def resolve(memory: MemoryStore, now: datetime | None = None, agent: str = "hera") -> str:
+    """The outfit the agent is wearing right now."""
     now = now or datetime.now()
     today = now.date().isoformat()
+    wardrobe = _wardrobe(agent)
 
-    override = memory.meta_get("outfit_override")
-    if override in OUTFITS and memory.meta_get("outfit_override_date") == today:
+    override = memory.meta_get(_key("outfit_override", agent))
+    if override in wardrobe and memory.meta_get(_key("outfit_override_date", agent)) == today:
         return override
 
-    day = memory.meta_get("outfit_day")
-    if memory.meta_get("outfit_date") != today or day not in OUTFITS:
-        day = pick_day(now)
-        memory.meta_set("outfit_day", day)
-        memory.meta_set("outfit_date", today)
+    day = memory.meta_get(_key("outfit_day", agent))
+    if memory.meta_get(_key("outfit_date", agent)) != today or day not in wardrobe:
+        day = pick_day(now, agent)
+        memory.meta_set(_key("outfit_day", agent), day)
+        memory.meta_set(_key("outfit_date", agent), today)
 
     return "casual" if is_night(now) else day
 
 
 def sync(
-    memory: MemoryStore, now: datetime | None = None, text: str | None = None
+    memory: MemoryStore,
+    now: datetime | None = None,
+    text: str | None = None,
+    agent: str = "hera",
 ) -> tuple[str, bool]:
     """Apply any request, resolve, and say whether the outfit changed."""
     now = now or datetime.now()
     requested = detect_request(text)
-    if requested:
-        memory.meta_set("outfit_override", requested)
-        memory.meta_set("outfit_override_date", now.date().isoformat())
+    if requested and requested in _wardrobe(agent):
+        memory.meta_set(_key("outfit_override", agent), requested)
+        memory.meta_set(_key("outfit_override_date", agent), now.date().isoformat())
 
-    key = resolve(memory, now)
-    changed = memory.meta_get("outfit_effective") != key
+    key = resolve(memory, now, agent)
+    changed = memory.meta_get(_key("outfit_effective", agent)) != key
     if changed:
-        memory.meta_set("outfit_effective", key)
+        memory.meta_set(_key("outfit_effective", agent), key)
     return key, changed
 
 
-def payload(key: str, now: datetime | None = None) -> dict:
+def payload(key: str, now: datetime | None = None, agent: str = "hera") -> dict:
     now = now or datetime.now()
-    return {"outfit": key, "label": label(key), "url": url(key), "night": is_night(now)}
+    return {
+        "agent": agent,
+        "outfit": key,
+        "label": label(key, agent),
+        "url": url(key, agent),
+        "night": is_night(now),
+    }
