@@ -41,6 +41,8 @@ function sentenceEnd(text: string): number {
   return -1;
 }
 
+const AVATAR_WINDOW = new URLSearchParams(window.location.search).get("avatar") === "1";
+
 const TITLES: Record<Exclude<Section, "chat">, string> = {
   memory: "Memory",
   thinking: "Thinking & routing",
@@ -117,7 +119,24 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.body.classList.toggle("avatar-window", AVATAR_WINDOW);
   }, [theme]);
+
+  // Diagnostics for the floating window (open with ?avatar=1&debug=1).
+  const [probe, setProbe] = useState<string>("");
+  useEffect(() => {
+    if (!AVATAR_WINDOW || !new URLSearchParams(window.location.search).has("debug")) return;
+    const timer = window.setInterval(() => {
+      const stage = document.querySelector(".avatar-stage") as HTMLElement | null;
+      const canvas = document.querySelector("canvas") as HTMLCanvasElement | null;
+      setProbe(
+        `win ${window.innerWidth}x${window.innerHeight} dpr ${window.devicePixelRatio} ` +
+          `body ${document.body.clientHeight} stage ${stage?.clientWidth}x${stage?.clientHeight} ` +
+          `canvas ${canvas?.width}x${canvas?.height} css ${canvas?.clientWidth}x${canvas?.clientHeight}`,
+      );
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const timeline = useTimeline(session?.session_id ?? null);
   const ready = (health?.capabilities.brain_ready ?? health?.capabilities.llm_configured) ?? false;
@@ -231,6 +250,29 @@ export function App() {
     }
   }, [open, health, session, theme, timeline.stage, timeline.state]);
 
+  if (AVATAR_WINDOW) {
+    return (
+      <div className="app-avatar-window">
+        {probe ? <pre className="avatar-probe">{probe}</pre> : null}
+        <Presence
+          state={listening ? "listening" : timeline.state}
+          emotion={listening ? "curious" : timeline.emotion}
+          connected={timeline.connected}
+          health={health}
+          vrmUrl={vrmUrl}
+          name={agent === "xeno" ? "Xeno" : "Hera"}
+          agent={agent}
+          zoom={zoom}
+          muted={muted}
+          onToggleMute={toggleMuted}
+          onZoom={(delta) => setZoom((value) => Math.min(2.2, Math.max(0.6, value + delta)))}
+          onExpand={() => undefined}
+          floating
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={`app ${avatarOnly ? "app-avatar-only" : ""}`}>
       {!avatarOnly ? (
@@ -303,6 +345,7 @@ export function App() {
           reminders={timeline.reminders}
           asrReady={health?.capabilities.asr === "configured"}
           onTitle={retitle}
+          onEvent={timeline.ingest}
           onListeningChange={setListening}
         />
       ) : null}

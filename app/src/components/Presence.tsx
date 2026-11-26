@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { reactToPoke, type Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 import { enqueueSpeech } from "../lib/speech";
@@ -26,6 +26,7 @@ interface Props {
   onToggleMute: () => void;
   onZoom: (delta: number) => void;
   onExpand: () => void;
+  floating?: boolean;
 }
 
 export function Presence({
@@ -41,6 +42,7 @@ export function Presence({
   onToggleMute,
   onZoom,
   onExpand,
+  floating = false,
 }: Props) {
   const caps = health?.capabilities;
   const [bubble, setBubble] = useState<string | null>(null);
@@ -71,8 +73,42 @@ export function Presence({
     }
   }
 
+  useEffect(() => {
+    if (!floating) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") void closeWindow();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [floating]);
+
+  async function closeWindow() {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("close_avatar_window");
+    } catch {
+      window.close();
+    }
+  }
+
+  async function expand() {
+    if (floating) return;
+    const bridge = (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    if (bridge) {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("open_avatar_window");
+        return;
+      } catch {
+        // Fall through to the in-window view.
+      }
+    }
+    onExpand();
+  }
+
   return (
-    <section className={`presence-panel stage-${state}`} aria-label="Presence">
+    <section className={`presence-panel stage-${state}${floating ? " presence-floating" : ""}`} aria-label="Presence">
+      {floating ? <div className="avatar-drag" data-tauri-drag-region aria-label="Drag to move" /> : null}
       <div className="avatar-stage">
         <div className="aura" aria-hidden="true" />
         <div className="halo" aria-hidden="true" />
@@ -128,7 +164,14 @@ export function Presence({
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
-          <button type="button" onClick={onExpand} aria-label="Avatar only" title="Avatar only">
+          {floating ? (
+            <button type="button" onClick={() => void closeWindow()} aria-label="Close" title="Close">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          ) : null}
+          <button type="button" onClick={expand} aria-label="Avatar window" title="Open her in her own window">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
             </svg>

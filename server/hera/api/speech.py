@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import tempfile
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from hera import asr
-from hera.recorder import RecordingError, recorder
+from hera.recorder import RecordingError, live, recorder
 from hera.speech import SpeechUnavailable, synthesize
 from hera.settings import settings
 
@@ -75,6 +77,60 @@ async def listen_stop() -> Listened:
             pass
 
     return Listened(text=text)
+
+
+@router.post("/live/start")
+async def live_start() -> dict[str, object]:
+    if not asr.available():
+        raise HTTPException(status_code=503, detail="speech recognition is not installed")
+    try:
+        live.start()
+    except RecordingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"live": True}
+
+
+@router.post("/live/stop")
+async def live_stop() -> dict[str, object]:
+    live.stop()
+    return {"live": False}
+
+
+class MuteBody(BaseModel):
+    muted: bool
+
+
+@router.post("/live/mute")
+async def live_mute(body: MuteBody) -> dict[str, object]:
+    """Drop microphone audio without closing the stream (used while she speaks)."""
+    live.set_muted(body.muted)
+    return {"muted": body.muted}
+
+
+@router.get("/live/events")
+async def live_events() -> StreamingResponse:
+    """Server-sent utterances, one per finished sentence spoken by the owner."""
+
+    async def emit() -> AsyncIterator[str]:
+        idle = 0.0
+        while True:
+            item = await asyncio.to_thread(live.next_event, 0.5)
+            if item is None:
+                if not live.running:
+                    break
+                idle += 0.5
+                if idle >= 15:
+                    idle = 0.0
+                    yield ": keep-alive\n\n"
+                continue
+            idle = 0.0
+            yield f"data: {json.dumps(item)}\n\n"
+
+    return StreamingResponse(
+        emit(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/listen/cancel")

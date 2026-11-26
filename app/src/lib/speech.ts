@@ -2,12 +2,13 @@ import { synthesizeSpeech } from "./api";
 
 /**
  * Shared speech state. The avatar reads `level` every frame to drive the
- * mouth, and `playing` to add talking gestures. Nothing here touches React
- * state, so a 60fps audio loop never re-renders the tree.
+ * mouth, and `playing` to add talking gestures.
  *
- * Speech is queued sentence by sentence: each new sentence starts synthesizing
- * while the previous one is still playing, so she begins talking on the first
- * finished sentence instead of waiting for the whole reply.
+ * Playback uses a plain <audio> element rather than WebAudio: inside the Tauri
+ * window (WebKitGTK) an AudioContext can stay suspended with no error, so the
+ * sound was synthesized and then silently swallowed. The mouth still follows
+ * the real waveform, but the envelope is computed from the WAV bytes and read
+ * against the element's currentTime, so no WebAudio node is required.
  */
 export const speechState = {
   level: 0,
@@ -15,49 +16,27 @@ export const speechState = {
   muted: false,
 };
 
-let context: AudioContext | null = null;
-let source: AudioBufferSourceNode | null = null;
-let analyser: AnalyserNode | null = null;
-let samples: Uint8Array<ArrayBuffer> | null = null;
+interface Job {
+  blob: Promise<Blob | null>;
+}
+
+let queue: Job[] = [];
+let pumping = false;
+let generation = 0;
+
+let audio: HTMLAudioElement | null = null;
+let envelope: Float32Array | null = null;
 let frame = 0;
 
-/** Bumped on every stop so in-flight synthesis results are discarded. */
-let generation = 0;
-let queue: Array<Promise<Blob | null>> = [];
-let pumping = false;
-
-function ensureContext(): AudioContext {
-  if (!context) {
-    context = new AudioContext();
-    document.addEventListener(
-      "pointerdown",
-      () => {
-        void context?.resume();
-      },
-      { once: true },
-    );
+function revoke() {
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    audio = null;
   }
-  if (context.state === "suspended") void context.resume();
-  return context;
-}
-
-function stopSource() {
-  if (source) {
-    try {
-      source.stop();
-    } catch {
-      // already stopped
-    }
-    source.disconnect();
-    source = null;
-  }
-  analyser = null;
-  samples = null;
   cancelAnimationFrame(frame);
-}
-
-function quiet() {
-  stopSource();
+  envelope = null;
   speechState.playing = false;
   speechState.level = 0;
 }
@@ -65,14 +44,13 @@ function quiet() {
 export function stopSpeech() {
   generation += 1;
   queue = [];
-  quiet();
+  revoke();
 }
 
-/** Queue one sentence (or any short chunk) for playback. */
 export function enqueueSpeech(text: string) {
   const body = text.trim();
   if (!body || speechState.muted) return;
-  queue.push(synthesizeSpeech(body).catch(() => null));
+  queue.push({ blob: synthesizeSpeech(body).catch(() => null) });
   if (!pumping) void pump();
 }
 
@@ -80,61 +58,112 @@ async function pump() {
   pumping = true;
   const run = generation;
   while (queue.length) {
-    const pending = queue.shift();
-    if (!pending) continue;
-    const blob = await pending;
+    const job = queue.shift();
+    if (!job) continue;
+    const blob = await job.blob;
     if (run !== generation) break;
     if (!blob) continue;
     await play(blob, run);
   }
   pumping = false;
-  if (run === generation) quiet();
+  if (run === generation) revoke();
+}
+
+/** RMS envelope at ~20ms resolution, straight from the PCM samples. */
+function envelopeOf(buffer: ArrayBuffer): { envelope: Float32Array; duration: number } | null {
+  const view = new DataView(buffer);
+  if (view.byteLength < 44) return null;
+
+  let rate = 22050;
+  let offset = 12;
+  let dataStart = -1;
+  let dataLength = 0;
+
+  while (offset + 8 <= view.byteLength) {
+    const id = String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3),
+    );
+    const size = view.getUint32(offset + 4, true);
+    if (id === "fmt ") rate = view.getUint32(offset + 12, true) || rate;
+    if (id === "data") {
+      dataStart = offset + 8;
+      dataLength = Math.min(size, view.byteLength - dataStart);
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+  if (dataStart < 0 || dataLength < 2) return null;
+
+  const samples = Math.floor(dataLength / 2);
+  const window = Math.max(1, Math.round(rate * 0.02));
+  const buckets = Math.max(1, Math.ceil(samples / window));
+  const envelope = new Float32Array(buckets);
+  for (let b = 0; b < buckets; b += 1) {
+    const from = b * window;
+    const to = Math.min(samples, from + window);
+    let sum = 0;
+    for (let i = from; i < to; i += 1) {
+      const v = view.getInt16(dataStart + i * 2, true) / 32768;
+      sum += v * v;
+    }
+    envelope[b] = Math.sqrt(sum / Math.max(1, to - from));
+  }
+  return { envelope, duration: samples / rate };
 }
 
 async function play(blob: Blob, run: number) {
-  const ctx = ensureContext();
-  let audio: AudioBuffer;
+  let buffer: ArrayBuffer;
   try {
-    audio = await ctx.decodeAudioData(await blob.arrayBuffer());
+    buffer = await blob.arrayBuffer();
   } catch {
     return;
   }
+  const shaped = envelopeOf(buffer);
   if (run !== generation) return;
 
-  const src = ctx.createBufferSource();
-  src.buffer = audio;
-  const node = ctx.createAnalyser();
-  node.fftSize = 256;
-  src.connect(node);
-  node.connect(ctx.destination);
-
-  source = src;
-  analyser = node;
-  samples = new Uint8Array(node.fftSize);
+  const url = URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+  const element = new Audio(url);
+  element.preload = "auto";
+  audio = element;
+  envelope = shaped?.envelope ?? null;
   speechState.playing = true;
 
+  try {
+    await element.play();
+  } catch {
+    // A blocked autoplay must not wedge the queue: drop this chunk.
+    if (audio === element) revoke();
+    URL.revokeObjectURL(url);
+    return;
+  }
+
   await new Promise<void>((resolve) => {
-    src.onended = () => {
-      if (source === src) {
-        quiet();
-      }
+    const finish = () => {
       resolve();
     };
-    src.start();
+    element.onended = finish;
+    element.onerror = finish;
+
     const tick = () => {
-      if (run !== generation || !analyser || !samples) return;
-      analyser.getByteTimeDomainData(samples);
-      let sum = 0;
-      for (let i = 0; i < samples.length; i += 1) {
-        const v = (samples[i] - 128) / 128;
-        sum += v * v;
+      if (run !== generation || audio !== element) return;
+      if (envelope && shaped) {
+        const index = Math.floor((element.currentTime / shaped.duration) * envelope.length);
+        speechState.level = Math.min(1, (envelope[Math.max(0, index)] ?? 0) * 3.4);
       }
-      const rms = Math.sqrt(sum / samples.length);
-      speechState.level = Math.min(1, rms * 3.2);
       frame = requestAnimationFrame(tick);
     };
     tick();
   });
+
+  if (audio === element) {
+    audio = null;
+    speechState.playing = false;
+    speechState.level = 0;
+  }
+  URL.revokeObjectURL(url);
 }
 
 /** Speak a complete line in one go, bypassing the sentence stream. */

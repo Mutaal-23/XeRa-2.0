@@ -1,3 +1,5 @@
+import type { HeraEvent } from "./events";
+
 const BASE = "/api/v1";
 
 export interface Capabilities {
@@ -146,13 +148,18 @@ export interface TurnOptions {
 }
 
 /**
- * Send a turn. The streamed body is drained; the answer arrives on the
- * session's event stream, which the UI already listens to.
+ * Send a turn and hand every event in its own stream to ``onEvent``.
+ *
+ * The session timeline is a second, independent subscription; if it is not
+ * connected yet (first message after launch) its events are simply lost. The
+ * turn's own stream always carries the same events, so feeding both into the
+ * same reducer makes the answer independent of connection timing.
  */
 export async function sendTurn(
   sessionId: string,
   text: string,
   options: TurnOptions = {},
+  onEvent?: (event: HeraEvent) => void,
 ): Promise<void> {
   const response = await fetch(`${BASE}/turns`, {
     method: "POST",
@@ -163,7 +170,34 @@ export async function sendTurn(
     const detail = await response.text().catch(() => response.statusText);
     throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
   }
-  await response.text();
+
+  if (!onEvent || !response.body) {
+    await response.text();
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let split = buffer.indexOf("\n\n");
+    while (split !== -1) {
+      const frame = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      for (const line of frame.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        try {
+          onEvent(JSON.parse(line.slice(5).trim()) as HeraEvent);
+        } catch {
+          // A malformed frame is dropped, never fatal.
+        }
+      }
+      split = buffer.indexOf("\n\n");
+    }
+  }
 }
 
 export function getAgents(): Promise<{ agents: AgentInfo[] }> {
@@ -238,6 +272,23 @@ export function startListening(): Promise<{ recording: boolean }> {
 export function stopListening(): Promise<{ text: string }> {
   return request<{ text: string }>(`${BASE}/speech/listen/stop`, { method: "POST" });
 }
+
+export function startLive(): Promise<{ live: boolean }> {
+  return request<{ live: boolean }>(`${BASE}/speech/live/start`, { method: "POST" });
+}
+
+export function stopLive(): Promise<{ live: boolean }> {
+  return request<{ live: boolean }>(`${BASE}/speech/live/stop`, { method: "POST" });
+}
+
+export function muteLive(muted: boolean): Promise<{ muted: boolean }> {
+  return request<{ muted: boolean }>(`${BASE}/speech/live/mute`, {
+    method: "POST",
+    body: JSON.stringify({ muted }),
+  });
+}
+
+export const liveEventsUrl = `${BASE}/speech/live/events`;
 
 export function cancelListening(): Promise<{ recording: boolean }> {
   return request<{ recording: boolean }>(`${BASE}/speech/listen/cancel`, { method: "POST" });

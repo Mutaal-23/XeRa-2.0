@@ -1,6 +1,11 @@
 {
   "identifier": "default",
   "description": "Default capability for the XeRa window",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "windows": [
+    "main",
+    "avatar"
+  ],
+  "permissions": [
+    "core:default"
+  ]
 }

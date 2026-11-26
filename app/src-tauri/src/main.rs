@@ -14,7 +14,7 @@ use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::{Manager, WindowEvent};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const DEFAULT_HOME: &str = "/home/mutaal/Documents/Default Project/XeRa-2.0";
 const ADDR: &str = "127.0.0.1:8787";
@@ -24,6 +24,13 @@ struct Backend(Mutex<Option<Child>>);
 fn home(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(explicit) = std::env::var("XERA_HOME") {
         return PathBuf::from(explicit);
+    }
+    // A source checkout always wins over a sidecar left beside the binary by
+    // a packaging run, otherwise editing the repo would silently execute the
+    // last packaged copy.
+    let checkout = Path::new(DEFAULT_HOME);
+    if checkout.join("server/hera/main.py").exists() {
+        return checkout.to_path_buf();
     }
     if let Ok(resources) = app.path().resource_dir() {
         let sidecar = resources.join("sidecar");
@@ -92,8 +99,42 @@ fn spawn_backend(root: &Path, installed: bool) -> Option<Child> {
     command.spawn().ok()
 }
 
+/// A borderless, transparent window that is only the avatar: no chat, no
+/// panels, nothing behind her. It is a normal window, so the window manager
+/// can move it to any desktop or workspace.
+#[tauri::command]
+fn open_avatar_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("avatar") {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = "http://127.0.0.1:8787/?avatar=1"
+        .parse::<tauri::Url>()
+        .map_err(|error| error.to_string())?;
+
+    WebviewWindowBuilder::new(&app, "avatar", WebviewUrl::External(url))
+        .title("Hera")
+        .inner_size(460.0, 760.0)
+        .min_inner_size(260.0, 380.0)
+        .decorations(false)
+        .transparent(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .build()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn close_avatar_window(window: tauri::Window) -> Result<(), String> {
+    window.close().map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![open_avatar_window, close_avatar_window])
         .setup(|app| {
             let root = home(&app.handle().clone());
             let installed = root != Path::new(DEFAULT_HOME);
@@ -106,6 +147,11 @@ fn main() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(250));
+            }
+
+            // Starting with XERA_AVATAR=1 opens her own window immediately.
+            if std::env::var("XERA_AVATAR").is_ok() {
+                let _ = open_avatar_window(app.handle().clone());
             }
             Ok(())
         })

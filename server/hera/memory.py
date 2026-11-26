@@ -15,6 +15,7 @@ import json
 import math
 import re
 import sqlite3
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -143,16 +144,50 @@ class Fact:
 
 
 class MemoryStore:
+    """SQLite-backed memory.
+
+    FastAPI runs sync endpoints on a thread pool and the scheduler runs on its
+    own thread, so one shared connection is not safe: sqlite3 rejects
+    concurrent use of the same connection ("bad parameter or other API
+    misuse"). A file-backed store therefore keeps one connection per thread.
+    An in-memory store must stay shared, because that database lives *inside*
+    one connection, so it uses a single connection plus a lock.
+    """
+
     def __init__(self, path: str | Path = ":memory:") -> None:
-        if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(path), check_same_thread=False)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(_SCHEMA)
-        self.conn.commit()
+        self._path = str(path)
+        self._is_memory = self._path == ":memory:"
+        if not self._is_memory:
+            Path(self._path).parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        self._lock = threading.RLock()
+        self._shared: sqlite3.Connection | None = self._open() if self._is_memory else None
+
+    def _open(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._path, check_same_thread=False, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.executescript(_SCHEMA)
+        conn.commit()
+        return conn
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        if self._shared is not None:
+            return self._shared
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = self._open()
+            self._local.conn = conn
+        return conn
 
     def close(self) -> None:
-        self.conn.close()
+        if self._shared is not None:
+            self._shared.close()
+            return
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            conn.close()
+            self._local.conn = None
 
     # -- entities and aliases -------------------------------------------------
 

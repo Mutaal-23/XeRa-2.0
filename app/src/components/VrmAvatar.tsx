@@ -15,7 +15,6 @@ interface Props {
   onError?: () => void;
 }
 
-const BASE_Z = 1.9;
 
 const EMOTIONS: Record<string, string> = {
   happy: "happy",
@@ -104,6 +103,10 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }
 
     let yaw = 0;
     let targetY = 1.2;
+    // Frame computed from the model's real bounds, so any window shape fits.
+    let fitTop = 1.62;
+    let fitBottom = 0.62;
+    let fitWidth = 0.55;
     let reactionUntil = 0;
     let reactionKind: string | null = null;
     let lastPoke = 0;
@@ -122,6 +125,16 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }
     };
     const observer = new ResizeObserver(resize);
     observer.observe(host);
+
+    /** How far back the camera must sit for this window's aspect ratio. */
+    const distanceFor = (aspect: number) => {
+      const vFov = THREE.MathUtils.degToRad(camera.fov);
+      const height = Math.max(fitTop - fitBottom, 0.2);
+      const vertical = height / 2 / Math.tan(vFov / 2);
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(aspect, 0.05));
+      const horizontal = fitWidth / 2 / Math.tan(hFov / 2);
+      return Math.max(vertical, horizontal) * 1.12;
+    };
 
     let dragging = false;
     let downX = 0;
@@ -239,11 +252,18 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }
         if (leftArm) leftArm.rotation.z = -1.18;
         if (rightArm) rightArm.rotation.z = 1.18;
 
-        const at = new THREE.Vector3(0, 1.42, 0);
-        if (headBone) headBone.getWorldPosition(at);
-        targetY = at.y - 0.22;
+        // Measure her: head to hips, plus shoulder width.
+        const box = new THREE.Box3().setFromObject(vrm.scene);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        if (size.y > 0.2) {
+          fitTop = box.max.y + size.y * 0.04;
+          fitBottom = box.min.y + size.y * 0.40;
+          fitWidth = Math.max(size.x * 0.95, 0.45);
+        }
+        targetY = (fitTop + fitBottom) / 2;
 
-        camera.position.set(0, targetY + 0.06, BASE_Z);
+        camera.position.set(0, targetY, distanceFor(camera.aspect));
         camera.lookAt(0, targetY, 0);
         lookTarget.position.copy(camera.position);
 
@@ -252,7 +272,7 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }
           const dt = clock.getDelta();
           const t = clock.elapsedTime;
 
-          camera.position.z = BASE_Z / Math.max(zoomRef.current, 0.3);
+          camera.position.z = distanceFor(camera.aspect) / Math.max(zoomRef.current, 0.3);
           camera.lookAt(0, targetY, 0);
 
           const reacting = t < reactionUntil;

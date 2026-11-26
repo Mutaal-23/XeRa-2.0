@@ -1429,3 +1429,119 @@ select {
   text-transform: uppercase;
   color: #ff8f7a;
 }
+
+/* ---------- live listening ---------- */
+
+.live {
+  color: var(--muted);
+}
+
+.live:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.live-on {
+  color: #6ee7a8;
+  border-color: rgba(110, 231, 168, 0.5) !important;
+  background: rgba(110, 231, 168, 0.1);
+}
+
+.live-on svg path {
+  animation: live-wave 1.1s ease-in-out infinite;
+}
+
+.live-on svg path:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.live-on svg path:nth-child(3) {
+  animation-delay: 0.24s;
+}
+.live-on svg path:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.live-on svg path:nth-child(5) {
+  animation-delay: 0.48s;
+}
+
+@keyframes live-wave {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---------- avatar window (no chrome, no background) ---------- */
+
+body.avatar-window,
+html:has(body.avatar-window) {
+  background: transparent;
+}
+
+.app-avatar-window {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+}
+
+.app-avatar-window .presence-panel {
+  position: static;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.app-avatar-window .presence-foot {
+  display: none;
+}
+
+.app-avatar-window .avatar-stage {
+  background: transparent;
+}
+
+.avatar-drag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  z-index: 8;
+  cursor: grab;
+}
+
+/* Nothing but her: no aura, halo or vignette behind the model. */
+.app-avatar-window .aura,
+.app-avatar-window .halo,
+.app-avatar-window .avatar-stage::after,
+.app-avatar-window .avatar-stage::before {
+  display: none !important;
+}
+
+.app-avatar-window .avatar-controls {
+  opacity: 0.25;
+  transition: opacity 160ms ease;
+}
+
+.app-avatar-window .avatar-controls:hover {
+  opacity: 1;
+}
+
+.avatar-probe {
+  position: fixed;
+  top: 2px;
+  left: 2px;
+  z-index: 99;
+  margin: 0;
+  padding: 2px 6px;
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: pre-wrap;
+  color: #7dffb0;
+  background: rgba(0, 0, 0, 0.72);
+  max-width: 456px;
+}

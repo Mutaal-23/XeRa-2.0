@@ -96,7 +96,7 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
   return next;
 }
 
-export function useTimeline(sessionId: string | null): Timeline {
+export function useTimeline(sessionId: string | null): Timeline & { ingest: (event: HeraEvent) => void } {
   const [timeline, setTimeline] = useState<Timeline>(EMPTY);
   const sourceRef = useRef<EventSource | null>(null);
 
@@ -151,5 +151,5 @@ export function useTimeline(sessionId: string | null): Timeline {
     };
   }, [sessionId]);
 
-  return timeline;
+  return { ...timeline, ingest: (event) => setTimeline((current) => reduce(current, event)) };
 }

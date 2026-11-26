@@ -2,13 +2,17 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   cancelListening,
   getHistory,
+  liveEventsUrl,
+  muteLive,
   sendTurn,
   startListening,
+  startLive,
   stopListening,
+  stopLive,
   type SessionInfo,
 } from "../lib/api";
-import type { Turn } from "../lib/events";
-import { stopSpeech } from "../lib/speech";
+import type { HeraEvent, Turn } from "../lib/events";
+import { speechState, stopSpeech } from "../lib/speech";
 
 interface Msg {
   id: string;
@@ -34,6 +38,7 @@ interface Props {
   reminders: Array<{ id: number; text: string }>;
   asrReady: boolean;
   onTitle: (title: string) => void;
+  onEvent: (event: HeraEvent) => void;
   onListeningChange: (listening: boolean) => void;
 }
 
@@ -47,17 +52,22 @@ export function ChatPanel({
   reminders,
   asrReady,
   onTitle,
+  onEvent,
   onListeningChange,
 }: Props) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [live, setLive] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const listeningRef = useRef(false);
   const sessionId = session?.session_id ?? null;
+  const liveSource = useRef<EventSource | null>(null);
+  const liveQueue = useRef<string[]>([]);
+  const queueRunning = useRef(false);
 
   // Restore the stored transcript so a reload or an old chat is not empty.
   useEffect(() => {
@@ -108,10 +118,27 @@ export function ChatPanel({
     onListeningChange(listening);
   }, [listening, onListeningChange]);
 
+  // Live mode: her own voice must never be transcribed back. The service
+  // drops microphone audio while an utterance is playing.
+  useEffect(() => {
+    if (!live) return;
+    const timer = window.setInterval(() => {
+      void muteLive(speechState.playing).catch(() => undefined);
+    }, 300);
+    return () => {
+      window.clearInterval(timer);
+      void muteLive(false).catch(() => undefined);
+    };
+  }, [live]);
+
   // Leaving the panel must never leave the microphone running.
   useEffect(
     () => () => {
       if (listeningRef.current) void cancelListening().catch(() => undefined);
+      if (liveSource.current) {
+        liveSource.current.close();
+        void stopLive().catch(() => undefined);
+      }
     },
     [],
   );
@@ -125,10 +152,67 @@ export function ChatPanel({
     onTitle(value.slice(0, 48));
 
     try {
-      await sendTurn(session.session_id, value, { agent });
+      await sendTurn(session.session_id, value, { agent }, onEvent);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Send failed");
     }
+  }
+
+  /** Live segments are answered one at a time, in the order spoken. */
+  async function enqueueTurn(value: string) {
+    liveQueue.current.push(value);
+    if (queueRunning.current) return;
+    queueRunning.current = true;
+    try {
+      while (liveQueue.current.length) {
+        const next = liveQueue.current.shift();
+        if (!next) break;
+        await dispatch(next);
+      }
+    } finally {
+      queueRunning.current = false;
+    }
+  }
+
+  async function toggleLive() {
+    if (live) {
+      liveSource.current?.close();
+      liveSource.current = null;
+      setLive(false);
+      setListening(false);
+      await stopLive().catch(() => undefined);
+      return;
+    }
+
+    setError(null);
+    stopSpeech();
+    try {
+      await startLive();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Microphone unavailable");
+      return;
+    }
+
+    const source = new EventSource(liveEventsUrl);
+    source.onmessage = (message) => {
+      try {
+        const event = JSON.parse(message.data) as { type: string; text?: string };
+        if (event.type === "text" && event.text?.trim()) void enqueueTurn(event.text.trim());
+      } catch {
+        // Ignore malformed frames.
+      }
+    };
+    source.onerror = () => {
+      // The stream ends when the service stops; drop the mode with it.
+      if (source.readyState === EventSource.CLOSED) {
+        liveSource.current = null;
+        setLive(false);
+        setListening(false);
+      }
+    };
+    liveSource.current = source;
+    setLive(true);
+    setListening(true);
   }
 
   async function submit(event: FormEvent) {
@@ -252,9 +336,28 @@ export function ChatPanel({
       <form className="composer" onSubmit={submit}>
         <button
           type="button"
+          className={`icon-btn live ${live ? "live-on" : ""}`}
+          onClick={toggleLive}
+          disabled={!asrReady || !ready}
+          aria-pressed={live}
+          aria-label={live ? "Turn off live listening" : "Listen continuously"}
+          title={
+            asrReady
+              ? live
+                ? "Live listening on — just talk"
+                : "Listen continuously"
+              : "Microphone unavailable"
+          }
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+          </svg>
+        </button>
+        <button
+          type="button"
           className={`icon-btn mic ${listening ? "mic-live" : ""} ${transcribing ? "mic-busy" : ""}`}
           onClick={toggleMic}
-          disabled={!asrReady || !ready || transcribing}
+          disabled={!asrReady || !ready || transcribing || live}
           aria-pressed={listening}
           aria-label={listening ? "Stop and send" : "Speak"}
           title={
@@ -280,7 +383,13 @@ export function ChatPanel({
           value={text}
           onChange={(event) => setText(event.target.value)}
           placeholder={
-            listening ? "Listening…" : ready ? "Type a message…" : "Brain not configured"
+            live
+              ? "Listening… just talk"
+              : listening
+                ? "Listening…"
+                : ready
+                  ? "Type a message…"
+                  : "Brain not configured"
           }
           disabled={!ready}
           aria-label="Message"
