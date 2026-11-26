@@ -1,20 +1,30 @@
-"""Speech endpoint: render text to audio locally."""
+"""Speech endpoints: local text-to-speech and local speech-to-text."""
 
 from __future__ import annotations
 
 import asyncio
+import os
+import tempfile
+from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from hera import asr
+from hera.recorder import RecordingError, recorder
 from hera.speech import SpeechUnavailable, synthesize
+from hera.settings import settings
 
 router = APIRouter(prefix="/api/v1/speech", tags=["speech"])
 
 
 class Speak(BaseModel):
     text: str = Field(min_length=1)
+
+
+class Listened(BaseModel):
+    text: str
 
 
 @router.post("/synthesize")
@@ -24,3 +34,82 @@ async def synthesize_endpoint(body: Speak) -> Response:
     except SpeechUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return Response(content=audio, media_type="audio/wav")
+
+
+@router.get("/status")
+async def status() -> dict[str, object]:
+    return {
+        "asr": "ready" if asr.available() else "unavailable",
+        "model": settings.asr_model,
+        "recording": recorder.recording,
+        "tts": "ready" if settings.tts_voice else "unavailable",
+    }
+
+
+@router.post("/listen/start")
+async def listen_start() -> dict[str, object]:
+    if not asr.available():
+        raise HTTPException(status_code=503, detail="speech recognition is not installed")
+    try:
+        recorder.start()
+    except RecordingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"recording": True}
+
+
+@router.post("/listen/stop")
+async def listen_stop() -> Listened:
+    try:
+        path = recorder.stop()
+    except RecordingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
+        text = await asyncio.to_thread(asr.transcribe, path)
+    except asr.AsrUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+    return Listened(text=text)
+
+
+@router.post("/listen/cancel")
+async def listen_cancel() -> dict[str, object]:
+    recorder.cancel()
+    return {"recording": False}
+
+
+@router.post("/transcribe")
+async def transcribe_endpoint(request: Request) -> Listened:
+    """Accept a raw audio body from any client that does have a microphone.
+
+    The body is the file itself (``audio/wav``, ``audio/webm``, ...); the
+    optional ``X-Filename`` header only supplies the extension for decoding.
+    """
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty audio")
+
+    extension = Path(request.headers.get("x-filename", "clip.wav")).suffix or ".wav"
+    fd, name = tempfile.mkstemp(suffix=extension)
+    os.close(fd)
+    try:
+        await asyncio.to_thread(_write, name, data)
+        text = await asyncio.to_thread(asr.transcribe, Path(name))
+    except asr.AsrUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    finally:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+    return Listened(text=text)
+
+
+def _write(path: str, data: bytes) -> None:
+    with open(path, "wb") as handle:
+        handle.write(data)

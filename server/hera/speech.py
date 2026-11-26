@@ -7,17 +7,20 @@ is testable without a voice model.
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
 from hera.settings import settings
 
-__all__ = ["SpeechUnavailable", "synthesize"]
+__all__ = ["SpeechUnavailable", "synthesize", "warm"]
 
 Runner = Callable[[str, str], bytes]
 
@@ -63,7 +66,37 @@ def _piper(text: str, voice: str) -> bytes:
             pass
 
 
-def synthesize(text: str, *, voice: str | None = None, runner: Runner = _piper) -> bytes:
+# One loaded voice per model path. Loading the ONNX graph costs ~1.5s, which is
+# most of a sentence's audio; keeping it warm makes streamed speech start on the
+# first sentence instead of after the whole reply.
+_voices: dict[str, object] = {}
+_voice_lock = threading.Lock()
+
+
+def _piper_fast(text: str, voice: str) -> bytes:
+    """Render through Piper's Python API with a cached voice."""
+    with _voice_lock:
+        loaded = _voices.get(voice)
+        if loaded is None:
+            from piper.voice import PiperVoice
+
+            loaded = PiperVoice.load(voice)
+            _voices[voice] = loaded
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as handle:
+            loaded.synthesize_wav(text, handle)  # type: ignore[attr-defined]
+        return buffer.getvalue()
+
+
+def _render(text: str, voice: str) -> bytes:
+    """Prefer the in-process engine; fall back to the CLI if it is missing."""
+    try:
+        return _piper_fast(text, voice)
+    except Exception:  # noqa: BLE001 - the CLI is the safety net
+        return _piper(text, voice)
+
+
+def synthesize(text: str, *, voice: str | None = None, runner: Runner = _render) -> bytes:
     """Render ``text`` to WAV bytes with the configured voice."""
     body = text.strip()
     if not body:
@@ -72,3 +105,15 @@ def synthesize(text: str, *, voice: str | None = None, runner: Runner = _piper) 
     if not voice:
         raise SpeechUnavailable("no voice model configured")
     return runner(body, voice)
+
+
+def warm() -> bool:
+    """Load the voice model ahead of the first sentence. Never raises."""
+    voice = settings.tts_voice
+    if not voice:
+        return False
+    try:
+        _piper_fast("Mm.", voice)
+        return True
+    except Exception:  # noqa: BLE001 - warmup is best effort
+        return False

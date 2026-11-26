@@ -31,8 +31,19 @@ def _capabilities() -> dict[str, object]:
         "voice": "configured" if voice_ready else "not_configured",
         "voice_model": settings.voice_model or None,
         "lens_shared": bool(settings.lens_base_url),
+        "asr": "configured" if _asr_installed() else "not_configured",
+        "asr_model": settings.asr_model,
         "avatar": "not_configured",
     }
+
+
+def _asr_installed() -> bool:
+    try:
+        from hera.asr import available
+
+        return available()
+    except Exception:  # noqa: BLE001 - reporting must never raise
+        return False
 
 
 @router.get("/health")

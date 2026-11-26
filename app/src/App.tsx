@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createSession, getAvatar, getHealth, type Health, type SessionInfo } from "./lib/api";
-import { speak, stopSpeech, setMuted as setSpeechMuted } from "./lib/speech";
+import { enqueueSpeech, setMuted as setSpeechMuted } from "./lib/speech";
 import { useTimeline } from "./lib/useTimeline";
 import { ChatPanel } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
@@ -18,6 +18,20 @@ import {
 interface ChatSession {
   id: string;
   title: string;
+}
+
+/** Index just past the first sentence that is over, or -1 to wait for more. */
+function sentenceEnd(text: string): number {
+  const marks = ".!?…";
+  for (let i = 0; i < text.length; i += 1) {
+    if (!marks.includes(text[i])) continue;
+    let j = i;
+    while (j + 1 < text.length && marks.includes(text[j + 1])) j += 1;
+    if (j + 1 >= text.length) return -1;
+    if (/\s/.test(text[j + 1])) return j + 1;
+    i = j;
+  }
+  return -1;
 }
 
 const TITLES: Record<Exclude<Section, "chat">, string> = {
@@ -48,7 +62,6 @@ export function App() {
   const [avatarOnly, setAvatarOnly] = useState(false);
   const [muted, setMuted] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const spoken = useRef<Set<string>>(new Set());
   const [vrmUrl, setVrmUrl] = useState(
     () =>
       (import.meta.env.VITE_AVATAR_VRM as string | undefined) ??
@@ -90,18 +103,32 @@ export function App() {
     if (timeline.outfitUrl) setVrmUrl(timeline.outfitUrl);
   }, [timeline.outfitUrl]);
 
-  const activeTurn = timeline.turns.some((turn) => !turn.done);
-  useEffect(() => {
-    if (activeTurn) stopSpeech();
-  }, [activeTurn]);
+  const streams = useRef<Map<string, number>>(new Map());
+  const [listening, setListening] = useState(false);
 
+  // Speak sentence by sentence as tokens arrive: the first finished sentence
+  // starts playing while the rest is still being generated.
   useEffect(() => {
     if (muted) return;
+    const live = new Map(streams.current);
     for (const turn of timeline.turns) {
-      if (!turn.done || !turn.text.trim() || spoken.current.has(turn.id)) continue;
-      spoken.current.add(turn.id);
-      void speak(turn.text);
+      if (!turn.text) continue;
+      let spokenUpTo = live.get(turn.id) ?? 0;
+      while (spokenUpTo < turn.text.length) {
+        const rest = turn.text.slice(spokenUpTo);
+        const cut = sentenceEnd(rest);
+        if (cut === -1) {
+          if (!turn.done) break;
+          enqueueSpeech(rest);
+          spokenUpTo = turn.text.length;
+          break;
+        }
+        enqueueSpeech(rest.slice(0, cut));
+        spokenUpTo += cut;
+      }
+      live.set(turn.id, spokenUpTo);
     }
+    streams.current = live;
   }, [timeline.turns, muted]);
 
   function toggleMuted() {
@@ -229,7 +256,9 @@ export function App() {
           turns={timeline.turns}
           stage={timeline.stage}
           ready={ready}
+          asrReady={health?.capabilities.asr === "configured"}
           onTitle={retitle}
+          onListeningChange={setListening}
         />
       ) : null}
 
@@ -248,8 +277,8 @@ export function App() {
       ) : null}
 
       <Presence
-        state={timeline.state}
-        emotion={timeline.emotion}
+        state={listening ? "listening" : timeline.state}
+        emotion={listening ? "curious" : timeline.emotion}
         connected={timeline.connected}
         health={health}
         vrmUrl={vrmUrl}

@@ -29,16 +29,44 @@ async def _lifespan(app: FastAPI):
     scheduler = Scheduler()
     task = asyncio.create_task(scheduler.loop())
     task_warm = asyncio.create_task(_warm_embeddings())
+    task_asr = asyncio.create_task(_warm_asr())
+    task_tts = asyncio.create_task(_warm_tts())
     try:
         yield
     finally:
-        for pending in (task, task_warm):
+        for pending in (task, task_warm, task_asr, task_tts):
             pending.cancel()
-        for pending in (task, task_warm):
+        for pending in (task, task_warm, task_asr, task_tts):
             try:
                 await pending
             except asyncio.CancelledError:
                 pass
+
+
+async def _warm_tts() -> None:
+    """Load the Piper voice so the first spoken sentence is not slow."""
+    await asyncio.sleep(4)
+    try:
+        from hera.speech import warm
+
+        await asyncio.to_thread(warm)
+    except Exception:  # noqa: BLE001 - warmup must never block startup
+        pass
+
+
+async def _warm_asr() -> None:
+    """Load the speech recogniser after the server is already answering.
+
+    The first load can download the model, so it must never delay boot. A
+    failure is not fatal: the mic simply reports unavailable.
+    """
+    await asyncio.sleep(20)
+    try:
+        from hera import asr
+
+        await asyncio.to_thread(asr.warm)
+    except Exception:  # noqa: BLE001 - warmup must never block startup
+        pass
 
 
 async def _warm_embeddings() -> None:

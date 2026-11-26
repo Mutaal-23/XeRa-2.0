@@ -10,6 +10,8 @@ export interface Capabilities {
   voice: string;
   voice_model?: string | null;
   lens_shared?: boolean;
+  asr?: string;
+  asr_model?: string | null;
   avatar: string;
 }
 
@@ -181,4 +183,27 @@ export async function synthesizeSpeech(text: string): Promise<Blob> {
     throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
   }
   return response.blob();
+}
+
+export interface SpeechStatus {
+  asr: "ready" | "unavailable";
+  model: string;
+  recording: boolean;
+  tts: "ready" | "unavailable";
+}
+
+export function getSpeechStatus(): Promise<SpeechStatus> {
+  return request<SpeechStatus>(`${BASE}/speech/status`);
+}
+
+export function startListening(): Promise<{ recording: boolean }> {
+  return request<{ recording: boolean }>(`${BASE}/speech/listen/start`, { method: "POST" });
+}
+
+export function stopListening(): Promise<{ text: string }> {
+  return request<{ text: string }>(`${BASE}/speech/listen/stop`, { method: "POST" });
+}
+
+export function cancelListening(): Promise<{ recording: boolean }> {
+  return request<{ recording: boolean }>(`${BASE}/speech/listen/cancel`, { method: "POST" });
 }

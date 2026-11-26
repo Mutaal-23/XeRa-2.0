@@ -29,14 +29,14 @@ The backend is complete as a companion core; the UI is a working client.
 | --- | --- |
 | Conversation | Streaming turns, two-mind Hera (voice + brain), mode/route control |
 | Memory | SQLite + FTS5, local embeddings, facts, journal, commitments, audit |
-| Voice | Piper, local WAV (`/api/v1/speech/synthesize`) |
+| Voice | Out: Piper (local WAV, streamed sentence by sentence). In: local faster-whisper + host recorder |
 | Perception | Screen OCR (grim + tesseract) and Lens vision |
 | Tools | Permission gate, approvals, camera, image generation |
 | Scheduling | Reminders and nightly memory extraction |
 | Intelligence | NanoGPT: `z-ai/glm-4.7-flash` voice, `deepseek/deepseek-v4.1-flash` brain |
 | UI | React + TypeScript + Vite, dark/light, section rail |
 | Runtime | Hermes vs native remains an open decision (D-016) |
-| Avatar | Placeholder; contract is stable (D-017) |
+| Avatar | VRM 1.0 in `three` + `@pixiv/three-vrm`, server-owned wardrobe (D-034) |
 
 ## Configure
 
@@ -47,7 +47,8 @@ HERA_NANOGPT_API_KEY=...            # voice, brain, vision, embeddings
 HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
 HERA_VOICE_MODEL=z-ai/glm-5.3-flash-uncensored
 HERA_LLM_MODEL=deepseek/deepseek-v4.1-flash
-HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech
+HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech (Piper)
+HERA_ASR_MODEL=base.en               # optional local speech-to-text (faster-whisper)
 ```
 
 Check every configured lane with `cd server && .venv/bin/python scripts/verify_lanes.py`.

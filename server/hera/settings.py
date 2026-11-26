@@ -88,6 +88,13 @@ class Settings(BaseSettings):
     tts_command: str = ""  # piper binary; empty means auto-detect
     tts_timeout: float = 30.0
 
+    # Voice input. Local speech-to-text (faster-whisper, CPU) plus a host-side
+    # recorder, so the microphone never depends on browser permissions.
+    asr_model: str = "base.en"
+    asr_language: str = "en"
+    asr_cache_dir: str = ""  # empty -> faster-whisper default cache
+    record_command: str = ""  # recorder binary; empty means auto-detect
+
     # Perception: local screen OCR. tesseract language pack (urdu needs the
     # `tesseract-data-urd` system package installed).
     ocr_lang: str = "eng"

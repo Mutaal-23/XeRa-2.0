@@ -45,3 +45,35 @@ with a reason. Audio is generated per request and never stored by default.
 - Cost rule: only the intelligence API may be paid.
 - Privacy rule: memory and voice are the most personal data in the system;
   neither leaves the device.
+
+## Voice input (D-035)
+
+| Piece | Where |
+| --- | --- |
+| recogniser | `hera/asr.py` — `faster-whisper`, CTranslate2 int8, CPU |
+| recorder | `hera/recorder.py` — `pw-record` / `parecord` / `arecord` to a pipe |
+| endpoints | `listen/start`, `listen/stop`, `listen/cancel`, `transcribe` |
+
+```
+cd server && .venv/bin/pip install "faster-whisper>=1.0"
+HERA_ASR_MODEL=base.en   # ~75 MB, downloaded once on first use
+```
+
+The desktop window is WebKitGTK, and the Tauri shell has no permission handler,
+so the microphone is opened **on the host** instead of in the browser. The
+recorder writes raw 16 kHz mono PCM; `Recorder.stop` wraps it in a WAV header
+that `hera/asr.py` decodes directly (PyAV is bypassed because its API moved on),
+falling back to `ffmpeg` for non-WAV uploads. Audio is deleted after
+transcription and never stored.
+
+Push-to-talk: the mic button starts a recording, the second press stops it,
+transcribes, and sends the text as a normal turn. The model is warmed after
+boot; when it is not installed the button is hidden/disabled rather than
+failing a turn.
+
+## Streaming speech
+
+Her reply is spoken **sentence by sentence** as tokens arrive: the client
+queues each finished sentence to Piper while the rest of the answer is still
+being generated, and a WebAudio analyser drives the VRM mouth from the real
+audio. Muting stops playback and discards the queue.

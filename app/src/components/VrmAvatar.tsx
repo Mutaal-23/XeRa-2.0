@@ -266,9 +266,19 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
           }
 
           const talking = speechState.playing;
+          const listening = stateRef.current === "listening";
+          const thinking = stateRef.current === "thinking";
           const gesture = talking ? Math.sin(t * 5.5) * 0.06 : 0;
           if (leftArm) leftArm.rotation.z = -1.18 + Math.sin(t * 1.2) * 0.03 + gesture * 0.5;
           if (rightArm) rightArm.rotation.z = 1.18 - Math.sin(t * 1.2 + 0.6) * 0.03 - gesture;
+
+          // Listening: lean in a touch and tilt the head, like she is paying
+          // attention. Thinking: a slower tilt upward.
+          if (headBone) {
+            headBone.rotation.x += listening ? -0.06 : thinking ? -0.04 : 0;
+            headBone.rotation.z += listening ? 0.05 : 0;
+          }
+          if (chestBone) chestBone.rotation.x += listening ? 0.03 : 0;
 
           vrm.scene.position.y = Math.sin(t * 0.9) * 0.004 + hop;
           vrm.scene.rotation.y = yaw + Math.sin(t * 0.4) * 0.03;

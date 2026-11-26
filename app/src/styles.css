@@ -1224,3 +1224,63 @@ select {
 .app-avatar-only .presence-foot {
   background: rgba(0, 0, 0, 0.45);
 }
+
+/* ---------- microphone ---------- */
+
+.mic {
+  color: var(--muted);
+}
+
+.mic:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.mic-live {
+  color: #ff6b5e;
+  border-color: rgba(255, 107, 94, 0.55) !important;
+  background: rgba(255, 107, 94, 0.12);
+  animation: mic-pulse 1.4s ease-in-out infinite;
+}
+
+.mic-live svg {
+  animation: mic-bob 0.9s ease-in-out infinite;
+}
+
+.mic-busy {
+  color: var(--accent);
+}
+
+.mic-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 107, 94, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 107, 94, 0);
+  }
+}
+
+@keyframes mic-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

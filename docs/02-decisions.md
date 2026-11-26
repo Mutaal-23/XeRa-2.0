@@ -172,6 +172,19 @@ available behind `VITE_AVATAR_MODEL` but is not the default. The server owns
 the wardrobe: night → casual, day → blue dress, a rare special outfit, and an
 explicit request overrides the day. See `docs/17-avatar.md`.
 
+**D-035 — Voice input records on the host, not in the browser.**
+The desktop window is WebKitGTK inside the Tauri shell, and WRY exposes no
+permission-request handler, so `getUserMedia` is unreliable there. Instead the
+service owns the microphone: `pw-record` (or `parecord`/`arecord`) writes raw
+16 kHz mono PCM to a pipe, and `Recorder.stop` wraps it in a WAV container.
+Transcription is local `faster-whisper` (`base.en`, CTranslate2 int8 on CPU) —
+no paid STT and no audio leaving the machine. Endpoints:
+`POST /api/v1/speech/listen/start`, `POST /api/v1/speech/listen/stop`,
+`POST /api/v1/speech/listen/cancel`, plus `POST /api/v1/speech/transcribe` for
+any client that does have a browser microphone. The model is warmed after boot
+so the first push-to-talk is not slow; a failure hides the mic, never breaks a
+turn. See `docs/16-semantic-and-voice.md`.
+
 ## Open decision records
 
 **D-016 — Hermes vs an alternative runtime.** Pending Phase 1.
