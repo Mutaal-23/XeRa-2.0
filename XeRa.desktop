@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=XeRa
-Comment=Private AI companion
-Exec=/home/mutaal/Documents/Default Project/XeRa-2.0/scripts/app.sh
+GenericName=AI Companion
+Comment=Private personal AI companion
+Exec=/home/mutaal/Documents/Default Project/XeRa-2.0/app/src-tauri/target/release/xera
 Path=/home/mutaal/Documents/Default Project/XeRa-2.0
 Icon=/home/mutaal/Documents/Default Project/XeRa-2.0/app/public/icon.svg
-Terminal=true
+Terminal=false
 Categories=Utility;Network;
-StartupNotify=false
+StartupWMClass=xera
+StartupNotify=true

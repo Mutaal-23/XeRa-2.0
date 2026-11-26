@@ -36,3 +36,7 @@ assets/voice/
 *.swp
 .idea/
 .vscode/
+
+# Tauri build output
+app/src-tauri/target/
+app/src-tauri/gen/

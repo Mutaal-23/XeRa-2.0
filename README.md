@@ -84,17 +84,31 @@ npm run dev
 
 The UI runs on `http://localhost:5173` and proxies `/api` to `:8787`.
 
-## Run it as one app
+## Run it as a desktop app
 
 ```bash
-./scripts/app.sh          # builds the UI once, serves UI + API, opens browser
+./scripts/build-app.sh        # builds the UI + the Tauri binary (first build ~5 min)
 ```
 
-One process on port 8787. The built UI is served by FastAPI, so there is no
-second server and no dev tooling. Add `--no-open` to start headless.
+Then launch **XeRa** from your app menu — it's installed as a desktop entry — or
+run:
 
-`XeRa.desktop` is a launcher: copy it to `~/.local/share/applications/` and the
-app appears in the desktop menu.
+```bash
+app/src-tauri/target/release/xera
+```
+
+That is one native window with no browser and no URL bar. On start it launches
+the Python service itself (unless one is already on `:8787`) and stops it when
+the window closes.
+
+`XeRa.desktop` is the launcher; the copy in `~/.local/share/applications/` puts
+it in the menu.
+
+Browser fallback for development:
+
+```bash
+./scripts/app.sh              # serves UI + API on :8787 and opens the browser
+```
 
 ## On your phone
 
