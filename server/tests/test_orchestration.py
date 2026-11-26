@@ -90,7 +90,8 @@ def test_run_turn_streams_records_and_audits() -> None:
     async def scenario() -> str:
         plan = build_plan(question="hi", persona=persona, memory=m)
         return await run_turn(
-            plan=plan, deltas=deltas(), memory=m, emit=emit, question="hi",
+            plan=plan, make_deltas=lambda _messages: deltas(), memory=m,
+            emit=emit, question="hi",
             model="fake-model", session_id="ses_1",
         )
 
@@ -126,7 +127,8 @@ def test_run_turn_records_failure_as_not_ok() -> None:
         plan = build_plan(question="hi", persona=persona, memory=m)
         try:
             await run_turn(
-                plan=plan, deltas=deltas(), memory=m, emit=emit, question="hi",
+                plan=plan, make_deltas=lambda _messages: deltas(), memory=m,
+                emit=emit, question="hi",
                 model="fake-model", session_id="ses_2",
             )
         except RuntimeError:

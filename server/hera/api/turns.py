@@ -217,7 +217,9 @@ async def _run(
         )
         await run_turn(
             plan=plan,
-            deltas=brain.astream(plan.messages, reasoning_effort=plan.reasoning_effort),
+            make_deltas=lambda messages: brain.astream(
+                messages, reasoning_effort=plan.reasoning_effort
+            ),
             memory=memory,
             emit=publish,
             question=body.text,
@@ -241,7 +243,7 @@ async def _run(
         )
         await run_turn(
             plan=plan,
-            deltas=voice.astream(plan.messages),
+            make_deltas=lambda messages: voice.astream(messages),
             memory=memory,
             emit=publish,
             question=body.text,
@@ -307,7 +309,7 @@ async def _run(
         )
         await run_turn(
             plan=voice_plan,
-            deltas=voice.astream(voice_plan.messages),
+            make_deltas=lambda messages: voice.astream(messages),
             memory=memory,
             emit=publish,
             question=body.text,

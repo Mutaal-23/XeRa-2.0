@@ -13,13 +13,16 @@ from __future__ import annotations
 
 import time
 import uuid
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
 from hera.agents import get as get_agent
+from hera.events import EventType
 from hera.llm import Message
 from hera.memory import MemoryStore
 from hera.persona import Mode, Persona, compile_system
+from hera.tools import all_tools, run_tool
 
 Emit = Callable[[str, dict], Awaitable[None]]
 
@@ -50,6 +53,37 @@ _BRAIN_BRIEF_NOTE = (
     "120 words unless the user asked for code or a detailed explanation. Keep "
     "any code block exact."
 )
+
+
+def tool_system_block() -> str:
+    """List the registered tools as instructions the model can follow.
+
+    The model is told to request a tool by emitting exactly one JSON object
+    (and nothing else): {"tool": "name", "args": {...}}.
+    """
+    tools = all_tools()
+    if not tools:
+        return ""
+    lines = [
+        "## Tools",
+        "You can act on the XeRa project through the tools below. When you want",
+        "to use one, output exactly one JSON object and nothing else, then wait",
+        'for the result: {"tool": "code.read", "args": {"path": "README.md"}}',
+        "",
+        "Tools:",
+    ]
+    for tool in tools:
+        lines.append(f"- {tool.name}: {tool.description}")
+        if tool.args_schema:
+            lines.append(f"  args: {json.dumps(tool.args_schema)}")
+        lines.append(
+            f"  permissions: {', '.join(sorted(tool.permissions))}, "
+            f"approval_required: {tool.requires_approval}"
+        )
+    lines.append(
+        "All paths are relative to the XeRa project root. Prefer relative paths."
+    )
+    return "\n".join(lines)
 
 
 @dataclass
@@ -95,6 +129,7 @@ def build_plan(
             system = f"{system}\n\n{_VOICE_BRIEF_NOTE}{brief}"
         if outfit:
             system = f"{system}\n\nYou are wearing {outfit} right now."
+        system = f"{system}\n\n{tool_system_block()}"
 
     if scope == _FULL:
         facts = memory.profile("user")
@@ -192,7 +227,7 @@ def resolve_routing(
 async def run_turn(
     *,
     plan: TurnPlan,
-    deltas: AsyncIterator[str],
+    make_deltas: Callable[[list[Message]], AsyncIterator[str]],
     memory: MemoryStore,
     emit: Emit,
     question: str,
@@ -200,8 +235,14 @@ async def run_turn(
     session_id: str,
     lane: str | None = None,
     persist_user: bool = True,
+    max_tool_rounds: int = 1,
 ) -> str:
-    """Stream a planned turn, emitting token events and writing the audit trail.
+    """Stream a planned turn, optionally executing one tool call along the way.
+
+    The model may request a tool by emitting exactly one JSON object
+    (``{"tool": "name", "args": {...}}``) as its whole answer. The orchestrator
+    runs it through the permission gate (approval required for change/execute
+    tools), feeds the result back, and generates the final reply.
 
     ``lane`` names the provider lane in the outbound ledger (defaults to the
     agent). ``persist_user`` is False when the caller already recorded the
@@ -210,19 +251,57 @@ async def run_turn(
     lane = lane or plan.agent
     if persist_user:
         memory.message_add(session_id, "user", "user", question)
-    started = time.monotonic()
-    chunks: list[str] = []
+    total_started = time.monotonic()
+    messages = [Message(m.role, m.content) for m in plan.messages]
+    answer = ""
     ok = True
     try:
-        async for delta in deltas:
-            chunks.append(delta)
-            await emit("turn.token", {"text": delta})
+        rounds = 0
+        while rounds <= max_tool_rounds:
+            rounds += 1
+            started = time.monotonic()
+            chunks: list[str] = []
+            try:
+                async for delta in make_deltas(messages):
+                    chunks.append(delta)
+                    await emit("turn.token", {"text": delta})
+            except Exception:
+                answer = "".join(chunks)
+                raise
+            answer = "".join(chunks)
+            tool_call = _parse_tool_call(answer)
+            if tool_call is None or rounds > max_tool_rounds:
+                break
+            name = tool_call["tool"]
+            args = tool_call.get("args", {}) or {}
+            result = await run_tool(name, args, memory)
+            if result.get("status") == "pending":
+                await emit(
+                    EventType.TOOL_RAN,
+                    {"tool": name, "status": "pending", "approval_id": result["approval_id"]},
+                )
+                answer = (
+                    f"I need your approval to run `{name}`. Approve it and "
+                    f"I'll continue."
+                )
+                break
+            if result.get("status") != "ok":
+                await emit(
+                    EventType.ERROR,
+                    {"tool": name, "message": f"The `{name}` tool errored: {result.get('error')}"},
+                )
+                answer = f"The `{name}` tool errored: {result.get('error')}"
+                break
+            summary = _summarize_tool_result(result)
+            await emit(EventType.TOOL_RAN, {"tool": name, "result": summary})
+            messages.append(
+                Message("user", f"Tool `{name}` result:\n{summary}")
+            )
     except Exception:
         ok = False
         raise
     finally:
-        answer = "".join(chunks)
-        elapsed = time.monotonic() - started
+        elapsed = time.monotonic() - total_started
         memory.message_add(session_id, plan.agent, "assistant", answer)
         memory.outbound_record(
             lane=lane,
@@ -236,6 +315,43 @@ async def run_turn(
         memory.journal_add(f"user: {question}\n{plan.agent}: {answer}", agent_id=plan.agent)
         memory.audit_append(plan.agent, "turn", question[:120])
     return answer
+
+
+def _parse_tool_call(answer: str) -> dict | None:
+    """Return the tool invocation if the whole answer is one JSON tool call."""
+    text = answer.strip()
+    if not (text.startswith("{") and text.endswith("}")):
+        return None
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if not isinstance(data.get("tool"), str) or not data.get("tool"):
+        return None
+    if not isinstance(data.get("args"), dict):
+        data["args"] = {}
+    return data
+
+
+def _summarize_tool_result(result: dict) -> str:
+    """Truncate a tool result to a brief context the model can reuse."""
+    status = result.get("status")
+    if status == "ok":
+        if "text" in result:
+            return str(result["text"])[:1500]
+        if "entries" in result:
+            lines = [f"- {e['name']}" + (" (dir)" if e.get("dir") else "") for e in result["entries"]]
+            return "\n".join(lines)[:1500]
+        if "replaced" in result:
+            return f"Edited {result.get('path')} ({result.get('replaced')} replacement)."
+        if "stdout" in result:
+            out = result.get("stdout", "")
+            err = result.get("stderr", "")
+            return f"exit {result.get('exit_code')}\n{out}\n{err}"[:1500]
+        return json.dumps(result)[:1500]
+    return str(result.get("error", result))[:300]
 
 
 def record_brief(

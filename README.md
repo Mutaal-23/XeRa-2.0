@@ -33,7 +33,7 @@ The backend is complete as a companion core; the UI is a working client.
 | Perception | Screen OCR (grim + tesseract) and Lens vision |
 | Tools | Permission gate, approvals, camera, image generation |
 | Scheduling | Reminders (spoken in chat when due) and nightly memory extraction |
-| Intelligence | NanoGPT: `z-ai/glm-4.7-flash` voice, `deepseek/deepseek-v4.1-flash` brain |
+| Intelligence | NanoGPT: `gemma-4-12b-it-starry-ocean` voice ($0.05/M in), `deepseek/deepseek-v4.1-flash` brain |
 | UI | React + TypeScript + Vite, dark/light, section rail, restored chat history |
 | Install | Portable tree + `install.sh`, no root (D-037) |
 | Avatar | VRM 1.0 in `three` + `@pixiv/three-vrm`, server-owned wardrobe (D-034) |
@@ -45,7 +45,7 @@ Copy `server/.env.example` to `server/.env` and fill in:
 ```bash
 HERA_NANOGPT_API_KEY=...            # voice, brain, vision, embeddings
 HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
-HERA_VOICE_MODEL=z-ai/glm-5.3-flash-uncensored
+HERA_VOICE_MODEL=gemma-4-12b-it-starry-ocean
 HERA_LLM_MODEL=deepseek/deepseek-v4.1-flash
 HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech (Piper)
 HERA_ASR_MODEL=base.en               # optional local speech-to-text (faster-whisper)

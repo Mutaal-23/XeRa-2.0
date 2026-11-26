@@ -136,33 +136,22 @@ No paid TTS service is used and audio never leaves the machine. The voice is
 off until `HERA_TTS_VOICE` names a `.onnx` voice. See
 `docs/16-semantic-and-voice.md`.
 
-**D-033 — The voice lane favours natural speech, and runs uncensored.**
-Measured on the same prompt: GLM 4.7 Flash 3.0s (stiff), Magnum 72B 5.0s
-(customer-support tone), Euryale 70B 10.5s (richer but slow), DeepSeek V4.1
-Flash 2.7s (natural but filtered). The voice model is therefore
-`z-ai/glm-5.3-flash-uncensored`: 3.1s, natural, and not filtered. The brain
-stays on `deepseek/deepseek-v4.1-flash` with a neutral prompt. Re-test before
-changing it. Providers are cached per lane so the HTTP connection is reused
-across turns, and the local embedder is warmed at boot.
-
-**D-021 — Memory has one owner: Hera.**
-The Hera SQLite store is the source of truth for facts, aliases, journal,
-audit and approvals. The runtime reads and writes memory through the adapter's
-`MemoryStore` contract and never holds its own copy of personal facts.
-Reason: two memory stores means two sources of truth and conflicting facts.
-See `docs/08-persona-and-memory.md`.
-
-**D-022 — The intelligence API is OpenCode, for now.**
-OpenCode is the first paid intelligence lane, behind the adapter and the
-privacy gate. It is a lane, not a dependency: swapping it is a configuration
-change. The key is read from `HERA_LLM_API_KEY` in `server/.env`, never
-committed and never in a prompt.
-
-**D-023 — SQLite, not a hosted database.**
-Personal memory stays on owned hardware in SQLite + FTS5. Supabase and other
-hosted databases are excluded on both the privacy rule and the cost rule.
-Postgres is considered only if semantic search or multi-device sync is
-measured as a real need.
+**D-033 — The voice lane is a cheap roleplay finetune.**
+The voice lane was the most expensive input consumer: `z-ai/glm-5.3-flash-uncensored`
+costs $0.20/M input and carried the full persona prompt on every turn. The owner
+capped voice input at $0.05/M. Of the 77 roleplay models NanoGPT lists, only a
+handful are at or under that cap, all Gemma 4 finetunes. Measured on the same
+prompt, three runs each: `gemma-4-12b-it-starry-ocean` (input $0.05/M, output
+$0.25/M, cached $0.025/M, 131k context, tool calling, vision) had a median
+first token of 5.8s and the most natural, in-character reply;
+`gemma-4-12b-it-station-keeper` (same price) was 5.7s but slightly more florid;
+`synth-2.5-pro` and `synth-2.5-flash` were only listed at "average cost" and
+returned 503 on every attempt. The 31B Gemma RP finetunes carry no per-token
+price (average cost only), so they fail the input cap check, and the 70B RP
+models are slower (Euryale 16s). The voice lane is therefore
+`gemma-4-12b-it-starry-ocean`. Note this model is not marked uncensored; the
+brain stays on `deepseek/deepseek-v4.1-flash` and both are filtered finetunes of
+open weights. Re-measure before changing it again.
 
 **D-034 — VRM is the avatar format (supersedes D-017).**
 Hera and Xeno are VRM 1.0 models made in VRoid Studio. The client renders them

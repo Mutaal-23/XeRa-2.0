@@ -13,12 +13,51 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from hera.memory import MemoryStore
 from hera.settings import settings
 
 PERMISSIONS = ("read", "change", "network", "execute")
+
+# --- Self-modification scope ----------------------------------------------
+#
+# Hera may read and edit her own project. The scope is the repository itself;
+# secrets, databases, build outputs and dependency trees are always denied.
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+MAX_EDIT_BYTES = 1_000_000
+EDITABLE_EXTS = frozenset({
+    ".py", ".ts", ".tsx", ".jsx", ".js", ".css", ".md", ".json",
+    ".yaml", ".yml", ".toml", ".lua", ".conf", ".desktop", ".sh",
+})
+DENIED = (
+    ".env", "data/", "server/.venv/", "node_modules/", "__pycache__/",
+    "app/dist/", "app/src-tauri/target/", "dist/",
+)
+ALLOWED_COMMANDS = frozenset({"pytest", "python", "python3", "npm", "npx", "node", "git", "cargo"})
+
+
+def denied(path: Path) -> bool:
+    """True when a path may not be read or edited."""
+    try:
+        rel = path.resolve().relative_to(PROJECT_ROOT.resolve())
+    except ValueError:
+        return True
+    if rel.name in {".env", ".env.example"} or rel.suffix in {".db", ".sqlite"}:
+        return True
+    posix = rel.as_posix()
+    return any(posix == d.rstrip("/") or posix.startswith(d) for d in DENIED)
+
+
+def in_scope(path: Path) -> bool:
+    """True when a path is inside the project and not denied."""
+    try:
+        path.resolve().relative_to(PROJECT_ROOT.resolve())
+    except ValueError:
+        return False
+    return not denied(path)
 
 
 @dataclass(frozen=True)
@@ -28,6 +67,7 @@ class Tool:
     permissions: frozenset[str]
     requires_approval: bool
     reversible: bool = True
+    args_schema: dict = field(default_factory=dict)
     run: Callable[..., Awaitable[dict]] | None = None
 
     def public(self) -> dict:
@@ -150,4 +190,116 @@ def register_builtin() -> None:
         frozenset({"network", "change"}),
         requires_approval=True,
         run=image_generate,
+    ))
+
+    # --- Self-modification: Hera can read and change her own code -----------
+
+    async def code_list(args: dict) -> dict:
+        directory = args.get("directory", "")
+        target = (PROJECT_ROOT / directory).resolve() if directory else PROJECT_ROOT
+        if not in_scope(target) or not target.is_dir():
+            return {"error": "not in scope or not a directory", "directory": str(target)}
+        entries = []
+        for child in sorted(target.iterdir()):
+            entries.append({
+                "name": child.name,
+                "dir": child.is_dir(),
+            })
+        return {"directory": str(target.relative_to(PROJECT_ROOT)), "entries": entries[:200]}
+
+    async def code_read(args: dict) -> dict:
+        path = (PROJECT_ROOT / args.get("path", "")).resolve()
+        if not in_scope(path) or not path.is_file():
+            return {"error": "not in scope or not a file", "path": args.get("path")}
+        if path.stat().st_size > MAX_EDIT_BYTES:
+            return {"error": "file too large", "path": args.get("path")}
+        text = path.read_text(encoding="utf-8", errors="replace")
+        return {"path": str(path.relative_to(PROJECT_ROOT)), "text": text}
+
+    async def code_edit(args: dict) -> dict:
+        path = (PROJECT_ROOT / args.get("path", "")).resolve()
+        if not in_scope(path) or not path.is_file():
+            return {"error": "not in scope or not a file", "path": args.get("path")}
+        if path.stat().st_size > MAX_EDIT_BYTES:
+            return {"error": "file too large", "path": args.get("path")}
+        old = args.get("old_string", "")
+        new = args.get("new_string", "")
+        if old == new:
+            return {"error": "old and new strings are identical", "path": args.get("path")}
+        text = path.read_text(encoding="utf-8", errors="replace")
+        count = text.count(old)
+        if count == 0:
+            return {"error": "old_string not found", "path": args.get("path")}
+        if count > 1:
+            return {"error": "old_string occurs multiple times; be more specific", "path": args.get("path")}
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        return {"path": str(path.relative_to(PROJECT_ROOT)), "replaced": 1}
+
+    async def code_run(args: dict) -> dict:
+        command = args.get("command", "")
+        if not command:
+            return {"error": "command is required"}
+        binary = command.split()[0]
+        if binary not in ALLOWED_COMMANDS:
+            return {"error": f"command not allowed: {binary}", "allowed": list(ALLOWED_COMMANDS)}
+        proc = await asyncio.create_subprocess_exec(
+            *command.split(),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(PROJECT_ROOT),
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+        except asyncio.TimeoutExpired:
+            proc.kill()
+            await proc.communicate()
+            return {"error": "command timed out", "command": command}
+        return {
+            "command": command,
+            "exit_code": proc.returncode,
+            "stdout": stdout.decode("utf-8", errors="replace")[-4000:],
+            "stderr": stderr.decode("utf-8", errors="replace")[-4000:],
+        }
+
+    register(Tool(
+        "code.list",
+        "List files and directories under a project path (read-only).",
+        frozenset({"read"}),
+        requires_approval=False,
+        args_schema={
+            "directory": {"type": "string", "description": "directory relative to the project root", "default": ""},
+        },
+        run=code_list,
+    ))
+    register(Tool(
+        "code.read",
+        "Read a project file's contents (read-only).",
+        frozenset({"read"}),
+        requires_approval=False,
+        args_schema={
+            "path": {"type": "string", "description": "file path relative to the project root"},
+        },
+        run=code_read,
+    ))
+    register(Tool(
+        "code.edit",
+        "Apply a find-and-replace edit to a project file. old_string must occur exactly once. Reversible via git.",
+        frozenset({"change"}),
+        requires_approval=True,
+        args_schema={
+            "path": {"type": "string", "description": "file path relative to the project root"},
+            "old_string": {"type": "string", "description": "exact text to find"},
+            "new_string": {"type": "string", "description": "exact text to replace it with"},
+        },
+        run=code_edit,
+    ))
+    register(Tool(
+        "code.run",
+        "Run a read-only project command (pytest, npm build, git status, …).",
+        frozenset({"execute"}),
+        requires_approval=True,
+        args_schema={
+            "command": {"type": "string", "description": "command to run in the project root"},
+        },
+        run=code_run,
     ))
