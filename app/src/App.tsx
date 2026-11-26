@@ -44,6 +44,8 @@ export function App() {
   const [open, setOpen] = useState<Exclude<Section, "chat"> | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [error, setError] = useState<string | null>(null);
+  const [avatarOnly, setAvatarOnly] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const [vrmUrl, setVrmUrl] = useState(
     () =>
       (import.meta.env.VITE_AVATAR_VRM as string | undefined) ??
@@ -136,72 +138,89 @@ export function App() {
   }, [open, health, session, theme, timeline.stage, timeline.state]);
 
   return (
-    <div className="app">
-      <IconRail
-        active={activeSection}
-        theme={theme}
-        onToggleTheme={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
-        onSelect={(section) => {
-          if (section === "chat") setOpen(null);
-          else setOpen(section);
-        }}
-      />
+    <div className={`app ${avatarOnly ? "app-avatar-only" : ""}`}>
+      {!avatarOnly ? (
+        <IconRail
+          active={activeSection}
+          onSelect={(section) => {
+            if (section === "chat") setOpen(null);
+            else setOpen(section);
+          }}
+        />
+      ) : null}
 
-      <aside className="chats" aria-label="Chats">
-        <div className="chats-head">
-          <h2>Chats</h2>
-          <button type="button" className="icon-btn" onClick={newChat} aria-label="New chat" title="New Chat">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-              <path d="M12 5v14M5 12h14" />
+      {!avatarOnly ? (
+        <aside className="chats" aria-label="Chats">
+          <div className="chats-head">
+            <h2>Chats</h2>
+            <button type="button" className="icon-btn" onClick={newChat} aria-label="New chat" title="New Chat">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+          </div>
+          <label className="search">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4 4" />
             </svg>
+            <input type="search" placeholder="Search chats…" aria-label="Search chats" />
+          </label>
+          <ul className="chat-list">
+            {chats.map((chat) => (
+              <li key={chat.id}>
+                <button
+                  type="button"
+                  className={`chat-item ${chat.id === session?.session_id ? "chat-item-active" : ""}`}
+                  onClick={() => {
+                    setSession((current) =>
+                      current && current.session_id === chat.id
+                        ? current
+                        : { session_id: chat.id, created_at: "", client: "web", runtime: "none" },
+                    );
+                    setOpen(null);
+                  }}
+                >
+                  <svg className="chat-bubble" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H9l-4 3v-3H6.5A2.5 2.5 0 0 1 4 13.5Z" />
+                  </svg>
+                  <span className="chat-text">
+                    <strong>{chat.title}</strong>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="new-chat" onClick={newChat}>
+            <span aria-hidden="true">+</span> New Chat
           </button>
-        </div>
-        <label className="search">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m16 16 4 4" />
-          </svg>
-          <input type="search" placeholder="Search chats…" aria-label="Search chats" />
-        </label>
-        <ul className="chat-list">
-          {chats.map((chat) => (
-            <li key={chat.id}>
-              <button
-                type="button"
-                className={`chat-item ${chat.id === session?.session_id ? "chat-item-active" : ""}`}
-                onClick={() => {
-                  const found = chats.find((candidate) => candidate.id === chat.id);
-                  if (!found) return;
-                  setSession((current) =>
-                    current && current.session_id === chat.id
-                      ? current
-                      : { session_id: chat.id, created_at: "", client: "web", runtime: "none" },
-                  );
-                  setOpen(null);
-                }}
-              >
-                <span className="chat-dot" aria-hidden="true" />
-                <span className="chat-text">
-                  <strong>{chat.title}</strong>
-                  <span className="muted small">press to open</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button type="button" className="new-chat" onClick={newChat}>
-          <span aria-hidden="true">+</span> New Chat
-        </button>
-      </aside>
+        </aside>
+      ) : null}
 
-      <ChatPanel
-        key={session?.session_id ?? "none"}
-        session={session}
-        turns={timeline.turns}
-        stage={timeline.stage}
-        ready={ready}
-        onTitle={retitle}
-      />
+      {!avatarOnly ? (
+        <ChatPanel
+          key={session?.session_id ?? "none"}
+          session={session}
+          turns={timeline.turns}
+          stage={timeline.stage}
+          ready={ready}
+          onTitle={retitle}
+        />
+      ) : null}
+
+      {avatarOnly ? (
+        <button
+          type="button"
+          className="avatar-back"
+          onClick={() => setAvatarOnly(false)}
+          aria-label="Back to chat"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+          Back
+        </button>
+      ) : null}
 
       <Presence
         state={timeline.state}
@@ -209,6 +228,9 @@ export function App() {
         connected={timeline.connected}
         health={health}
         vrmUrl={vrmUrl}
+        zoom={zoom}
+        onZoom={(delta) => setZoom((value) => Math.min(2.2, Math.max(0.6, value + delta)))}
+        onExpand={() => setAvatarOnly((value) => !value)}
       />
 
       {open ? (

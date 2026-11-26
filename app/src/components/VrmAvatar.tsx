@@ -8,8 +8,14 @@ interface Props {
   state: AvatarState;
   emotion: string | null;
   url: string;
+  zoom: number;
+  onZoom?: (delta: number) => void;
   onError?: () => void;
 }
+
+const BASE_Z = 1.9;
+const MIN_YAW = -0.7;
+const MAX_YAW = 0.7;
 
 const EMOTIONS: Record<string, string> = {
   happy: "happy",
@@ -35,13 +41,17 @@ const EMOTIONS: Record<string, string> = {
   embarrassed: "surprised",
 };
 
-export function VrmAvatar({ state, emotion, url, onError }: Props) {
+export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef(state);
   const emotionRef = useRef(emotion);
+  const zoomRef = useRef(zoom);
+  const onZoomRef = useRef(onZoom);
   const onErrorRef = useRef(onError);
   stateRef.current = state;
   emotionRef.current = emotion;
+  zoomRef.current = zoom;
+  onZoomRef.current = onZoom;
   onErrorRef.current = onError;
 
   useEffect(() => {
@@ -61,6 +71,7 @@ export function VrmAvatar({ state, emotion, url, onError }: Props) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setSize(host.clientWidth, host.clientHeight);
     renderer.domElement.style.display = "block";
+    renderer.domElement.style.touchAction = "none";
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -82,6 +93,10 @@ export function VrmAvatar({ state, emotion, url, onError }: Props) {
     const lookTarget = new THREE.Object3D();
     scene.add(lookTarget);
 
+    let yaw = 0;
+    let targetY = 1.2;
+    let pokeUntil = 0;
+
     const resize = () => {
       const w = Math.max(host.clientWidth, 1);
       const h = Math.max(host.clientHeight, 1);
@@ -91,6 +106,53 @@ export function VrmAvatar({ state, emotion, url, onError }: Props) {
     };
     const observer = new ResizeObserver(resize);
     observer.observe(host);
+
+    // Pointer: drag to turn, wheel to zoom, click to poke, move to follow.
+    let dragging = false;
+    let downX = 0;
+    let moved = 0;
+
+    const onPointerDown = (event: PointerEvent) => {
+      dragging = true;
+      downX = event.clientX;
+      moved = 0;
+      renderer.domElement.setPointerCapture(event.pointerId);
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+
+      lookTarget.position.set(
+        camera.position.x + nx * 0.45,
+        camera.position.y - ny * 0.32,
+        camera.position.z - 0.1,
+      );
+
+      if (!dragging) return;
+      const delta = event.clientX - downX;
+      moved += Math.abs(delta);
+      downX = event.clientX;
+      yaw = Math.min(MAX_YAW, Math.max(MIN_YAW, yaw + delta * 0.006));
+    };
+
+    const onPointerUp = () => {
+      if (dragging && moved < 5) pokeUntil = clock.elapsedTime + 0.8;
+      dragging = false;
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      onZoomRef.current?.(event.deltaY > 0 ? -0.1 : 0.1);
+    };
+
+    const canvas = renderer.domElement;
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
 
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -115,20 +177,37 @@ export function VrmAvatar({ state, emotion, url, onError }: Props) {
         scene.add(vrm.scene);
         vrm.lookAt && (vrm.lookAt.target = lookTarget);
 
-        const head = vrm.humanoid?.getNormalizedBoneNode("head");
-        const at = new THREE.Vector3(0, 1.4, 0);
-        if (head) head.getWorldPosition(at);
+        // Relax the A-pose: bring both upper arms down to the sides.
+        const leftArm = vrm.humanoid?.getNormalizedBoneNode("leftUpperArm");
+        const rightArm = vrm.humanoid?.getNormalizedBoneNode("rightUpperArm");
+        const leftForearm = vrm.humanoid?.getNormalizedBoneNode("leftLowerArm");
+        const rightForearm = vrm.humanoid?.getNormalizedBoneNode("rightLowerArm");
+        if (leftArm) leftArm.rotation.z = -1.18;
+        if (rightArm) rightArm.rotation.z = 1.18;
+        if (leftForearm) leftForearm.rotation.z = -0.12;
+        if (rightForearm) rightForearm.rotation.z = 0.12;
 
-        camera.position.set(0, at.y + 0.02, 1.15);
-        camera.lookAt(0, at.y - 0.06, 0);
+        const head = vrm.humanoid?.getNormalizedBoneNode("head");
+        const at = new THREE.Vector3(0, 1.42, 0);
+        if (head) head.getWorldPosition(at);
+        targetY = at.y - 0.22;
+
+        camera.position.set(0, targetY + 0.06, BASE_Z);
+        camera.lookAt(0, targetY, 0);
         lookTarget.position.copy(camera.position);
 
         renderer.setAnimationLoop(() => {
           if (!vrm || disposed) return;
           const dt = clock.getDelta();
           const t = clock.elapsedTime;
-          vrm.scene.rotation.y = Math.sin(t * 0.4) * 0.035;
-          vrm.scene.position.y = Math.sin(t * 0.9) * 0.004;
+
+          camera.position.z = BASE_Z / Math.max(zoomRef.current, 0.3);
+          camera.lookAt(0, targetY, 0);
+
+          const poking = t < pokeUntil;
+          const hop = poking ? Math.sin(((pokeUntil - t) / 0.8) * Math.PI) * 0.018 : 0;
+          vrm.scene.position.y = Math.sin(t * 0.9) * 0.004 + hop;
+          vrm.scene.rotation.y = yaw + Math.sin(t * 0.4) * 0.03;
 
           const manager = vrm.expressionManager;
           if (manager) {
@@ -147,7 +226,8 @@ export function VrmAvatar({ state, emotion, url, onError }: Props) {
             for (const name of ["happy", "sad", "angry", "relaxed", "surprised"]) {
               manager.setValue(name, name === mapped ? 0.7 : 0);
             }
-            if (stateRef.current === "thinking" && !mapped) manager.setValue("relaxed", 0.25);
+            if (poking) manager.setValue("surprised", 0.8);
+            else if (stateRef.current === "thinking" && !mapped) manager.setValue("relaxed", 0.25);
           }
 
           vrm.update(dt);
@@ -172,6 +252,11 @@ export function VrmAvatar({ state, emotion, url, onError }: Props) {
       disposed = true;
       observer.disconnect();
       renderer.setAnimationLoop(null);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("pointercancel", onPointerUp);
+      canvas.removeEventListener("wheel", onWheel);
       if (vrm) {
         (VRMUtils as unknown as { deepDispose?: (root: THREE.Object3D) => void }).deepDispose?.(
           vrm.scene,

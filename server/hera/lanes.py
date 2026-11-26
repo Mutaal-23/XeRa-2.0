@@ -65,7 +65,7 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
             config.nanogpt_base_url,
             config.voice_model,
             config.nanogpt_api_key.get_secret_value(),
-            max_tokens=512,
+            max_tokens=300,
         ),
         "hera-brain": Lane(
             "hera-brain",

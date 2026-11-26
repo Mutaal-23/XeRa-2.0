@@ -12,8 +12,6 @@ export type Section =
 interface Props {
   active: Section;
   onSelect: (section: Section) => void;
-  onToggleTheme: () => void;
-  theme: "dark" | "light";
 }
 
 function Svg({ children }: { children: ReactNode }) {
@@ -66,7 +64,6 @@ const ICONS: Record<Section, ReactNode> = {
   ),
   voice: (
     <Svg>
-      <path d="M4 12v0" />
       <path d="M6.5 9v6" />
       <path d="M9 6.5v11" />
       <path d="M11.5 4.5v15" />
@@ -77,14 +74,13 @@ const ICONS: Record<Section, ReactNode> = {
   ),
   tools: (
     <Svg>
-      <path d="M14.5 6.5a3.5 3.5 0 0 0 4.6 4.6L21 13l-8 8-1.9-1.9A3.5 3.5 0 0 0 6.5 14.5L5 13l8-8Z" />
-      <path d="M5 19 3 21" />
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" />
     </Svg>
   ),
   settings: (
     <Svg>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" />
+      <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.35-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
     </Svg>
   ),
 };
@@ -99,7 +95,7 @@ const LABELS: Record<Section, string> = {
   settings: "Settings",
 };
 
-export function IconRail({ active, onSelect, onToggleTheme, theme }: Props) {
+export function IconRail({ active, onSelect }: Props) {
   return (
     <nav className="iconrail" aria-label="Sections">
       <div className="iconrail-brand" title="XeRa">
@@ -127,25 +123,6 @@ export function IconRail({ active, onSelect, onToggleTheme, theme }: Props) {
           </button>
         ))}
       </div>
-
-      <button
-        type="button"
-        className="rail-btn rail-btn-bottom"
-        onClick={onToggleTheme}
-        title={theme === "dark" ? "Light mode" : "Dark mode"}
-        aria-label="Toggle theme"
-      >
-        {theme === "dark" ? (
-          <Svg>
-            <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
-          </Svg>
-        ) : (
-          <Svg>
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
-          </Svg>
-        )}
-      </button>
     </nav>
   );
 }

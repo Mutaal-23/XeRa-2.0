@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { sendTurn, type SessionInfo, type TurnOptions } from "../lib/api";
+import { sendTurn, type SessionInfo } from "../lib/api";
 import type { Turn } from "../lib/events";
 
 interface Msg {
@@ -17,12 +17,9 @@ interface Props {
   onTitle: (title: string) => void;
 }
 
-const MODES: TurnOptions["mode"][] = ["normal", "work", "gentle"];
-
 export function ChatPanel({ session, turns, stage, ready, onTitle }: Props) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [text, setText] = useState("");
-  const [mode, setMode] = useState<TurnOptions["mode"]>("normal");
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -52,14 +49,11 @@ export function ChatPanel({ session, turns, stage, ready, onTitle }: Props) {
 
     setText("");
     setError(null);
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, role: "user", text: value },
-    ]);
+    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: value }]);
     onTitle(value.slice(0, 48));
 
     try {
-      await sendTurn(session.session_id, value, { mode });
+      await sendTurn(session.session_id, value);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Send failed");
     }
@@ -67,31 +61,9 @@ export function ChatPanel({ session, turns, stage, ready, onTitle }: Props) {
 
   return (
     <section className="chat" aria-label="Conversation">
-      <header className="chat-head">
-        <div>
-          <h1>
-            Hello, I&apos;m <span className="accent">Hera</span>
-          </h1>
-          <p className="muted">Your companion — memory, reasoning and voice in one.</p>
-        </div>
-        <select
-          className="mode-select"
-          value={mode}
-          onChange={(event) => setMode(event.target.value as TurnOptions["mode"])}
-          aria-label="Turn mode"
-        >
-          {MODES.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      </header>
-
       <div className="chat-body">
         {messages.length === 0 ? (
           <div className="greeting">
-            <span className="greeting-mark" aria-hidden="true" />
             <p className="greeting-bubble">How can I help you today?</p>
           </div>
         ) : (

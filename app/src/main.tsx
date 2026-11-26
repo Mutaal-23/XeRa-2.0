@@ -12,12 +12,14 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-// Install the app shell service worker in production builds only, so dev
-// reloads never serve a stale bundle.
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // A missing worker only costs offline caching, never the app.
+// The desktop app always loads fresh from the local service. Any service
+// worker left from the browser/PWA era is removed so a rebuild can never serve
+// a stale index pointing at deleted asset hashes.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((registrations) => registrations.forEach((registration) => registration.unregister()))
+    .catch(() => {
+      // Nothing to clean up.
     });
-  });
 }

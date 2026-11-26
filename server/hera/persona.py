@@ -115,6 +115,16 @@ def compile_system(persona: Persona, mode: Mode = Mode.NORMAL, n_examples: int =
         lines.append("\nBoundaries (never break):")
         lines.extend(f"- {line}" for line in persona.boundaries)
 
+    lines.append(
+        "\nHow you speak:"
+        "\n- Like a real person, not a narrator or an essayist."
+        "\n- Short and warm: usually one to three sentences."
+        "\n- Use contractions. No bullet lists unless asked."
+        "\n- No stage directions in asterisks unless the user uses them first."
+        "\n- No grandstanding, no speeches, no describing your own thoughts."
+        "\n- React to what was actually said; ask a small question when it fits."
+    )
+
     examples = _pick_examples(persona, mode, n_examples)
     if examples:
         lines.append("\nA few of your own exchanges (tone, not a script):")
