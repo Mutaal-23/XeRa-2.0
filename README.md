@@ -45,7 +45,7 @@ Copy `server/.env.example` to `server/.env` and fill in:
 ```bash
 HERA_NANOGPT_API_KEY=...            # voice, brain, vision, embeddings
 HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
-HERA_VOICE_MODEL=z-ai/glm-4.7-flash
+HERA_VOICE_MODEL=deepseek/deepseek-v4.1-flash
 HERA_LLM_MODEL=deepseek/deepseek-v4.1-flash
 HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech
 ```

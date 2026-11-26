@@ -15,7 +15,7 @@ agents:
     role: chief_of_staff
     privacy_scope: full
     lane: hera
-    model: z-ai/glm-4.7-flash
+    model: deepseek/deepseek-v4.1-flash
     duty: companion voice, feelings, final spoken answer
     brain:
       lane: hera-brain
