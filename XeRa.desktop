@@ -3,9 +3,9 @@ Type=Application
 Name=XeRa
 GenericName=AI Companion
 Comment=Private personal AI companion
-Exec=/home/mutaal/Documents/Default Project/XeRa-2.0/app/src-tauri/target/release/xera
-Path=/home/mutaal/Documents/Default Project/XeRa-2.0
-Icon=/home/mutaal/Documents/Default Project/XeRa-2.0/app/public/icon.svg
+Exec=env XERA_HOME="/home/mutaal/Documents/Default Project/XeRa-2.0" "/home/mutaal/Documents/Default Project/XeRa-2.0/app/src-tauri/target/release/xera"
+Path="/home/mutaal/Documents/Default Project/XeRa-2.0"
+Icon="/home/mutaal/Documents/Default Project/XeRa-2.0/app/public/icon.svg"
 Terminal=false
 Categories=Utility;Network;
 StartupWMClass=xera
