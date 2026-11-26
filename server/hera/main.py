@@ -110,7 +110,7 @@ def _mount_ui(app: FastAPI) -> None:
         candidate = _UI_DIR / full_path
         if full_path and candidate.is_file():
             return FileResponse(candidate)
-        return FileResponse(index)
+        return FileResponse(index, headers={"Cache-Control": "no-store"})
 
 
 app = create_app()

@@ -136,14 +136,14 @@ No paid TTS service is used and audio never leaves the machine. The voice is
 off until `HERA_TTS_VOICE` names a `.onnx` voice. See
 `docs/16-semantic-and-voice.md`.
 
-**D-033 — The voice lane favours natural speech over size.**
+**D-033 — The voice lane favours natural speech, and runs uncensored.**
 Measured on the same prompt: GLM 4.7 Flash 3.0s (stiff), Magnum 72B 5.0s
 (customer-support tone), Euryale 70B 10.5s (richer but slow), DeepSeek V4.1
-Flash 2.7s (most human). The voice model is therefore
-`deepseek/deepseek-v4.1-flash`; the brain uses the same model with a neutral
-prompt. Re-test with `scripts/` or a direct call before changing it. Providers
-are cached per lane so the HTTP connection is reused across turns, and the
-local embedder is warmed at boot.
+Flash 2.7s (natural but filtered). The voice model is therefore
+`z-ai/glm-5.3-flash-uncensored`: 3.1s, natural, and not filtered. The brain
+stays on `deepseek/deepseek-v4.1-flash` with a neutral prompt. Re-test before
+changing it. Providers are cached per lane so the HTTP connection is reused
+across turns, and the local embedder is warmed at boot.
 
 **D-021 — Memory has one owner: Hera.**
 The Hera SQLite store is the source of truth for facts, aliases, journal,

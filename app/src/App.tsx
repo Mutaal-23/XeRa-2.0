@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createSession, getAvatar, getHealth, type Health, type SessionInfo } from "./lib/api";
+import { speak, stopSpeech, setMuted as setSpeechMuted } from "./lib/speech";
 import { useTimeline } from "./lib/useTimeline";
 import { ChatPanel } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
@@ -45,7 +46,9 @@ export function App() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [error, setError] = useState<string | null>(null);
   const [avatarOnly, setAvatarOnly] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const spoken = useRef<Set<string>>(new Set());
   const [vrmUrl, setVrmUrl] = useState(
     () =>
       (import.meta.env.VITE_AVATAR_VRM as string | undefined) ??
@@ -86,6 +89,28 @@ export function App() {
   useEffect(() => {
     if (timeline.outfitUrl) setVrmUrl(timeline.outfitUrl);
   }, [timeline.outfitUrl]);
+
+  const activeTurn = timeline.turns.some((turn) => !turn.done);
+  useEffect(() => {
+    if (activeTurn) stopSpeech();
+  }, [activeTurn]);
+
+  useEffect(() => {
+    if (muted) return;
+    for (const turn of timeline.turns) {
+      if (!turn.done || !turn.text.trim() || spoken.current.has(turn.id)) continue;
+      spoken.current.add(turn.id);
+      void speak(turn.text);
+    }
+  }, [timeline.turns, muted]);
+
+  function toggleMuted() {
+    setMuted((value) => {
+      const next = !value;
+      setSpeechMuted(next);
+      return next;
+    });
+  }
 
   const activeSection: Section = open ?? "chat";
 
@@ -229,6 +254,8 @@ export function App() {
         health={health}
         vrmUrl={vrmUrl}
         zoom={zoom}
+        muted={muted}
+        onToggleMute={toggleMuted}
         onZoom={(delta) => setZoom((value) => Math.min(2.2, Math.max(0.6, value + delta)))}
         onExpand={() => setAvatarOnly((value) => !value)}
       />

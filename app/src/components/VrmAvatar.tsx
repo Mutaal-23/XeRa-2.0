@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import type { AvatarState } from "../lib/events";
+import { speak, speechState } from "../lib/speech";
 
 interface Props {
   state: AvatarState;
@@ -14,8 +15,6 @@ interface Props {
 }
 
 const BASE_Z = 1.9;
-const MIN_YAW = -0.7;
-const MAX_YAW = 0.7;
 
 const EMOTIONS: Record<string, string> = {
   happy: "happy",
@@ -39,6 +38,13 @@ const EMOTIONS: Record<string, string> = {
   curious: "surprised",
   shy: "relaxed",
   embarrassed: "surprised",
+};
+
+const REACTIONS: Record<string, { line: string; expression: string }> = {
+  head: { line: "Hey — mind the hair.", expression: "happy" },
+  chest: { line: "Hands, please.", expression: "surprised" },
+  arm: { line: "That tickles!", expression: "surprised" },
+  body: { line: "Mm? What is it?", expression: "relaxed" },
 };
 
 export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props) {
@@ -95,7 +101,14 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
 
     let yaw = 0;
     let targetY = 1.2;
-    let pokeUntil = 0;
+    let reactionUntil = 0;
+    let reactionKind: string | null = null;
+    let lastPoke = 0;
+    let headBone: THREE.Object3D | null = null;
+    let chestBone: THREE.Object3D | null = null;
+    let hipsBone: THREE.Object3D | null = null;
+    let leftArm: THREE.Object3D | null = null;
+    let rightArm: THREE.Object3D | null = null;
 
     const resize = () => {
       const w = Math.max(host.clientWidth, 1);
@@ -107,14 +120,18 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
     const observer = new ResizeObserver(resize);
     observer.observe(host);
 
-    // Pointer: drag to turn, wheel to zoom, click to poke, move to follow.
     let dragging = false;
     let downX = 0;
+    let downY = 0;
     let moved = 0;
+
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
 
     const onPointerDown = (event: PointerEvent) => {
       dragging = true;
       downX = event.clientX;
+      downY = event.clientY;
       moved = 0;
       renderer.domElement.setPointerCapture(event.pointerId);
     };
@@ -132,13 +149,45 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
 
       if (!dragging) return;
       const delta = event.clientX - downX;
-      moved += Math.abs(delta);
+      moved += Math.abs(delta) + Math.abs(event.clientY - downY);
+      downY = event.clientY;
       downX = event.clientX;
-      yaw = Math.min(MAX_YAW, Math.max(MIN_YAW, yaw + delta * 0.006));
+      yaw += delta * 0.006;
     };
 
-    const onPointerUp = () => {
-      if (dragging && moved < 5) pokeUntil = clock.elapsedTime + 0.8;
+    const poke = (event: PointerEvent) => {
+      if (!vrm || !headBone) return;
+      const now = clock.elapsedTime;
+      if (now - lastPoke < 1.2) return;
+      lastPoke = now;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObject(vrm.scene, true);
+      if (!hits.length) return;
+
+      const point = hits[0].point;
+      const headPos = new THREE.Vector3();
+      const chestPos = new THREE.Vector3();
+      headBone.getWorldPosition(headPos);
+      if (chestBone) chestBone.getWorldPosition(chestPos);
+
+      let region = "body";
+      if (point.y > headPos.y - 0.14) region = "head";
+      else if (chestBone && point.y > chestPos.y + 0.02) region = "chest";
+      else if (Math.abs(point.x) > 0.14) region = "arm";
+
+      reactionKind = region;
+      reactionUntil = now + 0.9;
+      void speak(REACTIONS[region].line);
+    };
+
+    const onPointerUp = (event: PointerEvent) => {
+      if (dragging && moved < 6) poke(event);
       dragging = false;
     };
 
@@ -177,19 +226,18 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
         scene.add(vrm.scene);
         vrm.lookAt && (vrm.lookAt.target = lookTarget);
 
-        // Relax the A-pose: bring both upper arms down to the sides.
-        const leftArm = vrm.humanoid?.getNormalizedBoneNode("leftUpperArm");
-        const rightArm = vrm.humanoid?.getNormalizedBoneNode("rightUpperArm");
-        const leftForearm = vrm.humanoid?.getNormalizedBoneNode("leftLowerArm");
-        const rightForearm = vrm.humanoid?.getNormalizedBoneNode("rightLowerArm");
+        headBone = vrm.humanoid?.getNormalizedBoneNode("head") ?? null;
+        chestBone = vrm.humanoid?.getNormalizedBoneNode("chest") ?? null;
+        hipsBone = vrm.humanoid?.getNormalizedBoneNode("hips") ?? null;
+        leftArm = vrm.humanoid?.getNormalizedBoneNode("leftUpperArm") ?? null;
+        rightArm = vrm.humanoid?.getNormalizedBoneNode("rightUpperArm") ?? null;
+
+        // Relax the A-pose: arms down, not straight out.
         if (leftArm) leftArm.rotation.z = -1.18;
         if (rightArm) rightArm.rotation.z = 1.18;
-        if (leftForearm) leftForearm.rotation.z = -0.12;
-        if (rightForearm) rightForearm.rotation.z = 0.12;
 
-        const head = vrm.humanoid?.getNormalizedBoneNode("head");
         const at = new THREE.Vector3(0, 1.42, 0);
-        if (head) head.getWorldPosition(at);
+        if (headBone) headBone.getWorldPosition(at);
         targetY = at.y - 0.22;
 
         camera.position.set(0, targetY + 0.06, BASE_Z);
@@ -204,15 +252,30 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
           camera.position.z = BASE_Z / Math.max(zoomRef.current, 0.3);
           camera.lookAt(0, targetY, 0);
 
-          const poking = t < pokeUntil;
-          const hop = poking ? Math.sin(((pokeUntil - t) / 0.8) * Math.PI) * 0.018 : 0;
+          const reacting = t < reactionUntil;
+          const hop = reacting
+            ? Math.sin(((reactionUntil - t) / 0.9) * Math.PI) * 0.02
+            : 0;
+
+          // Alive: breathing, weight shift, head drift, arm sway.
+          if (chestBone) chestBone.rotation.x = Math.sin(t * 1.7) * 0.016;
+          if (hipsBone) hipsBone.rotation.z = Math.sin(t * 0.55) * 0.012;
+          if (headBone) {
+            headBone.rotation.z = Math.sin(t * 0.7) * 0.035;
+            headBone.rotation.x = Math.sin(t * 0.5) * 0.02;
+          }
+
+          const talking = speechState.playing;
+          const gesture = talking ? Math.sin(t * 5.5) * 0.06 : 0;
+          if (leftArm) leftArm.rotation.z = -1.18 + Math.sin(t * 1.2) * 0.03 + gesture * 0.5;
+          if (rightArm) rightArm.rotation.z = 1.18 - Math.sin(t * 1.2 + 0.6) * 0.03 - gesture;
+
           vrm.scene.position.y = Math.sin(t * 0.9) * 0.004 + hop;
           vrm.scene.rotation.y = yaw + Math.sin(t * 0.4) * 0.03;
 
           const manager = vrm.expressionManager;
           if (manager) {
-            const speaking = stateRef.current === "speaking";
-            const lips = speaking ? 0.3 + 0.45 * (0.5 + 0.5 * Math.sin(t * 13)) : 0;
+            const lips = talking ? Math.min(1, speechState.level * 1.15) : 0;
             manager.setValue("aa", lips);
 
             if (t > nextBlink && t > blinkUntil) {
@@ -226,8 +289,11 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onError }: Props)
             for (const name of ["happy", "sad", "angry", "relaxed", "surprised"]) {
               manager.setValue(name, name === mapped ? 0.7 : 0);
             }
-            if (poking) manager.setValue("surprised", 0.8);
-            else if (stateRef.current === "thinking" && !mapped) manager.setValue("relaxed", 0.25);
+            if (reacting && reactionKind) {
+              manager.setValue(REACTIONS[reactionKind].expression, 0.85);
+            } else if (stateRef.current === "thinking" && !mapped) {
+              manager.setValue("relaxed", 0.25);
+            }
           }
 
           vrm.update(dt);
