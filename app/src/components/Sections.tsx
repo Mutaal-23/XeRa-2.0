@@ -6,6 +6,7 @@ import {
   getJournal,
   getMemoryProfile,
   getTools,
+  correctFact,
   resolveApproval,
   synthesizeSpeech,
   type AgentInfo,
@@ -49,6 +50,22 @@ function Empty({ children }: { children: string }) {
 export function MemoryPanel() {
   const profile = useLoad(getMemoryProfile);
   const journal = useLoad(() => getJournal(25));
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function saveFact(id: number) {
+    const value = draft.trim();
+    if (!value || saving) return;
+    setSaving(true);
+    try {
+      await correctFact(id, value);
+      setEditing(null);
+      profile.reload();
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <div className="stack">
@@ -65,9 +82,48 @@ export function MemoryPanel() {
         ) : null}
         <ul className="rows">
           {(profile.data?.facts as Fact[] | undefined)?.map((fact) => (
-            <li key={fact.attribute + fact.value} className="row">
+            <li key={fact.id} className="row">
               <span className="row-key">{fact.attribute}</span>
-              <span className="row-value">{fact.value}</span>
+              {editing === fact.id ? (
+                <>
+                  <input
+                    className="fact-edit"
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    aria-label={`Correct ${fact.attribute}`}
+                  />
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => void saveFact(fact.id)}
+                    disabled={saving || !draft.trim()}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => setEditing(null)}
+                    disabled={saving}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="row-value">{fact.value}</span>
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => {
+                      setEditing(fact.id);
+                      setDraft(fact.value);
+                    }}
+                  >
+                    Edit
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>

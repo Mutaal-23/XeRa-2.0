@@ -1545,3 +1545,53 @@ html:has(body.avatar-window) {
   background: rgba(0, 0, 0, 0.72);
   max-width: 456px;
 }
+
+/* ---------- inline tool approval ---------- */
+
+.inline-approval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 22px 0;
+  padding: 8px 10px 8px 14px;
+  font-size: 13px;
+  color: var(--text);
+  background: rgba(224, 100, 76, 0.1);
+  border: 1px solid rgba(224, 100, 76, 0.35);
+  border-radius: 10px;
+}
+
+.inline-approval span {
+  flex: 1;
+}
+
+.inline-approval button {
+  padding: 5px 10px;
+  font: inherit;
+  color: var(--text);
+  background: rgba(110, 231, 168, 0.14);
+  border: 1px solid rgba(110, 231, 168, 0.35);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.inline-approval button.deny {
+  background: rgba(255, 107, 94, 0.12);
+  border-color: rgba(255, 107, 94, 0.35);
+}
+
+.inline-approval button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fact-edit {
+  flex: 1;
+  min-width: 120px;
+  padding: 6px 9px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}

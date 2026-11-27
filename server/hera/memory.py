@@ -306,6 +306,10 @@ class MemoryStore:
         )
         self.conn.commit()
 
+    def meta_delete(self, key: str) -> None:
+        self.conn.execute("DELETE FROM meta WHERE key = ?", (key,))
+        self.conn.commit()
+
     # -- commitments (memory of the future) -----------------------------------
 
     def commitment_add(

@@ -6,7 +6,8 @@ can show them without embedding any of it in a prompt or a page.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from hera.agents import load as load_agents
 from hera.state import get_memory
@@ -40,12 +41,28 @@ def memory_profile() -> dict:
             {
                 "attribute": fact.attribute,
                 "value": fact.value,
+                "id": fact.id,
                 "source": fact.source,
                 "confidence": fact.confidence,
             }
             for fact in facts
         ]
     }
+
+
+class CorrectFact(BaseModel):
+    value: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/memory/facts/{fact_id}/correct")
+def correct_fact(fact_id: int, body: CorrectFact) -> dict:
+    memory = get_memory()
+    try:
+        new_id = memory.correct_fact(fact_id, body.value.strip())
+    except KeyError:
+        raise HTTPException(status_code=404, detail="unknown fact") from None
+    memory.audit_append("user", "memory.correct", f"{fact_id}->{new_id}")
+    return {"id": new_id, "value": body.value.strip()}
 
 
 @router.get("/memory/journal")

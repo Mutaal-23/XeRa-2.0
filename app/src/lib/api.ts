@@ -7,6 +7,7 @@ export interface Capabilities {
   runtime_configured: boolean;
   llm_configured: boolean;
   llm_model: string | null;
+  brain_fallback_model?: string | null;
   llm_key_present: boolean;
   brain_ready?: boolean;
   voice: string;
@@ -42,6 +43,7 @@ export interface AgentInfo {
 }
 
 export interface Fact {
+  id: number;
   attribute: string;
   value: string;
   source: string;
@@ -208,6 +210,13 @@ export function getMemoryProfile(): Promise<{ facts: Fact[] }> {
   return request<{ facts: Fact[] }>(`${BASE}/memory/profile`);
 }
 
+export function correctFact(id: number, value: string): Promise<{ id: number; value: string }> {
+  return request<{ id: number; value: string }>(`${BASE}/memory/facts/${id}/correct`, {
+    method: "POST",
+    body: JSON.stringify({ value }),
+  });
+}
+
 export function getJournal(limit = 20): Promise<{ entries: JournalEntry[] }> {
   return request<{ entries: JournalEntry[] }>(`${BASE}/memory/journal?limit=${limit}`);
 }
@@ -232,6 +241,39 @@ export function resolveApproval(
     method: "POST",
     body: JSON.stringify({ decision }),
   });
+}
+
+export async function resumeApproval(
+  id: number,
+  onEvent: (event: HeraEvent) => void,
+): Promise<void> {
+  const response = await fetch(`${BASE}/approvals/${id}/resume`, { method: "POST" });
+  if (!response.ok || !response.body) {
+    const detail = await response.text().catch(() => response.statusText);
+    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let split = buffer.indexOf("\n\n");
+    while (split !== -1) {
+      const frame = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      for (const line of frame.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        try {
+          onEvent(JSON.parse(line.slice(5).trim()) as HeraEvent);
+        } catch {
+          // Ignore malformed frames.
+        }
+      }
+      split = buffer.indexOf("\n\n");
+    }
+  }
 }
 
 export async function synthesizeSpeech(text: string): Promise<Blob> {

@@ -71,12 +71,9 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     gemini_model: str = "gemini-3.5-flash-lite"
     brain_fallback_model: str = "deepseek/deepseek-v4.1-flash"
-    worker_model: str = ""  # set to x-ai/grok-* to route Xeno/interns through Grok
+    worker_model: str = ""  # Groq model for Xeno and interns
 
     # Workers use Groq as primary and Gemini as fallback.
-    xai_api_key: SecretStr = SecretStr("")
-    xai_base_url: str = "https://api.x.ai/v1"
-    xai_model: str = "grok-4.5"
 
     # Hera voice lane. Renders her spoken reply; never reasons or extracts memory.
     voice_model: str = ""

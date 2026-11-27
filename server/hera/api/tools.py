@@ -7,13 +7,21 @@ resolves it, then the caller re-runs the tool with the approval id.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from hera.events import EventType, bus
+from hera.lanes import build as build_lane
+from hera.llm import Message
 from hera.memory import MemoryStore
+from hera.orchestration import TurnPlan, run_turn
+from hera.persona import Mode
 from hera.state import get_memory
 from hera.tools import all_tools, get as get_tool, register_builtin, run_tool
 
@@ -97,3 +105,102 @@ async def resolve_approval_endpoint(approval_id: int, body: ResolveApproval) -> 
         {"approval_id": str(approval_id), "decision": new_status},
     )
     return {"approval_id": approval_id, "status": new_status}
+
+
+@router.post("/approvals/{approval_id}/resume")
+async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
+    """Run an approved tool and continue the interrupted turn."""
+    memory = get_memory()
+    if memory.approval_status(approval_id) != "approved":
+        raise HTTPException(status_code=409, detail="approval is not approved")
+
+    raw = memory.meta_get(f"pending_turn:{approval_id}")
+    if not raw:
+        raise HTTPException(status_code=404, detail="no pending turn for this approval")
+    try:
+        pending = json.loads(raw)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=500, detail="pending turn is corrupt") from None
+
+    session_id = pending.get("session_id")
+    turn_id = pending.get("turn_id")
+    if not session_id or not bus.has_session(session_id):
+        raise HTTPException(status_code=404, detail="session is no longer open")
+
+    frames: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def publish(event_type: EventType, payload: dict) -> None:
+        event = await bus.publish(event_type, session_id, payload, turn_id=turn_id)
+        await frames.put(
+            f"event: {event.type.value}\ndata: {event.to_json()}\n\n"
+        )
+
+    async def stream() -> AsyncIterator[str]:
+        await publish(EventType.TURN_CLEARED, {})
+        try:
+            result = await run_tool(
+                pending["tool"], pending.get("args", {}), memory, approval_id=approval_id
+            )
+        except Exception as exc:  # noqa: BLE001 - report through the turn stream
+            log.exception("approved tool resume failed")
+            await publish(EventType.ERROR, {"message": type(exc).__name__})
+            await publish(EventType.TURN_ENDED, {"degraded": True})
+            await frames.put(None)
+            return
+
+        if result.get("status") != "ok":
+            await publish(
+                EventType.ERROR,
+                {"message": f"tool {result.get('status')}: {result.get('detail', '')}"},
+            )
+            await publish(EventType.TURN_ENDED, {"degraded": True})
+            await frames.put(None)
+            return
+
+        memory.meta_delete(f"pending_turn:{approval_id}")
+        summary = json.dumps(result)[:1500]
+        await publish(EventType.TOOL_RAN, {"tool": pending["tool"], "result": summary})
+        messages = [Message(m["role"], m["content"]) for m in pending.get("messages", [])]
+        messages.append(Message("user", f"Tool `{pending['tool']}` result:\n{summary}"))
+        plan = TurnPlan(
+            agent=pending.get("agent", "hera"),
+            mode=Mode.NORMAL,
+            messages=messages,
+        )
+        lane = pending.get("lane") or pending.get("agent", "hera")
+        provider = build_lane(lane)
+        try:
+            await run_turn(
+                plan=plan,
+                make_deltas=lambda msgs: provider.astream(msgs),
+                memory=memory,
+                emit=publish,
+                question=pending.get("question", ""),
+                model=pending.get("model", provider.model),
+                session_id=session_id,
+                lane=lane,
+                persist_user=False,
+                turn_id=turn_id,
+            )
+            await publish(EventType.TURN_ENDED, {"degraded": False})
+        except Exception as exc:  # noqa: BLE001 - never leave the stream hanging
+            log.exception("approved turn resume failed")
+            await publish(EventType.ERROR, {"message": type(exc).__name__})
+            await publish(EventType.TURN_ENDED, {"degraded": True})
+        finally:
+            await frames.put(None)
+
+    async def frames_out() -> AsyncIterator[str]:
+        task = asyncio.create_task(stream())
+        while True:
+            frame = await frames.get()
+            if frame is None:
+                break
+            yield frame
+        await task
+
+    return StreamingResponse(
+        frames_out(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

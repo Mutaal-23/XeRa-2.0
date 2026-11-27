@@ -11,6 +11,7 @@ export interface Timeline {
   lastSeq: number;
   emotion: string | null;
   reminders: Array<{ id: number; text: string }>;
+  pendingApproval: { id: number; tool: string } | null;
 }
 
 const EMPTY: Timeline = {
@@ -23,6 +24,7 @@ const EMPTY: Timeline = {
   lastSeq: 0,
   emotion: null,
   reminders: [],
+  pendingApproval: null,
 };
 
 function reduce(timeline: Timeline, event: HeraEvent): Timeline {
@@ -88,6 +90,20 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       next.state = "idle";
       break;
     }
+    case "tool.ran": {
+      if (event.payload.status === "pending") {
+        next.pendingApproval = {
+          id: Number(event.payload.approval_id),
+          tool: String(event.payload.tool ?? "tool"),
+        };
+      }
+      break;
+    }
+    case "approval.resolved": {
+      const id = Number(event.payload.approval_id);
+      if (next.pendingApproval?.id === id) next.pendingApproval = null;
+      break;
+    }
     case "reminder.due": {
       const id = Number(event.payload.id);
       const text = String(event.payload.text ?? "");
@@ -146,6 +162,8 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
       "emotion.changed",
       "task.updated",
       "approval.requested",
+      "approval.resolved",
+      "tool.ran",
       "reminder.due",
       "error",
     ];

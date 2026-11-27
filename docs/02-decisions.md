@@ -215,16 +215,22 @@ reports quota/rate exhaustion, latched until the next local day. Xeno and the
 interns use Groq `openai/gpt-oss-120b` as primary, with Gemini as fallback. Secrets live outside the repository in `~/.config/xera/`; packages
 ship `.env.example` only.
 
-## Open decision records
+**D-040 — Self-edits approve and resume in chat.** A tool that needs approval
+stores its interrupted turn in memory, emits the pending approval inline, and
+`POST /api/v1/approvals/{id}/resume` runs the approved tool, feeds the result back
+to the same lane and streams the continuation under the original turn id. The
+raw tool-call JSON is cleared before the final answer. Memory facts can also be
+corrected from the UI; correction retires the old value rather than deleting
+history.
 
-**D-016 — Hermes vs an alternative runtime.** Pending Phase 1.
-**D-017 — Avatar renderer path: Cubism Web SDK (decided).**
-Persona Engine fails the isolation gate: no licence (all rights reserved), a
-mandatory NVIDIA/CUDA stack, a C#/.NET desktop app built around ImGui and
-Spout, and no way to embed its renderer in the web UI. The avatar will be a
-Cubism Web SDK renderer (`pixi-live2d-display` + PixiJS) inside the React app,
-driven only by `avatar.state`, `emotion.changed` and speech events. Cubism SDK
-and model licences must be cleared before any distribution.
-**D-018 — Desktop shell.** Pending native audio and avatar tests.
+## Decision records now closed
+
+**D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the
+service stays a thin Python/FastAPI integration layer.
+**D-017 — Avatar renderer path.** Superseded by D-034: VRM, not Cubism.
+**D-018 — Desktop shell.** Closed: Tauri 2 ships the desktop app.
+**D-020 — Semantic memory.** Closed: local `fastembed` recall ships beside FTS5.
+
+## Still open
+
 **D-019 — Android PWA vs native.** Pending browser capability tests.
-**D-020 — Whether semantic memory is needed.** Pending retrieval evaluation.

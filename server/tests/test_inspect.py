@@ -45,3 +45,24 @@ def test_approvals_list_and_resolve(monkeypatch) -> None:
     )
     assert resolved.json()["status"] == "approved"
     assert client.get("/api/v1/approvals").json()["approvals"] == []
+
+
+def test_memory_fact_correction_retires_the_old_value(monkeypatch) -> None:
+    memory = _memory(monkeypatch)
+    entity = memory.add_entity("user", "person")
+    old = memory.add_fact(entity, "drink", "tea")
+
+    response = client.post(
+        f"/api/v1/memory/facts/{old}/correct", json={"value": "coffee"}
+    )
+    assert response.status_code == 200
+    facts = client.get("/api/v1/memory/profile").json()["facts"]
+    assert [(f["attribute"], f["value"]) for f in facts] == [("drink", "coffee")]
+    assert facts[0]["id"] != old
+
+
+def test_memory_fact_correction_unknown_is_404(monkeypatch) -> None:
+    _memory(monkeypatch)
+    assert client.post(
+        "/api/v1/memory/facts/999/correct", json={"value": "x"}
+    ).status_code == 404

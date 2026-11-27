@@ -182,6 +182,7 @@ async def _run(
             model=provider.model,
             session_id=body.session_id,
             persist_user=False,
+            turn_id=turn_id,
         )
         await publish(EventType.TURN_ENDED, {"degraded": False})
         return
@@ -229,6 +230,7 @@ async def _run(
             session_id=body.session_id,
             lane="hera-brain",
             persist_user=False,
+            turn_id=turn_id,
         )
     elif routing.action == "voice":
         await publish(EventType.TURN_STAGE, {"stage": "speaking", "model": voice.model})
@@ -252,6 +254,7 @@ async def _run(
             model=voice.model,
             session_id=body.session_id,
             persist_user=False,
+            turn_id=turn_id,
         )
     else:  # consult: brain reasons, then voice renders its brief.
         await publish(EventType.TURN_STAGE, {"stage": "thinking", "model": brain.model})
@@ -318,6 +321,7 @@ async def _run(
             model=voice.model,
             session_id=body.session_id,
             persist_user=False,
+            turn_id=turn_id,
         )
 
     await publish(EventType.TURN_ENDED, {"degraded": routing.degraded})

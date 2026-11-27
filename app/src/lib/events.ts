@@ -29,6 +29,7 @@ export type EventType =
   | "nightly.extracted"
   | "approval.requested"
   | "approval.resolved"
+  | "tool.ran"
   | "error";
 
 export interface HeraEvent {

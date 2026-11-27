@@ -65,6 +65,7 @@ export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [chats, setChats] = useState<ChatSession[]>([]);
+  const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Exclude<Section, "chat"> | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [error, setError] = useState<string | null>(null);
@@ -201,6 +202,11 @@ export function App() {
   }
 
   const activeSection: Section = open ?? "chat";
+  const visibleChats = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return chats;
+    return chats.filter((chat) => chat.title.toLowerCase().includes(query));
+  }, [chats, search]);
 
   async function newChat() {
     try {
@@ -300,10 +306,16 @@ export function App() {
               <circle cx="11" cy="11" r="6.5" />
               <path d="m16 16 4 4" />
             </svg>
-            <input type="search" placeholder="Search chats…" aria-label="Search chats" />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search chats…"
+              aria-label="Search chats"
+            />
           </label>
           <ul className="chat-list">
-            {chats.map((chat) => (
+            {visibleChats.map((chat) => (
               <li key={chat.id}>
                 <button
                   type="button"
@@ -343,6 +355,7 @@ export function App() {
           stage={timeline.stage}
           ready={ready}
           reminders={timeline.reminders}
+          pendingApproval={timeline.pendingApproval}
           asrReady={health?.capabilities.asr === "configured"}
           onTitle={retitle}
           onEvent={timeline.ingest}

@@ -9,6 +9,21 @@ const proxied = ["/api", "/health", "/ready", "/docs", "/openapi.json"];
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes("node_modules/three") ||
+            id.includes("node_modules/@pixiv/three-vrm")
+          ) {
+            return "avatar";
+          }
+          if (id.includes("node_modules/react")) return "react";
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: Object.fromEntries(

@@ -236,6 +236,7 @@ async def run_turn(
     lane: str | None = None,
     persist_user: bool = True,
     max_tool_rounds: int = 1,
+    turn_id: str | None = None,
 ) -> str:
     """Stream a planned turn, optionally executing one tool call along the way.
 
@@ -279,9 +280,33 @@ async def run_turn(
             args = tool_call.get("args", {}) or {}
             result = await run_tool(name, args, memory)
             if result.get("status") == "pending":
+                approval_id = result["approval_id"]
+                memory.meta_set(
+                    f"pending_turn:{approval_id}",
+                    json.dumps(
+                        {
+                            "session_id": session_id,
+                            "turn_id": turn_id,
+                            "question": question,
+                            "agent": plan.agent,
+                            "lane": lane,
+                            "model": model,
+                            "messages": [
+                                {"role": m.role, "content": m.content} for m in messages
+                            ],
+                            "tool": name,
+                            "args": args,
+                        }
+                    ),
+                )
                 await emit(
                     EventType.TOOL_RAN,
-                    {"tool": name, "status": "pending", "approval_id": result["approval_id"]},
+                    {
+                        "tool": name,
+                        "status": "pending",
+                        "approval_id": approval_id,
+                        "args": args,
+                    },
                 )
                 answer = (
                     f"I need your approval to run `{name}`. Approve it and "

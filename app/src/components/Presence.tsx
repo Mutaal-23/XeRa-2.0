@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { reactToPoke, type Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 import { enqueueSpeech } from "../lib/speech";
-import { AvatarStage } from "./AvatarStage";
 import { PortraitAvatar } from "./PortraitAvatar";
-import { VrmAvatar } from "./VrmAvatar";
+
+const VrmAvatar = lazy(() =>
+  import("./VrmAvatar").then((module) => ({ default: module.VrmAvatar })),
+);
 
 const FALLBACK: Record<string, string> = {
   head: "Hey — mind the hair.",
@@ -48,9 +50,7 @@ export function Presence({
   const [bubble, setBubble] = useState<string | null>(null);
   const bubbleTimer = useRef<number | null>(null);
   const pokeBusy = useRef(false);
-  const [live2dFailed, setLive2dFailed] = useState(false);
   const [vrmFailed, setVrmFailed] = useState(false);
-  const live2dUrl = import.meta.env.VITE_AVATAR_MODEL as string | undefined;
 
   // Touching her gets her own answer, with a canned line only as a fallback.
   async function react(region: string) {
@@ -112,23 +112,18 @@ export function Presence({
       <div className="avatar-stage">
         <div className="aura" aria-hidden="true" />
         <div className="halo" aria-hidden="true" />
-        {live2dUrl && !live2dFailed ? (
-          <AvatarStage
-            state={state}
-            emotion={emotion}
-            url={live2dUrl}
-            onError={() => setLive2dFailed(true)}
-          />
-        ) : !vrmFailed ? (
-          <VrmAvatar
-            state={state}
-            emotion={emotion}
-            url={vrmUrl}
-            zoom={zoom}
-            onError={() => setVrmFailed(true)}
-            onZoom={onZoom}
-            onPoke={react}
-          />
+        {!vrmFailed ? (
+          <Suspense fallback={<PortraitAvatar state={state} emotion={emotion} />}>
+            <VrmAvatar
+              state={state}
+              emotion={emotion}
+              url={vrmUrl}
+              zoom={zoom}
+              onError={() => setVrmFailed(true)}
+              onZoom={onZoom}
+              onPoke={react}
+            />
+          </Suspense>
         ) : (
           <PortraitAvatar state={state} emotion={emotion} />
         )}

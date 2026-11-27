@@ -4,6 +4,8 @@ import {
   getHistory,
   liveEventsUrl,
   muteLive,
+  resolveApproval,
+  resumeApproval,
   sendTurn,
   startListening,
   startLive,
@@ -36,6 +38,7 @@ interface Props {
   stage: "thinking" | "speaking" | null;
   ready: boolean;
   reminders: Array<{ id: number; text: string }>;
+  pendingApproval: { id: number; tool: string } | null;
   asrReady: boolean;
   onTitle: (title: string) => void;
   onEvent: (event: HeraEvent) => void;
@@ -50,6 +53,7 @@ export function ChatPanel({
   stage,
   ready,
   reminders,
+  pendingApproval,
   asrReady,
   onTitle,
   onEvent,
@@ -62,6 +66,7 @@ export function ChatPanel({
   const [live, setLive] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [approvalBusy, setApprovalBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const listeningRef = useRef(false);
   const sessionId = session?.session_id ?? null;
@@ -215,6 +220,20 @@ export function ChatPanel({
     setListening(true);
   }
 
+  async function decideApproval(decision: "approve" | "deny") {
+    if (!pendingApproval || approvalBusy) return;
+    setApprovalBusy(true);
+    setError(null);
+    try {
+      await resolveApproval(pendingApproval.id, decision);
+      if (decision === "approve") await resumeApproval(pendingApproval.id, onEvent);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Approval failed");
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const value = text.trim();
@@ -289,6 +308,29 @@ export function ChatPanel({
       </div>
 
       {error ? <p className="chat-error">{error}</p> : null}
+
+      {pendingApproval ? (
+        <div className="inline-approval">
+          <span>
+            Allow <strong>{pendingApproval.tool}</strong>?
+          </span>
+          <button
+            type="button"
+            onClick={() => void decideApproval("approve")}
+            disabled={approvalBusy}
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            className="deny"
+            onClick={() => void decideApproval("deny")}
+            disabled={approvalBusy}
+          >
+            Deny
+          </button>
+        </div>
+      ) : null}
 
       <div className="composer-top">
         <div className="agent-picker">

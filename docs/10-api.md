@@ -34,8 +34,10 @@ default: it binds to `127.0.0.1`.
 | GET | `/api/v1/avatar?agent=` | current outfit and model for an agent |
 | GET | `/api/v1/agents` | agent roster with lanes and models |
 | GET | `/api/v1/memory/profile` | current facts about the owner |
+| POST | `/api/v1/memory/facts/{id}/correct` | retire a wrong fact and store its correction |
 | GET | `/api/v1/memory/journal` | recent journal entries |
 | GET | `/api/v1/approvals` | pending tool approvals |
+| POST | `/api/v1/approvals/{id}/resume` | run an approved tool and continue the interrupted turn |
 
 ## Sessions
 
