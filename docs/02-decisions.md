@@ -153,6 +153,19 @@ models are slower (Euryale 16s). The voice lane is therefore
 brain stays on `deepseek/deepseek-v4.1-flash` and both are filtered finetunes of
 open weights. Re-measure before changing it again.
 
+**D-038 — The brain lane runs on a cheaper, faster model.**
+The brain carried `deepseek/deepseek-v4.1-flash` at $0.0387/M input but $0.40/M
+output, the most expensive number in the stack. Measured on a hard reasoning
+prompt (availability arithmetic, reasoning off): deepseek 6.0s, tencent/hy4-flash
+6.6s ($0.035/$0.14), `thinkingmachines/inkling-2-mini` 4.5s ($0.0375/$0.15),
+google/gemma-4-26b-a4b-it 5.2s ($0.035/$0.094); nex-n2.5-mini and
+mercury-2.5 were 10-30s. The brain is `thinkingmachines/inkling-2-mini`: faster
+than the old model and about 2.7x cheaper on output, which is where work turns
+spend. Reasoning effort is pinned to `low` because the model otherwise spends the
+token budget thinking before it writes. The persona few-shot budget drops from 8
+examples to 4, since the voice re-sends the whole persona each turn and that was
+the real input cost.
+
 **D-034 — VRM is the avatar format (supersedes D-017).**
 Hera and Xeno are VRM 1.0 models made in VRoid Studio. The client renders them
 with `three` + `@pixiv/three-vrm`, driving the standard expression presets

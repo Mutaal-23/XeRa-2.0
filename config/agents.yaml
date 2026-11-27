@@ -19,7 +19,7 @@ agents:
     duty: companion voice, feelings, final spoken answer
     brain:
       lane: hera-brain
-      model: deepseek-v4.1-flash
+      model: thinkingmachines/inkling-2-mini
       duty: reasoning, decisions, task execution, memory extraction
     authority:
       can_spawn: [interns]

@@ -21,7 +21,7 @@ PERSONA_DIR = Path(__file__).resolve().parents[2] / "persona"
 
 # How many example exchanges are injected as few-shot context. The full set
 # (150) is for the fidelity ruler and future mining, not the prompt.
-FEW_SHOT = 8
+FEW_SHOT = 4
 
 
 class Mode(str, Enum):
