@@ -11,9 +11,9 @@ emits turn events, and writes the outbound ledger, journal and audit trail.
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
@@ -260,7 +260,6 @@ async def run_turn(
         rounds = 0
         while rounds <= max_tool_rounds:
             rounds += 1
-            started = time.monotonic()
             chunks: list[str] = []
             try:
                 async for delta in make_deltas(messages):

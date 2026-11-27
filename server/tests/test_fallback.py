@@ -1,10 +1,9 @@
 """Daily provider fallback: quota latches for today, resets tomorrow."""
 
 import asyncio
-from datetime import date
 
 from hera.fallback import DailyFallback, quota_error
-from hera.llm import Completion, Message
+from hera.llm import Completion
 
 
 class FakeProvider:

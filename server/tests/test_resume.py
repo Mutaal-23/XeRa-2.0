@@ -4,7 +4,7 @@ import json
 
 from fastapi.testclient import TestClient
 
-from hera.events import EventType, bus
+from hera.events import bus
 from hera.main import app
 from hera.memory import MemoryStore
 from hera.tools import Tool, register

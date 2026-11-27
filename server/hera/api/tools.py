@@ -12,7 +12,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -23,7 +23,8 @@ from hera.memory import MemoryStore
 from hera.orchestration import TurnPlan, run_turn
 from hera.persona import Mode
 from hera.state import get_memory
-from hera.tools import all_tools, get as get_tool, register_builtin, run_tool
+from hera.tools import all_tools, register_builtin, run_tool
+from hera.tools import get as get_tool
 
 log = logging.getLogger("hera.tools")
 
@@ -81,11 +82,10 @@ async def run_tool_endpoint(name: str, body: RunTool) -> dict:
             "expires_at": approval["expires_at"] if approval else None,
         }
 
-    if result["status"] == "ok":
-        if body.session_id and bus.has_session(body.session_id):
-            await bus.publish(
-                EventType.TOOL_RAN, body.session_id, {"tool": name, "status": "ok"}
-            )
+    if result["status"] == "ok" and body.session_id and bus.has_session(body.session_id):
+        await bus.publish(
+            EventType.TOOL_RAN, body.session_id, {"tool": name, "status": "ok"}
+        )
     return result
 
 
@@ -141,7 +141,7 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
             result = await run_tool(
                 pending["tool"], pending.get("args", {}), memory, approval_id=approval_id
             )
-        except Exception as exc:  # noqa: BLE001 - report through the turn stream
+        except Exception as exc:
             log.exception("approved tool resume failed")
             await publish(EventType.ERROR, {"message": type(exc).__name__})
             await publish(EventType.TURN_ENDED, {"degraded": True})
@@ -183,7 +183,7 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
                 turn_id=turn_id,
             )
             await publish(EventType.TURN_ENDED, {"degraded": False})
-        except Exception as exc:  # noqa: BLE001 - never leave the stream hanging
+        except Exception as exc:
             log.exception("approved turn resume failed")
             await publish(EventType.ERROR, {"message": type(exc).__name__})
             await publish(EventType.TURN_ENDED, {"degraded": True})
