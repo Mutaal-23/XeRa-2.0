@@ -203,8 +203,20 @@ included `scripts/install.sh` copies it to `~/.local/share/xera` and writes a
 desktop entry. No root, no distro packaging, uninstall = remove one folder.
 A `.deb` was built first and rejected: this machine runs Arch, the artifact was
 307 MB, and it still would not run. The installed tree keeps its database under
-the install folder, so an installed copy is self-contained. The archive contains
-`server/.env` — it is a private artifact and must not be shared.
+the install folder, so an installed copy is self-contained. The archive ships
+`.env.example` only; `install.sh` copies the owner's protected
+`~/.config/xera/xera.env` into the installed tree.
+
+**D-039 — Gemini computes, Grok works, NanoGPT converses.**
+Hera's conversational voice stays on NanoGPT `gemma-4-12b-it-starry-ocean`.
+Her brain is Gemini `gemini-3-flash-preview` (2.5 Flash is no longer available
+to new keys); NanoGPT `deepseek/deepseek-v4.1-flash` is used only after Gemini
+reports quota/rate exhaustion, latched until the next local day. Xeno and the
+interns use Grok as primary (`x-ai/grok-4.5` through NanoGPT until a direct xAI
+key is configured), with Gemini as fallback. The current NanoGPT key is
+subscription-only and Grok requests return 429, so workers currently fall back
+to Gemini. Secrets live outside the repository in `~/.config/xera/`; packages
+ship `.env.example` only.
 
 ## Open decision records
 

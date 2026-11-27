@@ -14,6 +14,7 @@ export type EventType =
   | "turn.stage"
   | "turn.token"
   | "turn.ended"
+  | "turn.cleared"
   | "avatar.state"
   | "avatar.outfit"
   | "caption.updated"

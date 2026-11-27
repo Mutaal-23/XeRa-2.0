@@ -65,6 +65,20 @@ class Settings(BaseSettings):
     nanogpt_api_key: SecretStr = SecretStr("")
     nanogpt_base_url: str = "https://api.nano-gpt.com/api/v1"
 
+    # Compute lane: Gemini first, NanoGPT DeepSeek only after daily quota.
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_key_file: str = ""  # set to ~/.config/xera/gemini.key in the local env
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    gemini_model: str = "gemini-3-flash-preview"
+    brain_fallback_model: str = "deepseek/deepseek-v4.1-flash"
+    worker_model: str = ""  # set to x-ai/grok-* to route Xeno/interns through Grok
+
+    # Direct xAI is preferred when a key exists; otherwise Grok runs through
+    # NanoGPT, which already serves the x-ai/grok-* models.
+    xai_api_key: SecretStr = SecretStr("")
+    xai_base_url: str = "https://api.x.ai/v1"
+    xai_model: str = "grok-4.5"
+
     # Hera voice lane. Renders her spoken reply; never reasons or extracts memory.
     voice_model: str = ""
 
@@ -104,6 +118,17 @@ class Settings(BaseSettings):
     camera_device: str = "/dev/video0"
     pollinations_base: str = "https://image.pollinations.ai/prompt"
     approval_ttl_seconds: int = 300
+
+    @property
+    def gemini_key(self) -> str:
+        """Gemini key from the environment, or the protected local key file."""
+        explicit = self.gemini_api_key.get_secret_value()
+        if explicit:
+            return explicit
+        try:
+            return Path(self.gemini_key_file).expanduser().read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
 
     @property
     def is_dev(self) -> bool:

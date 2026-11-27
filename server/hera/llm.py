@@ -204,14 +204,16 @@ class OpenAICompatible:
         event loop stays responsive while tokens are produced."""
         queue: asyncio.Queue[str | BaseException | None] = asyncio.Queue()
 
+        loop = asyncio.get_running_loop()
+
         def produce() -> None:
             try:
                 for delta in self.stream(messages, reasoning_effort=reasoning_effort):
-                    queue.put_nowait(delta)
+                    loop.call_soon_threadsafe(queue.put_nowait, delta)
             except BaseException as exc:  # noqa: BLE001
-                queue.put_nowait(exc)
+                loop.call_soon_threadsafe(queue.put_nowait, exc)
             finally:
-                queue.put_nowait(None)
+                loop.call_soon_threadsafe(queue.put_nowait, None)
 
         threading.Thread(target=produce, daemon=True).start()
         while True:

@@ -173,7 +173,9 @@ async def _run(
         )
         await run_turn(
             plan=plan,
-            deltas=provider.astream(plan.messages, reasoning_effort=plan.reasoning_effort),
+            make_deltas=lambda messages: provider.astream(
+                messages, reasoning_effort=plan.reasoning_effort
+            ),
             memory=memory,
             emit=publish,
             question=body.text,

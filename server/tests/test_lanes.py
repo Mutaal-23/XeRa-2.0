@@ -107,3 +107,28 @@ def test_default_build_is_cached(monkeypatch) -> None:
         assert first is second
     finally:
         _CACHE.clear()
+
+
+def test_gemini_brain_has_nanogpt_fallback() -> None:
+    config = CONFIG.model_copy(update={
+        "gemini_api_key": SecretStr("gem_key"),
+        "gemini_model": "gemini-test",
+        "brain_fallback_model": "deepseek/test",
+    })
+    lane = configured(config)["hera-brain"]
+    assert lane.model == "gemini-test"
+    assert lane.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert lane.fallback is not None
+    assert lane.fallback.model == "deepseek/test"
+
+
+def test_workers_use_grok_with_gemini_fallback() -> None:
+    config = CONFIG.model_copy(update={
+        "gemini_api_key": SecretStr("gem_key"),
+        "worker_model": "x-ai/grok-test",
+    })
+    lanes = configured(config)
+    for name in ("xeno", "forge", "sage", "lens"):
+        assert lanes[name].model == "x-ai/grok-test"
+        assert lanes[name].fallback is not None
+        assert lanes[name].fallback.model == "gemini-3-flash-preview"

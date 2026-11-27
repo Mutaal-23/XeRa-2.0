@@ -30,6 +30,7 @@ class Lane:
     reasoning_disable: bool = False
     max_tokens: int = 256
     extra_headers: dict[str, str] = field(default_factory=dict)
+    fallback: Lane | None = None
 
     def build(self) -> OpenAICompatible:
         return OpenAICompatible(
@@ -48,26 +49,47 @@ _CACHE: dict[str, OpenAICompatible] = {}
 
 
 def configured(config: Settings | None = None) -> dict[str, Lane]:
-    """The lane map. Keys are agent/lane names, matching ``config/agents.yaml``.
+    """Lane map: NanoGPT voice, Gemini compute, Grok workers.
 
-    Hera has two lanes: ``hera`` (voice, Infermatic) renders the reply you read
-    and hear; ``hera-brain`` (OpenCode Go) reasons, decides and extracts memory.
+    Gemini is the brain whenever its key is available; NanoGPT DeepSeek is the
+    same-day fallback after quota exhaustion. Workers use Grok when
+    ``worker_model`` is set, with Gemini as their fallback. Explicit test
+    configs without those keys keep the legacy lanes.
     """
     config = config or settings
     openrouter_key = config.openrouter_api_key.get_secret_value()
-    lens_key = (
-        config.lens_api_key.get_secret_value() or openrouter_key
-    )
+    nano_key = config.nanogpt_api_key.get_secret_value()
+    gemini_key = config.gemini_key
+    lens_key = config.lens_api_key.get_secret_value() or openrouter_key
     lens_base = config.lens_base_url or config.openrouter_base_url
-    return {
-        "hera": Lane(
-            "hera-voice",
-            config.nanogpt_base_url,
-            config.voice_model,
-            config.nanogpt_api_key.get_secret_value(),
-            max_tokens=300,
-        ),
-        "hera-brain": Lane(
+
+    gemini = Lane(
+        "gemini",
+        config.gemini_base_url,
+        config.gemini_model,
+        gemini_key,
+        reasoning_effort="low",
+        max_tokens=config.llm_max_tokens,
+    )
+
+    if gemini_key:
+        brain = Lane(
+            "hera-brain",
+            gemini.base_url,
+            gemini.model,
+            gemini.api_key,
+            reasoning_effort="low",
+            max_tokens=gemini.max_tokens,
+            fallback=Lane(
+                "hera-brain-fallback",
+                config.nanogpt_base_url,
+                config.brain_fallback_model,
+                nano_key,
+                max_tokens=config.llm_max_tokens,
+            ),
+        )
+    else:
+        brain = Lane(
             "hera-brain",
             config.brain_base_url,
             config.llm_model,
@@ -75,35 +97,79 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
             session_header=config.llm_session_header,
             reasoning_effort=config.llm_reasoning_effort,
             max_tokens=config.llm_max_tokens,
+        )
+
+    if config.worker_model:
+        if config.xai_api_key.get_secret_value():
+            worker = Lane(
+                "grok",
+                config.xai_base_url,
+                config.xai_model or config.worker_model,
+                config.xai_api_key.get_secret_value(),
+                max_tokens=config.llm_max_tokens,
+            )
+        else:
+            worker = Lane(
+                "grok",
+                config.nanogpt_base_url,
+                config.worker_model,
+                nano_key,
+                max_tokens=config.llm_max_tokens,
+            )
+        worker_fallback = gemini if gemini_key else None
+        workers = {
+            name: Lane(
+                name,
+                worker.base_url,
+                worker.model,
+                worker.api_key,
+                max_tokens=worker.max_tokens,
+                fallback=worker_fallback,
+            )
+            for name in ("xeno", "forge", "sage", "lens")
+        }
+    else:
+        workers = {
+            "xeno": Lane(
+                "xeno",
+                config.groq_base_url,
+                config.xeno_model,
+                config.groq_api_key.get_secret_value(),
+            ),
+            "forge": Lane(
+                "forge",
+                config.openrouter_base_url,
+                config.forge_model,
+                openrouter_key,
+                extra_headers=OPENROUTER_HEADERS,
+            ),
+            "sage": Lane(
+                "sage",
+                config.openrouter_base_url,
+                config.sage_model,
+                openrouter_key,
+                extra_headers=OPENROUTER_HEADERS,
+                reasoning_disable=True,
+            ),
+            "lens": Lane(
+                "lens",
+                lens_base,
+                config.lens_model,
+                lens_key,
+                extra_headers=OPENROUTER_HEADERS if lens_base == config.openrouter_base_url else {},
+            ),
+        }
+
+    return {
+        "hera": Lane(
+            "hera-voice",
+            config.nanogpt_base_url,
+            config.voice_model,
+            nano_key,
+            max_tokens=300,
         ),
-        "xeno": Lane(
-            "xeno",
-            config.groq_base_url,
-            config.xeno_model,
-            config.groq_api_key.get_secret_value(),
-        ),
-        "forge": Lane(
-            "forge",
-            config.openrouter_base_url,
-            config.forge_model,
-            openrouter_key,
-            extra_headers=OPENROUTER_HEADERS,
-        ),
-        "sage": Lane(
-            "sage",
-            config.openrouter_base_url,
-            config.sage_model,
-            openrouter_key,
-            extra_headers=OPENROUTER_HEADERS,
-            reasoning_disable=True,
-        ),
-        "lens": Lane(
-            "lens",
-            lens_base,
-            config.lens_model,
-            lens_key,
-            extra_headers=OPENROUTER_HEADERS if lens_base == config.openrouter_base_url else {},
-        ),
+        "hera-brain": brain,
+        **workers,
     }
 
 
@@ -126,6 +192,14 @@ def build(agent: str, config: Settings | None = None) -> OpenAICompatible:
         raise RuntimeError(f"lane {agent} is not configured")
 
     provider = lane.build()
+    if lane.fallback is not None:
+        from hera.fallback import DailyFallback, fallback_state_path
+
+        provider = DailyFallback(  # type: ignore[assignment]
+            provider,
+            lane.fallback.build(),
+            fallback_state_path(lane.name),
+        )
     if config is None:
         _CACHE[agent] = provider
     return provider

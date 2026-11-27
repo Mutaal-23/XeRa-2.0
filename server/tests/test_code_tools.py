@@ -194,9 +194,10 @@ def test_a_turn_can_call_a_tool_and_answer_with_the_result() -> None:
     import asyncio
 
     memory = _memory_with_user()
+    emitted = []
 
     async def emit(event_type, payload):
-        return None
+        emitted.append((event_type, payload))
 
     class FakeProvider:
         """First answer is a tool call; the second answers with the result."""
@@ -228,6 +229,7 @@ def test_a_turn_can_call_a_tool_and_answer_with_the_result() -> None:
 
     answer = asyncio.run(scenario())
     assert provider.rounds == 2
+    assert any(event_type == "turn.cleared" for event_type, _ in emitted)
     assert answer == "Read 3 messages."
     # The tool-call JSON is not what she finally says.
     assert "code.read" not in answer

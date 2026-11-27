@@ -72,6 +72,13 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       );
       break;
     }
+    case "turn.cleared": {
+      if (!event.turn_id) break;
+      next.turns = timeline.turns.map((turn) =>
+        turn.id === event.turn_id ? { ...turn, text: "" } : turn,
+      );
+      break;
+    }
     case "turn.ended": {
       if (!event.turn_id) break;
       next.turns = timeline.turns.map((turn) =>
@@ -128,6 +135,7 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
       "turn.started",
       "turn.stage",
       "turn.token",
+      "turn.cleared",
       "turn.ended",
       "avatar.state",
       "avatar.outfit",

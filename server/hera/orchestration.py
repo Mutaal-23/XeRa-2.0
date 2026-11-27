@@ -272,6 +272,9 @@ async def run_turn(
             tool_call = _parse_tool_call(answer)
             if tool_call is None or rounds > max_tool_rounds:
                 break
+            # The raw tool-call JSON was already streamed to the client.
+            # Clear the turn so the bubble shows only the final answer.
+            await emit(EventType.TURN_CLEARED, {})
             name = tool_call["tool"]
             args = tool_call.get("args", {}) or {}
             result = await run_tool(name, args, memory)

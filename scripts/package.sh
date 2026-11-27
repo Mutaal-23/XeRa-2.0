@@ -8,8 +8,9 @@
 #   scripts/package.sh          # build the UI first
 #   scripts/package.sh --no-ui  # reuse the existing app/dist
 #
-# The archive contains server/.env (your intelligence key), because the app
-# needs it to answer. Keep the artifact private.
+# The archive contains no API keys. The installer reads the owner's protected
+# ~/.config/xera/xera.env and the Gemini key stays in its own chmod-600 file.
+# Keep the artifact private anyway (it contains your persona and project).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,6 +39,7 @@ mkdir -p "$TREE/data"
 rsync -a \
   --exclude '__pycache__' --exclude '*.pyc' --exclude '.pytest_cache' \
   --exclude 'tests' --exclude 'data' --exclude '*.db' --exclude '*.db-*' \
+  --exclude '.env' \
   "$ROOT/server" "$TREE/"
 
 find "$TREE/server/.venv" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
@@ -55,9 +57,9 @@ if [[ -d "$ROOT/data/voices" ]]; then
   rsync -a "$ROOT/data/voices" "$TREE/data/"
 fi
 
-# Configuration, including the local key, so the installed app can answer.
-cp "$ROOT/server/.env" "$TREE/server/.env"
-chmod 600 "$TREE/server/.env"
+# Configuration ships as .env.example only. The installer copies the owner's
+# protected ~/.config/xera/xera.env into the installed tree, so the archive
+# never contains API keys.
 
 say "app tree is $(du -sh "$TREE" | cut -f1)"
 

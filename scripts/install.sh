@@ -25,6 +25,10 @@ mkdir -p "$PREFIX/share" "$BIN" "$DESKTOP_DIR"
 echo "installing to $APP"
 rm -rf "$APP"
 cp -a "$HERE/app" "$APP"
+if [[ -f "$HOME/.config/xera/xera.env" ]]; then
+  cp "$HOME/.config/xera/xera.env" "$APP/server/.env"
+  chmod 600 "$APP/server/.env"
+fi
 install -m 755 "$HERE/xera" "$BIN/xera"
 chmod 600 "$APP/server/.env" 2>/dev/null || true
 

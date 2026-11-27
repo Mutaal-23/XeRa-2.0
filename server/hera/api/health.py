@@ -21,11 +21,17 @@ def _capabilities() -> dict[str, object]:
         and settings.nanogpt_api_key.get_secret_value()
     )
     brain_ready = settings.llm_configured and settings.llm_key_present
+    from hera.lanes import configured
+
+    brain = configured().get("hera-brain")
+    brain_model = brain.model if brain else (settings.llm_model or None)
+    brain_fallback = brain.fallback.model if brain and brain.fallback else None
     return {
         "runtime": settings.runtime,
         "runtime_configured": settings.runtime != "none",
         "llm_configured": brain_ready,
-        "llm_model": settings.llm_model or None,
+        "llm_model": brain_model,
+        "brain_fallback_model": brain_fallback,
         "llm_key_present": settings.llm_key_present,
         "brain_ready": brain_ready,
         "voice": "configured" if voice_ready else "not_configured",
