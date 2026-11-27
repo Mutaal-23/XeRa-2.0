@@ -11,6 +11,7 @@ import {
   startLive,
   stopListening,
   stopLive,
+  transcribeSpeech,
   type SessionInfo,
 } from "../lib/api";
 import type { HeraEvent, Turn } from "../lib/events";
@@ -29,6 +30,9 @@ const COMPANIONS: Array<{ id: Companion; name: string; note: string }> = [
   { id: "hera", name: "Hera", note: "with you" },
   { id: "xeno", name: "Xeno", note: "technical" },
 ];
+
+const IN_TAURI =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 interface Props {
   session: SessionInfo | null;
@@ -73,6 +77,9 @@ export function ChatPanel({
   const liveSource = useRef<EventSource | null>(null);
   const liveQueue = useRef<string[]>([]);
   const queueRunning = useRef(false);
+  const mediaRecorder = useRef<MediaRecorder | null>(null);
+  const mediaStream = useRef<MediaStream | null>(null);
+  const mediaChunks = useRef<Blob[]>([]);
 
   // Restore the stored transcript so a reload or an old chat is not empty.
   useEffect(() => {
@@ -144,6 +151,10 @@ export function ChatPanel({
         liveSource.current.close();
         void stopLive().catch(() => undefined);
       }
+      if (mediaRecorder.current && mediaRecorder.current.state !== "inactive") {
+        mediaRecorder.current.stop();
+      }
+      mediaStream.current?.getTracks().forEach((track) => track.stop());
     },
     [],
   );
@@ -244,6 +255,63 @@ export function ChatPanel({
 
   async function toggleMic() {
     if (transcribing) return;
+
+    if (!IN_TAURI) {
+      // Phone/browser: record locally with MediaRecorder and upload the clip.
+      if (listening) {
+        setListening(false);
+        if (mediaRecorder.current && mediaRecorder.current.state !== "inactive") {
+          mediaRecorder.current.stop();
+        }
+        return;
+      }
+
+      setError(null);
+      stopSpeech();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : MediaRecorder.isTypeSupported("audio/mp4")
+            ? "audio/mp4"
+            : "";
+        const recorder = new MediaRecorder(
+          stream,
+          mimeType ? { mimeType } : undefined,
+        );
+        mediaStream.current = stream;
+        mediaRecorder.current = recorder;
+        mediaChunks.current = [];
+        recorder.ondataavailable = (event) => {
+          if (event.data.size) mediaChunks.current.push(event.data);
+        };
+        recorder.onstop = async () => {
+          const type = recorder.mimeType || "audio/webm";
+          const blob = new Blob(mediaChunks.current, { type });
+          stream.getTracks().forEach((track) => track.stop());
+          mediaStream.current = null;
+          mediaRecorder.current = null;
+          setTranscribing(true);
+          try {
+            const { text } = await transcribeSpeech(
+              blob,
+              type.includes("mp4") ? "clip.m4a" : "clip.webm",
+            );
+            if (text.trim()) await dispatch(text.trim());
+            else setError("I didn't catch that — try again?");
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Could not transcribe");
+          } finally {
+            setTranscribing(false);
+          }
+        };
+        recorder.start();
+        setListening(true);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Microphone unavailable");
+      }
+      return;
+    }
 
     if (listening) {
       setListening(false);
@@ -380,15 +448,17 @@ export function ChatPanel({
           type="button"
           className={`icon-btn live ${live ? "live-on" : ""}`}
           onClick={toggleLive}
-          disabled={!asrReady || !ready}
+          disabled={!asrReady || !ready || !IN_TAURI}
           aria-pressed={live}
           aria-label={live ? "Turn off live listening" : "Listen continuously"}
           title={
-            asrReady
-              ? live
-                ? "Live listening on — just talk"
-                : "Listen continuously"
-              : "Microphone unavailable"
+            !IN_TAURI
+              ? "Continuous live mode is available in the desktop app"
+              : asrReady
+                ? live
+                  ? "Live listening on — just talk"
+                  : "Listen continuously"
+                : "Microphone unavailable"
           }
         >
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

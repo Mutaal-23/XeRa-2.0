@@ -315,6 +315,20 @@ export function stopListening(): Promise<{ text: string }> {
   return request<{ text: string }>(`${BASE}/speech/listen/stop`, { method: "POST" });
 }
 
+export function transcribeSpeech(blob: Blob, filename = "clip.webm"): Promise<{ text: string }> {
+  return fetch(`${BASE}/speech/transcribe`, {
+    method: "POST",
+    headers: { "Content-Type": blob.type || "application/octet-stream", "X-Filename": filename },
+    body: blob,
+  }).then(async (response) => {
+    if (!response.ok) {
+      const detail = await response.text().catch(() => response.statusText);
+      throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+    }
+    return (await response.json()) as { text: string };
+  });
+}
+
 export function startLive(): Promise<{ live: boolean }> {
   return request<{ live: boolean }>(`${BASE}/speech/live/start`, { method: "POST" });
 }

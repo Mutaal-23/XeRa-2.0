@@ -63,6 +63,8 @@ scripts/package.sh                 # builds dist/XeRa-<version>-x86_64.tar.zst
 tar -xf dist/XeRa-*.tar.zst && cd XeRa-* && ./install.sh
 ```
 
+On a phone, run the server with `HERA_HOST=0.0.0.0` and open the Tailscale/LAN URL. Browser push-to-talk records on the phone and uploads to `/speech/transcribe`; continuous live mode remains desktop-only. Microphone access requires HTTPS (Tailscale Serve) or localhost.
+
 That copies everything (binary, service, virtualenv, voice, UI) into
 `~/.local/share/xera` and adds a desktop entry. No root, no system packages.
 The archive contains no API keys; `install.sh` copies your protected `~/.config/xera/xera.env` into the installed tree.
