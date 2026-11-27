@@ -122,13 +122,13 @@ def test_gemini_brain_has_nanogpt_fallback() -> None:
     assert lane.fallback.model == "deepseek/test"
 
 
-def test_workers_use_grok_with_gemini_fallback() -> None:
+def test_workers_use_groq_with_gemini_fallback() -> None:
     config = CONFIG.model_copy(update={
         "gemini_api_key": SecretStr("gem_key"),
-        "worker_model": "x-ai/grok-test",
+        "worker_model": "openai/gpt-oss-test",
     })
     lanes = configured(config)
     for name in ("xeno", "forge", "sage", "lens"):
-        assert lanes[name].model == "x-ai/grok-test"
+        assert lanes[name].model == "openai/gpt-oss-test"
         assert lanes[name].fallback is not None
-        assert lanes[name].fallback.model == "gemini-3-flash-preview"
+        assert lanes[name].fallback.model == "gemini-3.5-flash-lite"

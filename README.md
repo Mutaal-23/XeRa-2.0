@@ -33,7 +33,7 @@ The backend is complete as a companion core; the UI is a working client.
 | Perception | Screen OCR (grim + tesseract) and Lens vision |
 | Tools | Permission gate, approvals, camera, image generation |
 | Scheduling | Reminders (spoken in chat when due) and nightly memory extraction |
-| Intelligence | NanoGPT Starry Ocean voice; Gemini brain (NanoGPT DeepSeek quota fallback); Grok workers (Gemini fallback) |
+| Intelligence | NanoGPT Starry Ocean voice; Gemini brain (NanoGPT DeepSeek quota fallback); Groq workers (Gemini fallback) |
 | UI | React + TypeScript + Vite, dark/light, section rail, restored chat history |
 | Install | Portable tree + `install.sh`, no root (D-037) |
 | Avatar | VRM 1.0 in `three` + `@pixiv/three-vrm`, server-owned wardrobe (D-034) |
@@ -48,8 +48,8 @@ HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
 HERA_VOICE_MODEL=gemma-4-12b-it-starry-ocean
 HERA_LLM_MODEL=thinkingmachines/inkling-2-mini
 HERA_GEMINI_KEY_FILE=~/.config/xera/gemini.key
-HERA_GEMINI_MODEL=gemini-3-flash-preview
-HERA_WORKER_MODEL=x-ai/grok-4.5
+HERA_GEMINI_MODEL=gemini-3.5-flash-lite
+HERA_WORKER_MODEL=openai/gpt-oss-120b
 HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech (Piper)
 HERA_ASR_MODEL=base.en               # optional local speech-to-text (faster-whisper)
 ```

@@ -69,12 +69,11 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     gemini_key_file: str = ""  # set to ~/.config/xera/gemini.key in the local env
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
-    gemini_model: str = "gemini-3-flash-preview"
+    gemini_model: str = "gemini-3.5-flash-lite"
     brain_fallback_model: str = "deepseek/deepseek-v4.1-flash"
     worker_model: str = ""  # set to x-ai/grok-* to route Xeno/interns through Grok
 
-    # Direct xAI is preferred when a key exists; otherwise Grok runs through
-    # NanoGPT, which already serves the x-ai/grok-* models.
+    # Workers use Groq as primary and Gemini as fallback.
     xai_api_key: SecretStr = SecretStr("")
     xai_base_url: str = "https://api.x.ai/v1"
     xai_model: str = "grok-4.5"

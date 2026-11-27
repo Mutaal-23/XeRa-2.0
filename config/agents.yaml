@@ -19,7 +19,7 @@ agents:
     duty: companion voice, feelings, final spoken answer
     brain:
       lane: hera-brain
-      model: gemini-3-flash-preview
+      model: gemini-3.5-flash-lite
       duty: reasoning, decisions, task execution, memory extraction
     authority:
       can_spawn: [interns]
@@ -32,7 +32,7 @@ agents:
     role: technical_specialist
     privacy_scope: task
     lane: xeno
-    model: x-ai/grok-4.5
+    model: openai/gpt-oss-120b
     duty: long technical work, stack traces, deep coding
     authority:
       can_direct: []
@@ -48,15 +48,15 @@ agents:
       - name: Forge
         role: coding
         lane: forge
-        model: x-ai/grok-4.5
+        model: openai/gpt-oss-120b
         duty: fast coding and fixes
       - name: Sage
         role: reasoning
         lane: sage
-        model: x-ai/grok-4.5
+        model: openai/gpt-oss-120b
         duty: reasoning and analysis
       - name: Lens
         role: vision
         lane: lens
-        model: x-ai/grok-4.5
+        model: openai/gpt-oss-120b
         duty: image reading and description

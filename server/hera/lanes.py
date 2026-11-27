@@ -49,10 +49,10 @@ _CACHE: dict[str, OpenAICompatible] = {}
 
 
 def configured(config: Settings | None = None) -> dict[str, Lane]:
-    """Lane map: NanoGPT voice, Gemini compute, Grok workers.
+    """Lane map: NanoGPT voice, Gemini compute, Groq workers.
 
     Gemini is the brain whenever its key is available; NanoGPT DeepSeek is the
-    same-day fallback after quota exhaustion. Workers use Grok when
+    same-day fallback after quota exhaustion. Workers use Groq when
     ``worker_model`` is set, with Gemini as their fallback. Explicit test
     configs without those keys keep the legacy lanes.
     """
@@ -100,22 +100,13 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
         )
 
     if config.worker_model:
-        if config.xai_api_key.get_secret_value():
-            worker = Lane(
-                "grok",
-                config.xai_base_url,
-                config.xai_model or config.worker_model,
-                config.xai_api_key.get_secret_value(),
-                max_tokens=config.llm_max_tokens,
-            )
-        else:
-            worker = Lane(
-                "grok",
-                config.nanogpt_base_url,
-                config.worker_model,
-                nano_key,
-                max_tokens=config.llm_max_tokens,
-            )
+        worker = Lane(
+            "groq",
+            config.groq_base_url,
+            config.worker_model,
+            config.groq_api_key.get_secret_value(),
+            max_tokens=config.llm_max_tokens,
+        )
         worker_fallback = gemini if gemini_key else None
         workers = {
             name: Lane(
