@@ -26,6 +26,7 @@ default: it binds to `127.0.0.1`.
 | POST | `/api/v1/approvals/{id}/resolve` | approve or deny a pending approval |
 | POST | `/api/v1/speech/synthesize` | render text to WAV locally (Piper) |
 | GET | `/api/v1/speech/status` | local ASR/TTS availability |
+| GET | `/api/v1/speech/voices` | Piper voices for Hera and Xeno |
 | POST | `/api/v1/speech/listen/start` | open the microphone (host recorder) |
 | POST | `/api/v1/speech/listen/stop` | close it and return the transcript |
 | POST | `/api/v1/speech/listen/cancel` | discard the recording |

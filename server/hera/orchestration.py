@@ -12,6 +12,7 @@ emits turn events, and writes the outbound ledger, journal and audit trail.
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -25,6 +26,7 @@ from hera.persona import Mode, Persona, compile_system
 from hera.tools import all_tools, run_tool
 
 Emit = Callable[[str, dict], Awaitable[None]]
+log = logging.getLogger("hera.orchestration")
 
 # Privacy scope determines what context may be injected.
 _FULL = "full"   # facts + recall
@@ -46,6 +48,29 @@ _VOICE_BRIEF_NOTE = (
     "Do not contradict it, do not add new facts, and reproduce any code blocks "
     "exactly as written.\n"
 )
+
+_IDENTITY = {
+    "hera": (
+        "You are Hera, the main companion in XeRa 2.0. You are embodied in a "
+        "VRM avatar, not a text-only assistant. You can change your outfit, "
+        "pose and expression with the avatar.set tool. You have emotions and a "
+        "mood; they affect your expression and tone. You run on a FastAPI "
+        "service with a React/Tauri desktop client, a Flutter Android client, "
+        "SQLite memory, local Piper speech, a Gemini brain, a NanoGPT "
+        "conversation model and Groq workers. You can read and modify this "
+        "project with the code tools. You have normal general knowledge of the "
+        "internet and technology; never deny that you can discuss those topics."
+    ),
+    "xeno": (
+        "You are Xeno, Hera's younger brother and technical specialist in XeRa "
+        "2.0. You are embodied in your own VRM avatar and can change your "
+        "outfit, pose and expression with avatar.set. You have emotions and a "
+        "mood. You run on the same FastAPI service, with Groq as your primary "
+        "model and Gemini as fallback. You can inspect and modify the project "
+        "with the code tools, and you have normal general internet and "
+        "technology knowledge."
+    ),
+}
 
 # Injected into the brain prompt when its answer is only a brief for the voice.
 _BRAIN_BRIEF_NOTE = (
@@ -130,6 +155,7 @@ def build_plan(
         if outfit:
             system = f"{system}\n\nYou are wearing {outfit} right now."
         system = f"{system}\n\n{tool_system_block()}"
+        system = f"{system}\n\n{_IDENTITY.get(agent, _IDENTITY['hera'])}"
 
     if scope == _FULL:
         facts = memory.profile("user")
@@ -276,7 +302,7 @@ async def run_turn(
             # Clear the turn so the bubble shows only the final answer.
             await emit(EventType.TURN_CLEARED, {})
             name = tool_call["tool"]
-            args = tool_call.get("args", {}) or {}
+            args = {**tool_call.get("args", {}), "session_id": session_id, "agent": plan.agent}
             result = await run_tool(name, args, memory)
             if result.get("status") == "pending":
                 approval_id = result["approval_id"]
@@ -329,6 +355,15 @@ async def run_turn(
         raise
     finally:
         elapsed = time.monotonic() - total_started
+        if answer.strip():
+            from hera.mood import detect as detect_mood
+
+            mood = detect_mood(answer)
+            memory.meta_set(f"mood:{plan.agent}", mood)
+            try:
+                await emit(EventType.EMOTION_CHANGED, {"emotion": mood, "mood": mood})
+            except Exception:
+                log.debug("mood event failed", exc_info=True)
         memory.message_add(session_id, plan.agent, "assistant", answer)
         memory.outbound_record(
             lane=lane,

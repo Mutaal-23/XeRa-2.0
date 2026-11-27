@@ -1,0 +1,55 @@
+/// Lightweight data models shared by the UI and [AppState].
+
+class SessionSummary {
+  SessionSummary({
+    required this.id,
+    required this.title,
+    this.agent,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String title;
+  final String? agent;
+  final String? updatedAt;
+}
+
+enum ApprovalStatus { pending, approved, denied, failed }
+
+class Approval {
+  Approval({
+    required this.id,
+    required this.tool,
+    this.args,
+    this.status = ApprovalStatus.pending,
+  });
+
+  final String id;
+  final String tool;
+  final Map<String, dynamic>? args;
+  ApprovalStatus status;
+
+  bool get isPending => status == ApprovalStatus.pending;
+}
+
+class ChatItem {
+  ChatItem({
+    required this.id,
+    required this.role,
+    this.text = '',
+    this.streaming = false,
+  });
+
+  final String id;
+
+  /// One of: `user`, `assistant`, `tool`, `system`.
+  final String role;
+
+  String text;
+  bool streaming;
+  bool failed = false;
+  Approval? approval;
+
+  bool get isUser => role == 'user';
+  bool get isTool => role == 'tool';
+}

@@ -194,6 +194,65 @@ def register_builtin() -> None:
 
     # --- Self-modification: Hera can read and change her own code -----------
 
+    async def avatar_set(args: dict) -> dict:
+        from hera import wardrobe
+        from hera.events import EventType, bus
+        from hera.state import get_memory
+
+        memory = get_memory()
+        agent = str(args.get("agent", "hera"))
+        session_id = args.get("session_id")
+        changed: list[str] = []
+
+        outfit = args.get("outfit")
+        if outfit:
+            if not wardrobe.set_override(memory, str(outfit), agent):
+                return {"error": f"unknown outfit for {agent}: {outfit}"}
+            key = wardrobe.resolve(memory, agent=agent)
+            changed.append("outfit")
+            if session_id and bus.has_session(str(session_id)):
+                await bus.publish(
+                    EventType.AVATAR_OUTFIT,
+                    str(session_id),
+                    wardrobe.payload(key, agent=agent),
+                )
+
+        emotion = args.get("emotion")
+        if emotion:
+            changed.append("emotion")
+            memory.meta_set(f"mood:{agent}", str(emotion))
+            if session_id and bus.has_session(str(session_id)):
+                await bus.publish(
+                    EventType.EMOTION_CHANGED,
+                    str(session_id),
+                    {"emotion": str(emotion), "mood": str(emotion)},
+                )
+
+        pose = args.get("pose")
+        if pose:
+            changed.append("pose")
+            if session_id and bus.has_session(str(session_id)):
+                await bus.publish(
+                    EventType.GESTURE_REQUESTED,
+                    str(session_id),
+                    {"pose": str(pose)},
+                )
+
+        return {"agent": agent, "changed": changed}
+
+    register(Tool(
+        "avatar.set",
+        "Change your avatar's outfit, emotion or pose. Outfits: Hera casual/blue-dress/red-dress/formal-pink/white-shirt; Xeno casual/suited. Poses: wave/think/shy/hips/idle.",
+        frozenset({"change"}),
+        requires_approval=False,
+        args_schema={
+            "outfit": {"type": "string", "description": "optional outfit key"},
+            "emotion": {"type": "string", "description": "happy/sad/angry/relaxed/surprised/curious/calm"},
+            "pose": {"type": "string", "description": "wave/think/shy/hips/idle"},
+        },
+        run=avatar_set,
+    ))
+
     async def code_list(args: dict) -> dict:
         directory = args.get("directory", "")
         target = (PROJECT_ROOT / directory).resolve() if directory else PROJECT_ROOT

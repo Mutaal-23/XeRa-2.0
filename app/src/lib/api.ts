@@ -276,11 +276,22 @@ export async function resumeApproval(
   }
 }
 
-export async function synthesizeSpeech(text: string): Promise<Blob> {
+export interface VoiceOption {
+  id: string;
+  name: string;
+  agent: string;
+  available: boolean;
+}
+
+export function getVoices(): Promise<{ voices: VoiceOption[] }> {
+  return request<{ voices: VoiceOption[] }>(`${BASE}/speech/voices`);
+}
+
+export async function synthesizeSpeech(text: string, voice?: string): Promise<Blob> {
   const response = await fetch(`${BASE}/speech/synthesize`, {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, ...(voice ? { voice } : {}) }),
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => response.statusText);

@@ -223,6 +223,27 @@ raw tool-call JSON is cleared before the final answer. Memory facts can also be
 corrected from the UI; correction retires the old value rather than deleting
 history.
 
+**D-041 — Flutter is the native mobile client.** The Android app in `mobile/`
+uses the same FastAPI contract as the web and desktop clients. It adds
+phone-local microphone capture, native audio playback, session history,
+Hera/Xeno switching, inline approval/resume and an avatar WebView. No mobile
+provider or memory system is introduced; the server remains authoritative.
+
+**D-042 — Desktop audio needs GStreamer plugins.** WebKitGTK crashes with a
+NULL `autoaudiosink` when the system has PipeWire but no GStreamer audio
+plugins. `gst-plugins-good` and `gst-libav` are therefore runtime requirements
+for the Tauri desktop app, not optional extras. Verified after installation:
+`autoaudiosink` resolves, WAV playback succeeds, and the desktop window stays
+alive.
+
+**D-043 — Hera is embodied, affect-aware and multi-voiced.** The voice prompt
+now states her real stack, VRM embodiment, code tools and general internet
+knowledge. `avatar.set` changes outfit, emotion and pose; pose events drive
+short WebGL gestures. A small affect detector emits `emotion.changed` after
+each answer and stores the mood. Piper voices are catalogued per agent: four
+for Hera and four for Xeno, selectable in Voice settings and remembered by the
+client.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

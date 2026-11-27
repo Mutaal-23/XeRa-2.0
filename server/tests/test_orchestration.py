@@ -98,7 +98,8 @@ def test_run_turn_streams_records_and_audits() -> None:
     answer = asyncio.run(scenario())
 
     assert answer == "Hello there"
-    assert emitted == ["turn.token", "turn.token"]
+    assert [e for e in emitted if e == "turn.token"] == ["turn.token", "turn.token"]
+    assert "emotion.changed" in emitted
 
     outbound = m.conn.execute("SELECT * FROM outbound").fetchone()
     assert outbound["ok"] == 1

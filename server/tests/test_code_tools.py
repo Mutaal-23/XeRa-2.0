@@ -247,3 +247,35 @@ def test_unknown_tool_is_reported_not_raised() -> None:
     else:
         pytest.fail("unknown tool should not be registered")
     assert all("code.nope" != t.name for t in all_tools())
+
+
+def test_avatar_tool_changes_outfit(monkeypatch) -> None:
+    import asyncio
+
+    from hera.events import bus
+    from hera.state import get_memory
+
+    memory = _memory_with_user()
+    monkeypatch.setattr("hera.state.get_memory", lambda: memory)
+    bus.open_session("ses_avatar")
+
+    async def run():
+        return await run_tool(
+            "avatar.set",
+            {"outfit": "red-dress", "pose": "wave", "emotion": "happy", "session_id": "ses_avatar", "agent": "hera"},
+            memory,
+        )
+
+    out = asyncio.run(run())
+    assert out["status"] == "ok"
+    assert memory.meta_get("outfit_override") == "red-dress"
+    assert memory.meta_get("mood:hera") == "happy"
+
+
+def test_mood_detector() -> None:
+    from hera.mood import detect
+
+    assert detect("I'm so happy today!") == "happy"
+    assert detect("That was a rough day") == "sad"
+    assert detect("I'm curious how that works") == "curious"
+    assert detect("The weather is mild") == "calm"

@@ -17,7 +17,8 @@ export const speechState = {
 };
 
 interface Job {
-  blob: Promise<Blob | null>;
+  text: string;
+  blob?: Promise<Blob | null>;
 }
 
 let queue: Job[] = [];
@@ -47,10 +48,10 @@ export function stopSpeech() {
   revoke();
 }
 
-export function enqueueSpeech(text: string) {
+export function enqueueSpeech(text: string, voice?: string) {
   const body = text.trim();
   if (!body || speechState.muted) return;
-  queue.push({ blob: synthesizeSpeech(body).catch(() => null) });
+  queue.push({ text: body, blob: synthesizeSpeech(body, voice).catch(() => null) });
   if (!pumping) void pump();
 }
 

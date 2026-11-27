@@ -1,0 +1,33 @@
+voices:
+  - id: lessac
+    name: Lessac — warm
+    agent: hera
+    path: server/data/voices/en_US-lessac-medium.onnx
+  - id: amy
+    name: Amy — bright
+    agent: hera
+    path: server/data/voices/en_US-amy-medium.onnx
+  - id: kristin
+    name: Kristin — soft
+    agent: hera
+    path: server/data/voices/en_US-kristin-medium.onnx
+  - id: alba
+    name: Alba — gentle UK
+    agent: hera
+    path: server/data/voices/en_GB-alba-medium.onnx
+  - id: ryan
+    name: Ryan — grounded
+    agent: xeno
+    path: server/data/voices/en_US-ryan-medium.onnx
+  - id: joe
+    name: Joe — deep
+    agent: xeno
+    path: server/data/voices/en_US-joe-medium.onnx
+  - id: bryce
+    name: Bryce — clear
+    agent: xeno
+    path: server/data/voices/en_US-bryce-medium.onnx
+  - id: hfc-male
+    name: HFC Male — narrative
+    agent: xeno
+    path: server/data/voices/en_US-hfc_male-medium.onnx

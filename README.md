@@ -56,6 +56,11 @@ HERA_ASR_MODEL=base.en               # optional local speech-to-text (faster-whi
 
 Check every configured lane with `cd server && .venv/bin/python scripts/verify_lanes.py`.
 
+## Desktop audio requirement
+
+On Arch, install `gst-plugins-good` and `gst-libav` before using the Tauri app.
+Without them WebKitGTK cannot create `autoaudiosink` and the window crashes.
+
 ## Install as an app
 
 ```bash
@@ -164,3 +169,21 @@ Optional Live2D (off by default):
 
 Read in order: [Vision](docs/00-vision.md), [Architecture](docs/01-architecture.md),
 [Decisions](docs/02-decisions.md), [Roadmap](docs/03-roadmap.md).
+
+## Android app (Flutter)
+
+`mobile/` is the native Android client. It talks to the same FastAPI API over
+Tailscale/LAN and adds phone-local microphone recording, native audio playback,
+chat history, Hera/Xeno switching, inline tool approvals and an avatar WebView.
+
+```bash
+cd mobile
+flutter pub get
+flutter run
+# or
+flutter build apk --debug
+```
+
+Set the server URL in the app's Settings drawer (default:
+`http://100.100.129.33:8787`). The app requests `INTERNET` and `RECORD_AUDIO`;
+cleartext HTTP is enabled for trusted Tailscale/LAN use.

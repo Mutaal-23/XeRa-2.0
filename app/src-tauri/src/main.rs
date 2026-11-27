@@ -82,6 +82,10 @@ fn spawn_backend(root: &Path, installed: bool) -> Option<Child> {
         if voice.exists() {
             command.env("HERA_TTS_VOICE", voice);
         }
+        let xeno_voice = root.join("data/voices/en_US-ryan-medium.onnx");
+        if xeno_voice.exists() {
+            command.env("HERA_XENO_TTS_VOICE", xeno_voice);
+        }
         // Downloaded models live in the user cache so reinstalling the app
         // never re-downloads the embedder.
         let cache = std::env::var("XDG_CACHE_HOME")

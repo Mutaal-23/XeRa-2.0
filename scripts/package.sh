@@ -53,8 +53,8 @@ mkdir -p "$TREE/app"
 rsync -a "$ROOT/app/dist" "$TREE/app/"
 
 # Voice model (small, needed for speech).
-if [[ -d "$ROOT/data/voices" ]]; then
-  rsync -a "$ROOT/data/voices" "$TREE/data/"
+if [[ -d "$ROOT/server/data/voices" ]]; then
+  rsync -a "$ROOT/server/data/voices" "$TREE/data/"
 fi
 
 # Configuration ships as .env.example only. The installer copies the owner's

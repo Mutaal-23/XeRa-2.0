@@ -120,6 +120,16 @@ def resolve(memory: MemoryStore, now: datetime | None = None, agent: str = "hera
     return "casual" if is_night(now) else day
 
 
+def set_override(memory: MemoryStore, key: str, agent: str = "hera", now: datetime | None = None) -> bool:
+    """Set an explicit outfit for today. Returns False for an invalid key."""
+    now = now or datetime.now()
+    if key not in _wardrobe(agent):
+        return False
+    memory.meta_set(_key("outfit_override", agent), key)
+    memory.meta_set(_key("outfit_override_date", agent), now.date().isoformat())
+    return True
+
+
 def sync(
     memory: MemoryStore,
     now: datetime | None = None,

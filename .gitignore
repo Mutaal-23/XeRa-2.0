@@ -43,3 +43,16 @@ app/src-tauri/gen/
 
 # Packaged sidecar (built by scripts/package.sh)
 app/src-tauri/sidecar/
+
+# Flutter / Android
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/app/debug/
+mobile/android/app/release/
+
+# Downloaded Piper voices
+server/data/voices/

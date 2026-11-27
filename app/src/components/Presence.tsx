@@ -18,11 +18,13 @@ const FALLBACK: Record<string, string> = {
 interface Props {
   state: AvatarState;
   emotion: string | null;
+  gesture: { name: string; seq: number } | null;
   connected: boolean;
   health: Health | null;
   vrmUrl: string;
   name: string;
   agent: string;
+  voice: string;
   zoom: number;
   muted: boolean;
   onToggleMute: () => void;
@@ -34,11 +36,13 @@ interface Props {
 export function Presence({
   state,
   emotion,
+  gesture,
   connected,
   health,
   vrmUrl,
   name,
   agent,
+  voice,
   zoom,
   muted,
   onToggleMute,
@@ -63,9 +67,9 @@ export function Presence({
     try {
       const { text } = await reactToPoke(region, agent);
       setBubble(text);
-      enqueueSpeech(text);
+      enqueueSpeech(text, voice);
     } catch {
-      enqueueSpeech(FALLBACK[region] ?? FALLBACK.body);
+      enqueueSpeech(FALLBACK[region] ?? FALLBACK.body, voice);
     } finally {
       window.setTimeout(() => {
         pokeBusy.current = false;
@@ -117,6 +121,7 @@ export function Presence({
             <VrmAvatar
               state={state}
               emotion={emotion}
+              gesture={gesture}
               url={vrmUrl}
               zoom={zoom}
               onError={() => setVrmFailed(true)}
@@ -179,6 +184,8 @@ export function Presence({
           <span className={`dot ${connected ? "dot-live" : "dot-idle"}`} />
           <span>{name} {connected ? "Online" : "Offline"}</span>
         </div>
+        <span className="divider" />
+        <span className="mood-label">{emotion ?? "calm"}</span>
         <span className="divider" />
         <div className="presence-voice" title="Configured voice model">
           <span className="muted small">Voice</span>

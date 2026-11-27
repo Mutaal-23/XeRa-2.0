@@ -15,24 +15,37 @@ from pydantic import BaseModel, Field
 
 from hera import asr
 from hera.recorder import RecordingError, live, recorder
-from hera.speech import SpeechUnavailable, synthesize
 from hera.settings import settings
+from hera.speech import SpeechUnavailable, synthesize
 
 router = APIRouter(prefix="/api/v1/speech", tags=["speech"])
 
 
 class Speak(BaseModel):
     text: str = Field(min_length=1)
+    voice: str | None = None
 
 
 class Listened(BaseModel):
     text: str
 
 
+@router.get("/voices")
+async def list_voices() -> dict[str, object]:
+    from hera.voices import voices
+
+    return {"voices": voices()}
+
+
 @router.post("/synthesize")
 async def synthesize_endpoint(body: Speak) -> Response:
+    voice = body.voice
+    if voice:
+        from hera.voices import voices
+
+        voice = next((v["path"] for v in voices() if v["id"] == voice), voice)
     try:
-        audio = await asyncio.to_thread(synthesize, body.text)
+        audio = await asyncio.to_thread(synthesize, body.text, voice=voice)
     except SpeechUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return Response(content=audio, media_type="audio/wav")

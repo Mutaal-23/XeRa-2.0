@@ -10,6 +10,7 @@ interface Props {
   emotion: string | null;
   url: string;
   zoom: number;
+  gesture?: { name: string; seq: number } | null;
   onZoom?: (delta: number) => void;
   onPoke?: (region: string) => void;
   onError?: () => void;
@@ -47,17 +48,20 @@ const REACTIONS: Record<string, { expression: string }> = {
   body: { expression: "relaxed" },
 };
 
-export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }: Props) {
+export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, onError }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef(state);
   const emotionRef = useRef(emotion);
   const zoomRef = useRef(zoom);
+  const gestureRef = useRef(gesture);
+  const lastGestureSeq = useRef(0);
   const onZoomRef = useRef(onZoom);
   const onPokeRef = useRef(onPoke);
   const onErrorRef = useRef(onError);
   stateRef.current = state;
   emotionRef.current = emotion;
   zoomRef.current = zoom;
+  gestureRef.current = gesture;
   onZoomRef.current = onZoom;
   onPokeRef.current = onPoke;
   onErrorRef.current = onError;
@@ -109,6 +113,8 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }
     let fitWidth = 0.55;
     let reactionUntil = 0;
     let reactionKind: string | null = null;
+    let gestureName = "idle";
+    let gestureUntil = 0;
     let lastPoke = 0;
     let headBone: THREE.Object3D | null = null;
     let chestBone: THREE.Object3D | null = null;
@@ -271,6 +277,13 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }
           if (!vrm || disposed) return;
           const dt = clock.getDelta();
           const t = clock.elapsedTime;
+          const gestureEvent = gestureRef.current;
+          if (gestureEvent && gestureEvent.seq !== lastGestureSeq.current) {
+            lastGestureSeq.current = gestureEvent.seq;
+            gestureName = gestureEvent.name;
+            gestureUntil = t + 2.6;
+          }
+          const posing = t < gestureUntil;
 
           camera.position.z = distanceFor(camera.aspect) / Math.max(zoomRef.current, 0.3);
           camera.lookAt(0, targetY, 0);
@@ -302,6 +315,23 @@ export function VrmAvatar({ state, emotion, url, zoom, onZoom, onPoke, onError }
             headBone.rotation.z += listening ? 0.05 : 0;
           }
           if (chestBone) chestBone.rotation.x += listening ? 0.03 : 0;
+
+          if (posing) {
+            if (gestureName === "wave" && rightArm) {
+              rightArm.rotation.z -= 1.7 + Math.sin(t * 8) * 0.18;
+            } else if (gestureName === "think" && rightArm && headBone) {
+              rightArm.rotation.x -= 0.9;
+              headBone.rotation.z += 0.16;
+            } else if (gestureName === "shy" && headBone) {
+              headBone.rotation.x += 0.18;
+              headBone.rotation.z += 0.12;
+              if (leftArm) leftArm.rotation.x -= 0.25;
+              if (rightArm) rightArm.rotation.x -= 0.25;
+            } else if (gestureName === "hips" && leftArm && rightArm) {
+              leftArm.rotation.z -= 0.65;
+              rightArm.rotation.z += 0.65;
+            }
+          }
 
           vrm.scene.position.y = Math.sin(t * 0.9) * 0.004 + hop;
           vrm.scene.rotation.y = yaw + Math.sin(t * 0.4) * 0.03;

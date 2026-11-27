@@ -16,6 +16,7 @@ import {
   type JournalEntry,
   type SessionInfo,
   type ToolInfo,
+  type VoiceOption,
 } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 
@@ -244,18 +245,21 @@ export function AgentsPanel() {
 
 interface VoiceProps {
   health: Health | null;
+  voices: VoiceOption[];
+  selected: Record<string, string>;
+  onSelect: (next: Record<string, string>) => void;
 }
 
-export function VoicePanel({ health }: VoiceProps) {
+export function VoicePanel({ health, voices, selected, onSelect }: VoiceProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const caps = health?.capabilities;
 
-  async function speak() {
+  async function speak(voice?: string) {
     setBusy(true);
     setNote(null);
     try {
-      const blob = await synthesizeSpeech("Hello. I am Hera. This is how I sound.");
+      const blob = await synthesizeSpeech("Hello. This is how I sound.", voice);
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audio.onended = () => URL.revokeObjectURL(url);
@@ -287,12 +291,40 @@ export function VoicePanel({ health }: VoiceProps) {
           </li>
         </ul>
       </section>
+      {(["hera", "xeno"] as const).map((agent) => (
+        <section className="block" key={agent}>
+          <h3>{agent === "hera" ? "Hera voices" : "Xeno voices"}</h3>
+          <ul className="rows">
+            {voices.filter((voice) => voice.agent === agent).map((voice) => (
+              <li className="row" key={voice.id}>
+                <span className="row-value">{voice.name}</span>
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  disabled={!voice.available || busy}
+                  onClick={() => void speak(voice.id)}
+                >
+                  Sample
+                </button>
+                <button
+                  type="button"
+                  className={selected[agent] === voice.id ? "primary-btn" : "ghost-btn"}
+                  disabled={!voice.available}
+                  onClick={() => onSelect({ [agent]: voice.id })}
+                >
+                  {selected[agent] === voice.id ? "Selected" : "Use"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <section className="block">
         <h3>Test</h3>
         <p className="muted small">
           Renders on this machine with Piper. Audio never leaves the device.
         </p>
-        <button type="button" className="primary-btn" onClick={speak} disabled={busy}>
+        <button type="button" className="primary-btn" onClick={() => void speak(selected.hera)} disabled={busy}>
           {busy ? "Rendering…" : "Play a sample"}
         </button>
         {note ? <p className="muted small">{note}</p> : null}

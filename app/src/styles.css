@@ -1595,3 +1595,9 @@ html:has(body.avatar-window) {
   border: 1px solid var(--line);
   border-radius: 7px;
 }
+
+.mood-label {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: capitalize;
+}

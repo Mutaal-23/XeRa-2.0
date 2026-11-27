@@ -12,6 +12,7 @@ export interface Timeline {
   emotion: string | null;
   reminders: Array<{ id: number; text: string }>;
   pendingApproval: { id: number; tool: string } | null;
+  gesture: { name: string; seq: number } | null;
 }
 
 const EMPTY: Timeline = {
@@ -25,6 +26,7 @@ const EMPTY: Timeline = {
   emotion: null,
   reminders: [],
   pendingApproval: null,
+  gesture: null,
 };
 
 function reduce(timeline: Timeline, event: HeraEvent): Timeline {
@@ -88,6 +90,11 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       );
       next.stage = null;
       next.state = "idle";
+      break;
+    }
+    case "gesture.requested": {
+      const pose = String(event.payload.pose ?? "idle");
+      next.gesture = { name: pose, seq: event.seq };
       break;
     }
     case "tool.ran": {
@@ -160,6 +167,7 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
       "speech.ended",
       "speech.interrupted",
       "emotion.changed",
+      "gesture.requested",
       "task.updated",
       "approval.requested",
       "approval.resolved",

@@ -95,6 +95,8 @@ class Settings(BaseSettings):
 
     # Audible voice. Local TTS (Piper, ONNX). Audio never leaves the machine.
     tts_voice: str = ""  # path to a Piper .onnx voice; empty means disabled
+    xeno_tts_voice: str = ""  # Xeno's default Piper voice
+    voices_config: str = ""  # optional path to voices.yaml
     tts_command: str = ""  # piper binary; empty means auto-detect
     tts_timeout: float = 30.0
 
