@@ -118,8 +118,12 @@ export function App() {
         const savedSession = REQUESTED_SESSION || serverLast || localStorage.getItem("xera-active-session");
         if (savedSession) {
           try {
-            await getHistory(savedSession, CLIENT);
-            active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
+            const history = await getHistory(savedSession, CLIENT);
+            if (!REQUESTED_SESSION && !serverLast && history.messages.length === 0) {
+              active = await createSession(CLIENT);
+            } else {
+              active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
+            }
           } catch {
             active = await createSession(CLIENT);
           }
