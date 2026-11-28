@@ -357,6 +357,13 @@ settles playback promises, drops late cancelled-turn events, and exposes a Stop
 button. Reliable always-open voice barge-in still requires echo cancellation;
 until then live mode keeps its half-duplex mute rather than pretending otherwise.
 
+**D-058 — Chat restoration is server-authoritative and update-safe.** The
+service records the last session per client and updates it whenever a chat is
+created or opened. Web and Flutter restore that server value before falling
+back to local storage. Installed desktop state moves to `~/.local/share/xera-state`
+so reinstalling cannot delete conversations; the old in-package database is
+migrated once when the backend is stopped.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

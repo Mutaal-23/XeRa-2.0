@@ -131,7 +131,7 @@ export function ChatPanel({
   useEffect(() => {
     if (!sessionId) return;
     let cancelled = false;
-    void getHistory(sessionId)
+    void getHistory(sessionId, "web")
       .then(({ messages }) => {
         if (cancelled) return;
         setMessages((prev) => {

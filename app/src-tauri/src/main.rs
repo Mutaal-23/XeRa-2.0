@@ -52,9 +52,27 @@ fn state_dir() -> PathBuf {
         .unwrap_or_else(|_| {
             PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".local/share")
         });
-    let dir = base.join("xera");
+    let dir = base.join("xera-state");
     let _ = std::fs::create_dir_all(&dir);
     dir
+}
+
+fn migrate_installed_state(root: &Path) {
+    if server_alive() {
+        return;
+    }
+    let state = state_dir();
+    let target = state.join("hera.db");
+    if target.exists() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(&state);
+    for suffix in ["", "-wal", "-shm"] {
+        let old = root.join(format!("server/data/hera.db{suffix}"));
+        if old.exists() {
+            let _ = std::fs::copy(old, state.join(format!("hera.db{suffix}")));
+        }
+    }
 }
 
 fn server_alive() -> bool {
@@ -142,6 +160,9 @@ fn main() {
         .setup(|app| {
             let root = home(&app.handle().clone());
             let installed = root != Path::new(DEFAULT_HOME);
+            if installed {
+                migrate_installed_state(&root);
+            }
             let child = spawn_backend(&root, installed);
             app.manage(Backend(Mutex::new(child)));
 

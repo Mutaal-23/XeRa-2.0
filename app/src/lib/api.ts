@@ -130,11 +130,16 @@ export function listSessions(): Promise<{ sessions: ChatSummary[] }> {
   return request<{ sessions: ChatSummary[] }>(`${BASE}/sessions`);
 }
 
+export function getLastSession(client = "web"): Promise<{ session_id: string | null }> {
+  return request(`${BASE}/sessions/last/${encodeURIComponent(client)}`);
+}
+
 export function getHistory(
   sessionId: string,
+  client = "web",
 ): Promise<{ session_id: string; messages: StoredMessage[] }> {
   return request<{ session_id: string; messages: StoredMessage[] }>(
-    `${BASE}/sessions/${sessionId}/history`,
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/history?client=${encodeURIComponent(client)}`,
   );
 }
 

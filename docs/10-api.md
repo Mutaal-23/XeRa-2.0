@@ -12,6 +12,7 @@ default: it binds to `127.0.0.1`.
 | POST | `/api/v1/sessions` | create a session |
 | DELETE | `/api/v1/sessions/{id}` | close a session |
 | GET | `/api/v1/sessions` | past conversations, most recent first |
+| GET | `/api/v1/sessions/last/{client}` | server-authoritative last chat for a client |
 | GET | `/api/v1/sessions/{id}/events` | SSE timeline (avatar, captions, presence) |
 | GET | `/api/v1/sessions/{id}/history` | stored transcript; re-opens the chat |
 | GET | `/api/v1/sessions/{id}/behavior` | current avatar behavior snapshot |

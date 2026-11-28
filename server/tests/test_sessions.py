@@ -30,3 +30,15 @@ def test_two_sessions_are_isolated() -> None:
     assert bus.has_session(first) and bus.has_session(second)
     client.delete(f"/api/v1/sessions/{first}")
     client.delete(f"/api/v1/sessions/{second}")
+
+
+def test_last_session_is_server_authoritative_per_client() -> None:
+    first = client.post("/api/v1/sessions", json={"client": "persist"}).json()["session_id"]
+    second = client.post("/api/v1/sessions", json={"client": "persist"}).json()["session_id"]
+    assert client.get("/api/v1/sessions/last/persist").json()["session_id"] == second
+
+    history = client.get(f"/api/v1/sessions/{first}/history?client=persist")
+    assert history.status_code == 200
+    assert client.get("/api/v1/sessions/last/persist").json()["session_id"] == first
+    client.delete(f"/api/v1/sessions/{first}")
+    client.delete(f"/api/v1/sessions/{second}")

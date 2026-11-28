@@ -98,7 +98,17 @@ class AppState extends ChangeNotifier {
     if (saved != null && saved.isNotEmpty) {
       await openSession(saved, silent: true);
     } else {
-      await newChat(silent: true);
+      String? last;
+      try {
+        last = await api.lastSession();
+      } catch (_) {
+        last = null;
+      }
+      if (last != null && last.isNotEmpty) {
+        await openSession(last, silent: true);
+      } else {
+        await newChat(silent: true);
+      }
     }
     ready = true;
     _notify();

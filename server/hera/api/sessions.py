@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
@@ -11,6 +13,13 @@ from hera.sessions import Session
 from hera.state import get_memory
 
 router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])
+_CLIENT = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+def _last_key(client: str) -> str:
+    if not _CLIENT.fullmatch(client):
+        raise HTTPException(status_code=422, detail="invalid client")
+    return f"last_session:{client}"
 
 
 class CreateSessionRequest(BaseModel):
@@ -30,6 +39,7 @@ async def create_session(body: CreateSessionRequest | None = None) -> SessionRes
     body = body or CreateSessionRequest()
     session = Session.create(client=body.client, runtime=body.runtime)
     bus.open_session(session.session_id)
+    get_memory().meta_set(_last_key(body.client), session.session_id)
     await bus.publish(
         EventType.SESSION_STARTED,
         session.session_id,
@@ -44,13 +54,21 @@ def list_sessions(limit: int = 60) -> dict[str, list[dict[str, object]]]:
     return {"sessions": get_memory().sessions(limit=limit)}
 
 
+@router.get("/last/{client}")
+def last_session(client: str) -> dict[str, str | None]:
+    return {"session_id": get_memory().meta_get(_last_key(client))}
+
+
 @router.get("/{session_id}/history")
-def session_history(session_id: str, limit: int = 400) -> dict[str, object]:
+def session_history(session_id: str, limit: int = 400, client: str | None = None) -> dict[str, object]:
     """The stored transcript, and re-open the session so it can continue."""
     # A brand-new chat has no transcript yet; that is an empty history, not an
     # error. Opening the session also lets restored chats continue.
-    messages = get_memory().conversation(session_id, limit=limit)
+    memory = get_memory()
+    messages = memory.conversation(session_id, limit=limit)
     bus.open_session(session_id)
+    if client:
+        memory.meta_set(_last_key(client), session_id)
     return {"session_id": session_id, "messages": messages}
 
 

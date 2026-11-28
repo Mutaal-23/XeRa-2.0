@@ -4,6 +4,7 @@ import {
   getAvatar,
   getHealth,
   getHistory,
+  getLastSession,
   getVoices,
   listSessions,
   reportBehaviorFact,
@@ -49,6 +50,7 @@ function sentenceEnd(text: string): number {
 const AVATAR_WINDOW = new URLSearchParams(window.location.search).get("avatar") === "1";
 const REQUESTED_SESSION = new URLSearchParams(window.location.search).get("session_id");
 const REQUESTED_AGENT = new URLSearchParams(window.location.search).get("agent") === "xeno" ? "xeno" : "hera";
+const CLIENT = AVATAR_WINDOW ? "avatar" : "web";
 
 const TITLES: Record<Exclude<Section, "chat">, string> = {
   memory: "Memory",
@@ -107,16 +109,22 @@ export function App() {
         ]);
         if (cancelled) return;
         let active: SessionInfo;
-        const savedSession = REQUESTED_SESSION || localStorage.getItem("xera-active-session");
+        let serverLast: string | null = null;
+        try {
+          serverLast = (await getLastSession(CLIENT)).session_id;
+        } catch {
+          // Local storage remains a fallback when the server is older.
+        }
+        const savedSession = REQUESTED_SESSION || serverLast || localStorage.getItem("xera-active-session");
         if (savedSession) {
           try {
-            await getHistory(savedSession);
-            active = { session_id: savedSession, created_at: "", client: "web", runtime: "none" };
+            await getHistory(savedSession, CLIENT);
+            active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
           } catch {
-            active = await createSession();
+            active = await createSession(CLIENT);
           }
         } else {
-          active = await createSession();
+          active = await createSession(CLIENT);
         }
         if (cancelled) return;
         setHealth(status);
@@ -274,7 +282,7 @@ export function App() {
 
   async function newChat() {
     try {
-      const created = await createSession();
+      const created = await createSession(CLIENT);
       setSession(created);
       setChats((prev) => [{ id: created.session_id, title: "New Chat" }, ...prev]);
       setOpen(null);

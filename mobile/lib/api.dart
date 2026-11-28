@@ -65,6 +65,18 @@ class ApiClient {
     return _mapList(decoded, const ['voices', 'items', 'data']);
   }
 
+  Future<String?> lastSession() async {
+    final res = await _http
+        .get(_uri('/api/v1/sessions/last/flutter'), headers: _jsonHeaders)
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode >= 400)
+      throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    final decoded =
+        jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final id = decoded['session_id'];
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
   Future<String> createSession() async {
     final res = await _http
         .post(
@@ -98,7 +110,8 @@ class ApiClient {
 
   Future<List<Map<String, dynamic>>> sessionHistory(String id) async {
     final res = await _http
-        .get(_uri('/api/v1/sessions/$id/history'), headers: _jsonHeaders)
+        .get(_uri('/api/v1/sessions/$id/history?client=flutter'),
+            headers: _jsonHeaders)
         .timeout(const Duration(seconds: 15));
     if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, _failure(res.bodyBytes));
