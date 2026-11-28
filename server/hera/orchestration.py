@@ -20,7 +20,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
 from hera.agents import get as get_agent
-from hera.classify import needs_tool_context
+from hera.classify import needs_tool_context, requested_selfie_outfit
 from hera.clock import prompt_context
 from hera.events import EventType
 from hera.llm import Message
@@ -165,6 +165,14 @@ def build_plan(
         if needs_tool_context(question):
             system = f"{system}\n\n{tool_system_block()}"
         system = f"{system}\n\n{_IDENTITY.get(agent, _IDENTITY['hera'])}"
+        selfie_outfit = requested_selfie_outfit(question)
+        if agent == "hera" and selfie_outfit is not None:
+            args = {"outfit": selfie_outfit} if selfie_outfit else {}
+            system = (
+                f"{system}\n\nThe owner explicitly requested a picture of you. "
+                "Your entire response must be only this JSON tool call, with no "
+                f"dialogue or markdown: {json.dumps({'tool': 'avatar.selfie', 'args': args})}"
+            )
 
     if agent in {"hera", "xeno"}:
         system = f"{system}\n\n{prompt_context()}"

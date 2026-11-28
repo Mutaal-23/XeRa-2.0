@@ -89,6 +89,17 @@ def test_precomputed_recall_bypasses_storage_recall(monkeypatch) -> None:
     assert "storage recall" not in _user(plan)
 
 
+def test_explicit_selfie_request_forces_tool_call() -> None:
+    plan = build_plan(
+        question="i wonder how you'd look in naruto's suit can u get me a picture of u wearing it lol",
+        persona=persona,
+        memory=_memory_with_user(),
+    )
+    system = _system(plan)
+    assert "entire response must be only this JSON tool call" in system
+    assert '{"tool": "avatar.selfie", "args": {"outfit": "naruto\'s suit"}}' in system
+
+
 def test_tool_schema_is_only_injected_for_action_like_requests() -> None:
     m = _memory_with_user()
     casual = build_plan(question="what is an image?", persona=persona, memory=m)

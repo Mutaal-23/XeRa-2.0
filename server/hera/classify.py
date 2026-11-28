@@ -6,6 +6,8 @@ override with an explicit ``mode`` or ``reasoning_effort``.
 
 from __future__ import annotations
 
+import re
+
 from hera.persona import Mode
 
 _GENTLE = [
@@ -69,6 +71,29 @@ def detect_reasoning(text: str) -> str:
     return "high" if _contains_any(text, _COMPLEX) else "low"
 
 
+def requested_selfie_outfit(text: str) -> str | None:
+    """Return an explicit selfie outfit, empty for current outfit, or None."""
+    low = text.lower()
+    if not any(
+        phrase in low
+        for phrase in (
+            "selfie", "pic of u", "picture of u", "photo of u", "image of u",
+            "pic of yourself", "picture of yourself", "photo of yourself", "image of yourself",
+        )
+    ):
+        return None
+    for pattern in (
+        r"\bwearing\s+(.+?)(?:\s+(?:lol|please|can|could|would|and)\b|[.!?]|$)",
+        r"\bin\s+(.+?)(?:\s+(?:can|could|would|please|and|lol)\b|[.!?]|$)",
+    ):
+        match = re.search(pattern, low, re.IGNORECASE)
+        if match:
+            outfit = re.sub(r"\s+", " ", match.group(1)).strip()[:120]
+            if outfit not in {"it", "that", "this", "them"}:
+                return outfit
+    return ""
+
+
 def needs_tool_context(text: str) -> bool:
     """Whether a conversational turn should see the tool registry."""
-    return _contains_any(text, _TOOL_HINTS)
+    return requested_selfie_outfit(text) is not None or _contains_any(text, _TOOL_HINTS)

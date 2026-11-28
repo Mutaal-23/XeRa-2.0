@@ -1,4 +1,4 @@
-from hera.classify import detect_mode, detect_reasoning, needs_tool_context
+from hera.classify import detect_mode, detect_reasoning, needs_tool_context, requested_selfie_outfit
 from hera.persona import Mode
 
 
@@ -21,6 +21,10 @@ def test_generic_technical_chat_stays_in_companion_mode() -> None:
 
 
 def test_tool_context_only_for_action_like_requests() -> None:
+    assert requested_selfie_outfit("picture of u wearing naruto's suit") == "naruto's suit"
+    assert requested_selfie_outfit("selfie in a green dress lol") == "a green dress"
+    assert requested_selfie_outfit("send a selfie") == ""
+    assert requested_selfie_outfit("what is an image?") is None
     assert needs_tool_context("wear your red dress")
     assert needs_tool_context("pose with a wave")
     assert needs_tool_context("generate a picture of yourself")
