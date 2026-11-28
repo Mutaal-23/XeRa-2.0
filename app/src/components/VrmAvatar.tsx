@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import type { AvatarState } from "../lib/events";
 import { speechState } from "../lib/speech";
+import { AvatarLoader } from "./AvatarLoader";
 
 interface Props {
   state: AvatarState;
@@ -50,6 +51,7 @@ const REACTIONS: Record<string, { expression: string }> = {
 
 export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, onError }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const [ready, setReady] = useState(false);
   const stateRef = useRef(state);
   const emotionRef = useRef(emotion);
   const zoomRef = useRef(zoom);
@@ -69,6 +71,7 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    setReady(false);
 
     let disposed = false;
     let vrm: VRM | null = null;
@@ -272,6 +275,7 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
         camera.position.set(0, targetY, distanceFor(camera.aspect));
         camera.lookAt(0, targetY, 0);
         lookTarget.position.copy(camera.position);
+        setReady(true);
 
         renderer.setAnimationLoop(() => {
           if (!vrm || disposed) return;
@@ -398,5 +402,9 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
     };
   }, [url]);
 
-  return <div className="vrm-avatar" ref={hostRef} aria-label="Hera avatar" />;
+  return (
+    <div className="vrm-avatar" ref={hostRef} aria-label="Hera avatar">
+      {!ready ? <AvatarLoader /> : null}
+    </div>
+  );
 }

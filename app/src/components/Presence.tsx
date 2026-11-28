@@ -3,6 +3,7 @@ import { reactToPoke, type Health } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 import { enqueueSpeech } from "../lib/speech";
 import { PortraitAvatar } from "./PortraitAvatar";
+import { AvatarLoader } from "./AvatarLoader";
 
 const VrmAvatar = lazy(() =>
   import("./VrmAvatar").then((module) => ({ default: module.VrmAvatar })),
@@ -119,7 +120,7 @@ export function Presence({
         <div className="aura" aria-hidden="true" />
         <div className="halo" aria-hidden="true" />
         {!vrmFailed ? (
-          <Suspense fallback={<PortraitAvatar state={state} emotion={emotion} />}>
+          <Suspense fallback={<AvatarLoader />}>
             <VrmAvatar
               state={state}
               emotion={emotion}
