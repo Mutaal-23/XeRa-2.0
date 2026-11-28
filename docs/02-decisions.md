@@ -244,6 +244,14 @@ each answer and stores the mood. Piper voices are catalogued per agent: four
 for Hera and four for Xeno, selectable in Voice settings and remembered by the
 client.
 
+**D-044 — XeRa runs always-on on the Oracle ARM VM.** The phone cannot reach
+a backend on a sleeping laptop, so the Python service, web client, Piper voices
+and SQLite state run on the existing Oracle ARM VM (`jarvis`) under systemd.
+Tailscale Serve exposes `https://instance-20261110-1326.tail90e587.ts.net` only
+inside the tailnet. The laptop remains the development/desktop client; the VM
+is the authoritative always-on server. `scripts/deploy-oracle.sh` reproduces
+the deployment and migrates a consistent SQLite backup without printing keys.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

@@ -170,6 +170,23 @@ Optional Live2D (off by default):
 Read in order: [Vision](docs/00-vision.md), [Architecture](docs/01-architecture.md),
 [Decisions](docs/02-decisions.md), [Roadmap](docs/03-roadmap.md).
 
+## Always-on server (Oracle VM)
+
+XeRa runs 24/7 on the existing Oracle ARM VM behind Tailscale HTTPS:
+
+```text
+https://instance-20261110-1326.tail90e587.ts.net
+```
+
+Deploy updates with:
+
+```bash
+scripts/deploy-oracle.sh
+```
+
+The service is `xera-api.service`; state lives in `~/xera/server/data` on the
+VM. The laptop may be off.
+
 ## Android app (Flutter)
 
 `mobile/` is the native Android client. It talks to the same FastAPI API over

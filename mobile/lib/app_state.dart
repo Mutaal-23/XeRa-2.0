@@ -10,7 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'models.dart';
 
-const String kDefaultBaseUrl = 'http://100.100.129.33:8787';
+const String kDefaultBaseUrl =
+    'https://instance-20261110-1326.tail90e587.ts.net';
 
 const String _kBase = 'xera.base_url';
 const String _kSession = 'xera.session_id';
