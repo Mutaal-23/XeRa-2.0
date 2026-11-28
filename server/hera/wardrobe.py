@@ -17,6 +17,7 @@ import random
 import re
 from datetime import datetime
 
+from hera.clock import now as owner_now
 from hera.memory import MemoryStore
 
 NIGHT_START = 22
@@ -103,7 +104,7 @@ def detect_request(text: str | None) -> str | None:
 
 def resolve(memory: MemoryStore, now: datetime | None = None, agent: str = "hera") -> str:
     """The outfit the agent is wearing right now."""
-    now = now or datetime.now()
+    now = now or owner_now()
     today = now.date().isoformat()
     wardrobe = _wardrobe(agent)
 
@@ -122,7 +123,7 @@ def resolve(memory: MemoryStore, now: datetime | None = None, agent: str = "hera
 
 def set_override(memory: MemoryStore, key: str, agent: str = "hera", now: datetime | None = None) -> bool:
     """Set an explicit outfit for today. Returns False for an invalid key."""
-    now = now or datetime.now()
+    now = now or owner_now()
     if key not in _wardrobe(agent):
         return False
     memory.meta_set(_key("outfit_override", agent), key)
@@ -137,7 +138,7 @@ def sync(
     agent: str = "hera",
 ) -> tuple[str, bool]:
     """Apply any request, resolve, and say whether the outfit changed."""
-    now = now or datetime.now()
+    now = now or owner_now()
     requested = detect_request(text)
     if requested and requested in _wardrobe(agent):
         memory.meta_set(_key("outfit_override", agent), requested)
@@ -151,7 +152,7 @@ def sync(
 
 
 def payload(key: str, now: datetime | None = None, agent: str = "hera") -> dict:
-    now = now or datetime.now()
+    now = now or owner_now()
     return {
         "agent": agent,
         "outfit": key,

@@ -40,23 +40,27 @@ if [[ -f "$HOME/.config/xera/gemini.key" ]]; then
   scp -q "$HOME/.config/xera/gemini.key" "$REMOTE:/home/ubuntu/.config/xera/gemini.key"
 fi
 
-say "migrating memory consistently"
-BACKUP="$(mktemp /tmp/xera-db-XXXXXX.db)"
-python3 - "$ROOT/server/data/hera.db" "$BACKUP" <<'PY'
-import sqlite3, sys
-src = sqlite3.connect(sys.argv[1])
-dst = sqlite3.connect(sys.argv[2])
-src.backup(dst)
-dst.close()
-src.close()
+say "preparing one-time memory seed (existing VM memory is never overwritten)"
+TMP_DIR="${TMPDIR:-/tmp/opencode}"
+mkdir -p "$TMP_DIR"
+BACKUP="$(mktemp "$TMP_DIR/xera-db-XXXXXX.db")"
+trap 'rm -f "$BACKUP"' EXIT
+PYTHONPATH="$ROOT/server${PYTHONPATH:+:$PYTHONPATH}" python3 - "$ROOT/server/data/hera.db" "$BACKUP" <<'PY'
+import sys
+from pathlib import Path
+from hera.db_maintenance import backup_database
+
+backup_database(Path(sys.argv[1]), Path(sys.argv[2]))
 PY
-scp -q "$BACKUP" "$REMOTE:$DEST/server/data/hera.db"
+scp -q "$BACKUP" "$REMOTE:$DEST/server/data/hera.db.seed"
 rm -f "$BACKUP"
+trap - EXIT
 
 say "installing service and starting it"
 ssh "$REMOTE" 'bash -s' <<'REMOTE_SCRIPT'
 set -euo pipefail
 cd /home/ubuntu/xera/server
+python3 -m hera.db_maintenance prepare data/hera.db.seed data/hera.db --backup-dir data/backups --keep 10
 if [[ ! -x .venv/bin/python ]]; then
   python3 -m venv .venv
 fi

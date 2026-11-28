@@ -250,7 +250,16 @@ and SQLite state run on the existing Oracle ARM VM (`jarvis`) under systemd.
 Tailscale Serve exposes `https://instance-20261110-1326.tail90e587.ts.net` only
 inside the tailnet. The laptop remains the development/desktop client; the VM
 is the authoritative always-on server. `scripts/deploy-oracle.sh` reproduces
-the deployment and migrates a consistent SQLite backup without printing keys.
+the deployment without printing keys. It seeds the laptop snapshot only when
+the VM database is absent; later deploys preserve VM memory and keep ten
+consistent remote backups.
+
+**D-045 — The owner's timezone drives schedules and context.** `HERA_TIMEZONE`
+defaults to `Asia/Karachi`. Reminder parsing, nightly extraction, wardrobe day
+boundaries and provider-quota resets use aware owner-local time. Stored reminder
+instants are normalized to UTC; legacy naive reminder values are interpreted as
+UTC because the always-on VM previously ran on UTC. Hera and Xeno receive the
+current owner-local date, weekday, time and timezone in their system prompt.
 
 ## Decision records now closed
 

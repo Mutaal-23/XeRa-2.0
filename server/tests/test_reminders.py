@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from hera.reminders import next_due, parse_schedule
 
@@ -89,3 +89,37 @@ def test_fire_due_rolls_recurring_forward() -> None:
     rows = m.commitment_list("open")
     assert len(rows) == 1
     assert rows[0]["recurrence"] == "hourly:2"
+
+
+def test_fire_due_compares_utc_instants_on_owner_local_clock() -> None:
+    from zoneinfo import ZoneInfo
+
+    from hera.memory import MemoryStore
+    from hera.reminders import fire_due
+
+    karachi = ZoneInfo("Asia/Karachi")
+    due_utc = datetime(2026, 11, 23, 4, 0, tzinfo=UTC)
+    before = datetime(2026, 11, 23, 8, 59, tzinfo=karachi)
+    at_due = datetime(2026, 11, 23, 9, 0, tzinfo=karachi)
+    m = MemoryStore(":memory:")
+    m.commitment_add("call mom", due_utc.isoformat(), None)
+
+    assert fire_due(m, before) == []
+    assert [r["text"] for r in fire_due(m, at_due)] == ["call mom"]
+
+
+def test_daily_recurrence_reschedules_in_owner_timezone() -> None:
+    from zoneinfo import ZoneInfo
+
+    from hera.memory import MemoryStore
+    from hera.reminders import fire_due
+
+    karachi = ZoneInfo("Asia/Karachi")
+    due_utc = datetime(2026, 11, 23, 4, 0, tzinfo=UTC)
+    now = datetime(2026, 11, 23, 9, 5, tzinfo=karachi)
+    m = MemoryStore(":memory:")
+    m.commitment_add("stand up", due_utc.isoformat(), "daily:09:00")
+
+    fire_due(m, now)
+
+    assert m.commitment_list("open")[0]["due_at"] == "2026-11-24T04:00:00+00:00"

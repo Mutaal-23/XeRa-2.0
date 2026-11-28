@@ -16,6 +16,7 @@ import asyncio
 import logging
 from datetime import date, datetime
 
+from hera.clock import now as owner_now
 from hera.events import EventType, bus
 from hera.lanes import build
 from hera.nightly import extract_facts
@@ -70,7 +71,7 @@ class Scheduler:
     async def loop(self) -> None:
         while True:
             try:
-                now = datetime.now()
+                now = owner_now()
                 if self._should_run_nightly(now):
                     written = await self.run_nightly()
                     self._last_nightly_date = now.date()

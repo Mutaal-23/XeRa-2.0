@@ -6,11 +6,10 @@ structured ``due_at`` and ``recurrence``.
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
+from hera.clock import utc_iso, utc_now
 from hera.memory import MemoryStore
 from hera.reminders import parse_schedule
 from hera.state import get_memory
@@ -34,7 +33,7 @@ def _public(row: dict) -> dict:
 def create_reminder(body: CreateReminder) -> dict:
     memory: MemoryStore = get_memory()
     schedule = parse_schedule(body.text)
-    due_at = schedule.due_at.isoformat() if schedule.due_at else None
+    due_at = utc_iso(schedule.due_at) if schedule.due_at else None
     reminder_id = memory.commitment_add(body.text, due_at, schedule.recurrence)
     memory.audit_append("hera", "reminder.add", body.text[:120])
     return {"id": reminder_id, "text": body.text, "due_at": due_at, "recurrence": schedule.recurrence}
@@ -47,7 +46,7 @@ def list_reminders() -> list[dict]:
 
 @router.get("/due")
 def due_reminders() -> list[dict]:
-    now = datetime.now().isoformat(timespec="seconds")
+    now = utc_now().isoformat(timespec="seconds")
     return [_public(r) for r in get_memory().commitment_due(now)]
 
 

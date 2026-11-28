@@ -12,9 +12,9 @@ import json
 import os
 import threading
 from collections.abc import AsyncIterator
-from datetime import date
 from pathlib import Path
 
+from hera.clock import now as owner_now
 from hera.llm import Completion, Message, OpenAICompatible
 from hera.settings import settings
 
@@ -53,12 +53,12 @@ class DailyFallback:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        return data.get("date") == date.today().isoformat()
+        return data.get("date") == owner_now().date().isoformat()
 
     def _latch(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"date": date.today().isoformat()}), encoding="utf-8")
+        tmp.write_text(json.dumps({"date": owner_now().date().isoformat()}), encoding="utf-8")
         os.replace(tmp, self.state_path)
 
     def _use_fallback(self) -> bool:

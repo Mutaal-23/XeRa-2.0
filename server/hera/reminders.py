@@ -19,6 +19,9 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from hera.clock import as_utc, utc_iso
+from hera.clock import now as owner_now
+
 _WEEKDAYS = {0, 1, 2, 3, 4}  # Monday..Friday
 
 
@@ -69,7 +72,7 @@ def _next_weekday(now: datetime, hour: int, minute: int) -> datetime:
 
 
 def parse_schedule(text: str, now: datetime | None = None) -> Schedule:
-    now = now or datetime.now()
+    now = now or owner_now()
     low = text.lower()
 
     interval = _EVERY_INTERVAL_RE.search(low)
@@ -113,7 +116,7 @@ def parse_schedule(text: str, now: datetime | None = None) -> Schedule:
 
 def next_due(schedule: Schedule, now: datetime | None = None) -> datetime | None:
     """Next occurrence of a recurring schedule, or the one-off due time."""
-    now = now or datetime.now()
+    now = now or owner_now()
     if not schedule.recurrence:
         return schedule.due_at
     kind, _, arg = schedule.recurrence.partition(":")
@@ -136,19 +139,20 @@ def fire_due(memory, now: datetime | None = None) -> list[dict]:
     A one-off commitment fires once and is marked done. A recurring one fires
     and is rescheduled to its next occurrence, so it never fires twice.
     """
-    now = now or datetime.now()
+    now = now or owner_now()
+    due_now = as_utc(now)
     fired: list[dict] = []
     for row in memory.commitment_list("open"):
         if not row["due_at"]:
             continue
-        due = datetime.fromisoformat(row["due_at"])
-        if due > now:
+        due = as_utc(datetime.fromisoformat(row["due_at"]))
+        if due > due_now:
             continue
         fired.append(row)
         if row["recurrence"]:
             nxt = next_due(Schedule(due, row["recurrence"]), now)
             if nxt:
-                memory.commitment_reschedule(row["id"], nxt.isoformat(timespec="seconds"))
+                memory.commitment_reschedule(row["id"], utc_iso(nxt))
             else:
                 memory.commitment_complete(row["id"])
         else:

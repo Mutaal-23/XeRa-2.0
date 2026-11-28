@@ -8,8 +8,9 @@ appear in logs or reprs.
 from __future__ import annotations
 
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _SERVER_DIR = Path(__file__).resolve().parents[1]
@@ -25,6 +26,8 @@ class Settings(BaseSettings):
     env: str = "development"
     # Serve the built UI from the same process when app/dist exists.
     serve_ui: bool = True
+    # Schedules and prompt context follow the owner, not the server's UTC clock.
+    timezone: str = "Asia/Karachi"
 
     # Data. Absolute so the server and scripts are location-independent.
     data_dir: str = str(_DATA_DIR)
@@ -116,6 +119,12 @@ class Settings(BaseSettings):
     camera_device: str = "/dev/video0"
     pollinations_base: str = "https://image.pollinations.ai/prompt"
     approval_ttl_seconds: int = 300
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        ZoneInfo(value)
+        return value
 
     @property
     def gemini_key(self) -> str:

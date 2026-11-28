@@ -29,6 +29,7 @@ def test_hera_plan_includes_facts_and_recall() -> None:
     assert "What you know about the user" in _system(plan)
     assert "city: Lahore" in _system(plan)
     assert "Relevant memory" in _user(plan)
+    assert "Current owner-local time:" in _system(plan)
 
 
 def test_intern_plan_leaks_nothing_personal() -> None:
