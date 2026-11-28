@@ -83,6 +83,12 @@ audit(id, ts, actor, action, subject, prev_hash, hash)   -- hash-chained
 | nightly | off-peak, behind a cursor | extracted facts and events |
 | correction | "that's wrong" | old fact retired, new one written |
 
+Explicit requests are handled deterministically before inference: common facts
+are written immediately, conflicting values are retired, and credential-like
+content is rejected. Keyword and semantic recall return owner-local dates and
+are scoped to the speaking agent. A new Hera chat receives a compact dated
+summary of earlier sessions; reopening a chat restores its full transcript.
+
 ### Honesty rules
 
 - Never claim a memory she does not have.

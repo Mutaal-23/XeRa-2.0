@@ -17,7 +17,7 @@ import re
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 GENESIS = hashlib.sha256(b"xera-genesis").hexdigest()
@@ -29,6 +29,18 @@ _STOPWORDS = {
     "did", "does", "doing", "about", "your", "you", "its", "his", "her", "our",
     "out", "get", "got", "will", "would", "could", "should", "can", "just",
 }
+
+
+def _date_prefix(raw: str) -> str:
+    """Format a stored UTC timestamp as the owner's local calendar date."""
+    from hera.clock import as_utc, owner_timezone
+
+    try:
+        stamp = datetime.fromisoformat(raw)
+        local = as_utc(stamp).astimezone(owner_timezone())
+        return local.date().isoformat()
+    except (TypeError, ValueError):
+        return "undated"
 
 _SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -141,6 +153,7 @@ class Fact:
     value: str
     source: str
     confidence: float
+    valid_from: str = ""
 
 
 class MemoryStore:
@@ -264,14 +277,14 @@ class MemoryStore:
     def current_facts(self, entity_id: int) -> list[Fact]:
         rows = self.conn.execute(
             """
-            SELECT id, attribute, value, source, confidence FROM facts
+            SELECT id, attribute, value, source, confidence, valid_from FROM facts
             WHERE entity_id = ? AND valid_to IS NULL
             ORDER BY id
             """,
             (entity_id,),
         ).fetchall()
         return [
-            Fact(r["id"], r["attribute"], r["value"], r["source"], r["confidence"])
+            Fact(r["id"], r["attribute"], r["value"], r["source"], r["confidence"], r["valid_from"])
             for r in rows
         ]
 
@@ -285,6 +298,35 @@ class MemoryStore:
             (entity_id, attribute, value),
         ).fetchone()
         return row is not None
+
+    def set_current_fact(
+        self,
+        entity_id: int,
+        attribute: str,
+        value: str,
+        *,
+        source: str = "explicit",
+        confidence: float = 1.0,
+    ) -> tuple[int, bool]:
+        """Write one current value for an attribute, retiring conflicts."""
+        attribute = re.sub(r"\s+", " ", attribute.strip().lower())
+        value = value.strip()
+        if not attribute or not value:
+            raise ValueError("attribute and value are required")
+        rows = self.conn.execute(
+            """
+            SELECT id, value FROM facts
+            WHERE entity_id = ? AND lower(attribute) = ? AND valid_to IS NULL
+            ORDER BY id
+            """,
+            (entity_id, attribute),
+        ).fetchall()
+        for row in rows:
+            if row["value"] == value:
+                return row["id"], False
+        for row in rows:
+            self.retire_fact(row["id"])
+        return self.add_fact(entity_id, attribute, value, source, confidence), True
 
     def ensure_entity(self, name: str, kind: str = "person") -> int:
         """Return the canonical id for a name, creating the entity if absent."""
@@ -392,12 +434,8 @@ class MemoryStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def recall(self, question: str, limit: int = 2) -> list[str]:
-        """Keyword recall over the journal, skipping the echo and capping size.
-
-        An entry that contains the question itself is her own answer written a
-        moment ago; feeding it back turns a wrong answer into "evidence".
-        """
+    def recall(self, question: str, limit: int = 2, agent_id: str | None = None) -> list[str]:
+        """Dated keyword recall over the journal, newest matches first."""
         q = question.strip()
         if not q:
             return []
@@ -406,30 +444,29 @@ class MemoryStore:
         if not tokens:
             return []
 
-        # OR the significant words. Order is decided by FTS5 rank-free match,
-        # then trimmed by recency and the echo guard below.
         query = " OR ".join(f'"{t}"' for t in tokens)
+        sql = """
+            SELECT j.entry, j.created_at FROM journal_fts
+            JOIN journal j ON j.id = journal_fts.rowid
+            WHERE journal_fts MATCH ?
+        """
+        params: list[object] = [query]
+        if agent_id:
+            sql += " AND j.agent_id = ?"
+            params.append(agent_id)
+        sql += " ORDER BY j.id DESC LIMIT ?"
+        params.append(limit * 8)
         try:
-            rows = self.conn.execute(
-                """
-                SELECT entry FROM journal_fts
-                WHERE journal_fts MATCH ?
-                ORDER BY rowid DESC LIMIT ?
-                """,
-                (query, limit * 8),
-            ).fetchall()
+            rows = self.conn.execute(sql, params).fetchall()
         except sqlite3.OperationalError:
             rows = []
 
         kept: list[str] = []
         for row in rows:
             entry = row["entry"]
-            if q in entry:
-                # skip the echo: her own answer, not a memory.
-                continue
             if len(entry) > 300:
                 entry = entry[:300] + "…"
-            kept.append(entry)
+            kept.append(f"[{_date_prefix(row['created_at'])}] {entry}")
             if len(kept) == limit:
                 break
         return kept
@@ -458,14 +495,23 @@ class MemoryStore:
         return [{"id": r["id"], "entry": r["entry"]} for r in rows]
 
     def embedding_search(
-        self, vector: list[float], model: str, k: int = 3, min_score: float = 0.25
+        self,
+        vector: list[float],
+        model: str,
+        k: int = 3,
+        min_score: float = 0.25,
+        agent_id: str | None = None,
     ) -> list[str]:
-        """Cosine search over indexed journal entries, highest score first."""
-        rows = self.conn.execute(
-            "SELECT j.entry, e.vector FROM journal_embeddings e "
-            "JOIN journal j ON j.id = e.journal_id WHERE e.model = ?",
-            (model,),
-        ).fetchall()
+        """Dated cosine search over indexed journal entries."""
+        sql = (
+            "SELECT j.entry, j.created_at, e.vector FROM journal_embeddings e "
+            "JOIN journal j ON j.id = e.journal_id WHERE e.model = ?"
+        )
+        params: list[object] = [model]
+        if agent_id:
+            sql += " AND j.agent_id = ?"
+            params.append(agent_id)
+        rows = self.conn.execute(sql, params).fetchall()
         query_norm = math.sqrt(sum(x * x for x in vector)) or 1.0
         scored: list[tuple[float, str]] = []
         for row in rows:
@@ -473,7 +519,10 @@ class MemoryStore:
             denom = query_norm * (math.sqrt(sum(x * x for x in other)) or 1.0)
             score = sum(a * b for a, b in zip(vector, other)) / denom
             if score >= min_score:
-                scored.append((score, row["entry"]))
+                entry = row["entry"]
+                if len(entry) > 300:
+                    entry = entry[:300] + "…"
+                scored.append((score, f"[{_date_prefix(row['created_at'])}] {entry}"))
         scored.sort(key=lambda pair: pair[0], reverse=True)
         return [entry for _, entry in scored[:k]]
 
@@ -559,6 +608,47 @@ class MemoryStore:
             )
         return out
 
+    def previous_session_context(
+        self,
+        current_session_id: str,
+        *,
+        limit: int = 1,
+        max_chars: int = 1200,
+    ) -> str | None:
+        """A compact dated summary of sessions before the current one."""
+        current = self.conn.execute(
+            "SELECT MIN(id) AS first_id FROM messages WHERE session_id = ?",
+            (current_session_id,),
+        ).fetchone()
+        if current is None or current["first_id"] is None:
+            return None
+        rows = self.conn.execute(
+            """
+            SELECT session_id, MAX(id) AS last_id, MAX(created_at) AS last_at
+            FROM messages
+            WHERE session_id != ?
+            GROUP BY session_id
+            HAVING MAX(id) < ?
+            ORDER BY MAX(id) DESC
+            LIMIT ?
+            """,
+            (current_session_id, current["first_id"], limit),
+        ).fetchall()
+        sections: list[str] = []
+        for row in rows:
+            recent = self.recent_messages(row["session_id"], limit=6, agent="hera", max_chars=400)
+            if not recent:
+                continue
+            lines = [f"Previous session ({_date_prefix(row['last_at'])}):"]
+            lines.extend(
+                f"- {'You' if role == 'user' else 'Hera'}: {content}"
+                for role, content in recent
+            )
+            sections.append("\n".join(lines))
+        if not sections:
+            return None
+        return "\n\n".join(sections)[:max_chars]
+
     # -- outbound audit -------------------------------------------------------
 
     def outbound_record(
@@ -595,7 +685,7 @@ class MemoryStore:
     def approval_request(
         self, tool: str, subject: str, *, ttl_seconds: int = 300, actor: str = "user"
     ) -> int:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires = (now + timedelta(seconds=ttl_seconds)).isoformat()
         cur = self.conn.execute(
             "INSERT INTO approvals (tool, subject, status, requested_at, expires_at, actor) "
@@ -617,7 +707,7 @@ class MemoryStore:
         ).fetchone()
         if row is None:
             return None
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         if row["status"] == "pending" and row["expires_at"] and row["expires_at"] < now:
             self.conn.execute(
                 "UPDATE approvals SET status='expired', resolved_at=? WHERE id=?",
@@ -635,7 +725,7 @@ class MemoryStore:
             return None
         if row["status"] != "pending":
             return row["status"]
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         if row["expires_at"] and row["expires_at"] < now:
             self.conn.execute(
                 "UPDATE approvals SET status='expired', resolved_at=? WHERE id=?",

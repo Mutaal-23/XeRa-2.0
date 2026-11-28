@@ -22,12 +22,14 @@ class FakeLane:
         self.brief = brief
         self.complete_calls: list[list] = []
         self.streamed: list[str] = []
+        self.messages: list[list] = []
 
     def complete(self, messages, *, reasoning_effort=None, max_tokens=None) -> Completion:
         self.complete_calls.append(messages)
         return Completion(model=self.model, content=self.brief)
 
     async def astream(self, messages, *, reasoning_effort=None):
+        self.messages.append(messages)
         for chunk in ("Hello", " world"):
             self.streamed.append(chunk)
             yield chunk
@@ -152,6 +154,35 @@ def test_missing_voice_degrades_to_brain(monkeypatch) -> None:
     assert len(brain.complete_calls) == 0
     assert brain.streamed == ["Hello", " world"]
     assert m.recent_messages("ses_z", agent="hera")[-1] == ("assistant", "Hello world")
+
+
+def test_explicit_memory_is_written_before_the_turn(monkeypatch) -> None:
+    voice = FakeLane("voice")
+    body = TurnRequest(
+        session_id="ses_memory",
+        text="Remember that my favorite color is green.",
+        agent="hera",
+    )
+    m, _ = _run_turn(body, Mode.NORMAL, "low", monkeypatch, FakeLane("brain"), voice)
+    assert [(fact.attribute, fact.value) for fact in m.profile("user")] == [
+        ("favorite color", "green")
+    ]
+    assert "favorite color: green" in voice.messages[0][0].content
+
+
+def test_new_session_receives_previous_session_context(monkeypatch) -> None:
+    voice = FakeLane("voice")
+    body = TurnRequest(session_id="ses_current", text="What did I choose?", agent="hera")
+    m = _memory_with_user()
+    m.message_add("ses_old", "user", "user", "I chose the blue dress yesterday.")
+    m.message_add("ses_old", "hera", "assistant", "Noted.")
+    monkeypatch.setattr("hera.api.turns._lane_ready", lambda agent: voice)
+
+    asyncio.run(_run(body, Mode.NORMAL, "low", m, load_persona(), "turn_ctx", Recorder().publish))
+
+    system = voice.messages[0][0].content
+    assert "Previous conversation context" in system
+    assert "blue dress" in system
 
 
 def test_turn_stream_starts_with_thinking_status(monkeypatch) -> None:

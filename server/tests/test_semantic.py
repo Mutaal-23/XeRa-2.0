@@ -37,6 +37,21 @@ def test_semantic_recall_finds_meaning() -> None:
 
     hits = recall(memory, embedder, "a dark roast coffee", k=1, min_score=0.0)
     assert hits and "coffee" in hits[0]
+    assert hits[0].startswith("[")
+
+
+def test_semantic_recall_is_scoped_by_agent() -> None:
+    memory = MemoryStore(":memory:")
+    memory.journal_add("Hera likes the blue dress", agent_id="hera")
+    memory.journal_add("Xeno likes the deploy script", agent_id="xeno")
+    embedder = FakeEmbedder()
+    index_pending(memory, embedder)
+
+    hera = recall(memory, embedder, "blue dress", agent_id="hera", min_score=0.0)
+    xeno = recall(memory, embedder, "deploy script", agent_id="xeno", min_score=0.0)
+    assert any("blue dress" in hit for hit in hera)
+    assert all("deploy script" not in hit for hit in hera)
+    assert any("deploy script" in hit for hit in xeno)
 
 
 def test_recall_empty_query_and_min_score() -> None:

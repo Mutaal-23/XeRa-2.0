@@ -81,14 +81,14 @@ def extract_facts(
     entity = memory.ensure_entity("user")
     written = 0
     for fact in facts:
-        if not memory.has_current_fact(entity, fact["attribute"], fact["value"]):
-            memory.add_fact(
-                entity,
-                fact["attribute"],
-                fact["value"],
-                source="nightly",
-                confidence=0.7,
-            )
+        _, changed = memory.set_current_fact(
+            entity,
+            fact["attribute"],
+            fact["value"],
+            source="nightly",
+            confidence=0.7,
+        )
+        if changed:
             memory.audit_append("nightly", "fact.add", f"{fact['attribute']}={fact['value']}")
             written += 1
 

@@ -3,6 +3,7 @@ import {
   createSession,
   getAvatar,
   getHealth,
+  getHistory,
   getVoices,
   listSessions,
   type Health,
@@ -94,28 +95,44 @@ export function App() {
     let cancelled = false;
     async function boot() {
       try {
-        const [status, created, avatarInfo] = await Promise.all([
+        const [status, avatarInfo] = await Promise.all([
           getHealth(),
-          createSession(),
           getAvatar(),
         ]);
         if (cancelled) return;
+        let active: SessionInfo;
+        const savedSession = localStorage.getItem("xera-active-session");
+        if (savedSession) {
+          try {
+            await getHistory(savedSession);
+            active = { session_id: savedSession, created_at: "", client: "web", runtime: "none" };
+          } catch {
+            active = await createSession();
+          }
+        } else {
+          active = await createSession();
+        }
+        if (cancelled) return;
         setHealth(status);
         void getVoices().then(({ voices: options }) => setVoices(options)).catch(() => undefined);
-        setSession(created);
+        setSession(active);
         setVrmUrl(avatarInfo.url);
-        setChats([{ id: created.session_id, title: "New Chat" }]);
+        setChats([{ id: active.session_id, title: "Current Chat" }]);
 
         // Past conversations live on the server; restore them beside the new one.
         try {
           const { sessions } = await listSessions();
           if (cancelled) return;
           setChats((prev) => {
+            const activeTitle = sessions.find((entry) => entry.session_id === active.session_id)?.title;
             const known = new Set(prev.map((chat) => chat.id));
             const restored = sessions
               .filter((entry) => !known.has(entry.session_id))
               .map((entry) => ({ id: entry.session_id, title: entry.title }));
-            return [...prev, ...restored];
+            const current = activeTitle
+              ? prev.map((chat) => chat.id === active.session_id ? { ...chat, title: activeTitle } : chat)
+              : prev;
+            return [...current, ...restored];
           });
         } catch {
           // History is a convenience; a failure must not block a new chat.
@@ -158,6 +175,10 @@ export function App() {
   useEffect(() => {
     localStorage.setItem("xera-voices", JSON.stringify(selectedVoices));
   }, [selectedVoices]);
+
+  useEffect(() => {
+    if (session) localStorage.setItem("xera-active-session", session.session_id);
+  }, [session]);
 
   useEffect(() => {
     if (timeline.outfitUrl && timeline.outfitAgent === agent) setVrmUrl(timeline.outfitUrl);

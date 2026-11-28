@@ -29,10 +29,17 @@ def recall(
     query: str,
     k: int = 3,
     min_score: float = 0.25,
+    agent_id: str | None = None,
 ) -> list[str]:
-    """Return journal entries closest in meaning to ``query``."""
+    """Return dated journal entries closest in meaning to ``query``."""
     text = query.strip()
     if not text:
         return []
     vector = embedder.embed([text])[0]
-    return memory.embedding_search(vector, embedder.model, k=k, min_score=min_score)
+    return memory.embedding_search(
+        vector,
+        embedder.model,
+        k=k,
+        min_score=min_score,
+        agent_id=agent_id,
+    )

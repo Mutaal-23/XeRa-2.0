@@ -90,3 +90,17 @@ def test_extract_skips_duplicate_facts() -> None:
 
     assert result.written == 0
     assert len(m.current_facts(entity)) == 1
+
+
+def test_extract_retires_conflicting_fact_values() -> None:
+    m = _store_with_journal()
+    entity = m.ensure_entity("user")
+    m.add_fact(entity, "city", "Lahore", source="explicit")
+    provider = FakeProvider('[{"attribute": "city", "value": "Islamabad"}]')
+
+    result = extract_facts(m, provider)
+
+    assert result.written == 1
+    assert [(fact.value, fact.source) for fact in m.current_facts(entity)] == [
+        ("Islamabad", "nightly")
+    ]

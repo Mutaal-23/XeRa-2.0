@@ -136,6 +136,7 @@ def build_plan(
     extra_recall: list[str] | None = None,
     concise: bool = False,
     outfit: str | None = None,
+    previous_session: str | None = None,
 ) -> TurnPlan:
     """Plan a turn: persona + profile in the system, recall and history in the turn.
 
@@ -171,9 +172,15 @@ def build_plan(
             )
             system = f"{system}\n\n{block}"
 
+    if scope == _FULL and previous_session:
+        system = (
+            f"{system}\n\nPrevious conversation context (dated; use only when relevant):\n"
+            f"{previous_session}"
+        )
+
     user = question
     if scope in (_FULL, _TASK):
-        recalled = memory.recall(question)
+        recalled = memory.recall(question, agent_id=agent)
         if extra_recall:
             recalled = list(recalled) + [e for e in extra_recall if e not in recalled]
         if recalled:

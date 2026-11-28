@@ -23,7 +23,7 @@ def test_facts_are_retired_not_edited() -> None:
     eid = m.add_entity("user")
     first = m.add_fact(eid, "city", "Lahore")
     m.retire_fact(first)
-    second = m.add_fact(eid, "city", "Islamabad")
+    m.add_fact(eid, "city", "Islamabad")
 
     facts = m.current_facts(eid)
     assert [f.value for f in facts] == ["Islamabad"]
@@ -49,18 +49,26 @@ def test_profile_resolves_through_alias() -> None:
     assert [f.attribute for f in m.profile("user")] == ["allergy"]
 
 
-def test_recall_finds_relevant_and_skips_echo() -> None:
+def test_recall_finds_relevant_and_keeps_repeated_questions() -> None:
     m = store()
     m.journal_add("We decided to use Cloudflare for images.")
-    m.journal_add("Mutaal asked what we decided about images.")
-    # This entry contains the question itself — it is her echo and must not
-    # come back as evidence.
-    m.journal_add("what did we decide about images")
+    m.journal_add("what did we decide about images — Cloudflare.")
     m.journal_add("Mutaal mentioned his sister is visiting.")
 
     hits = m.recall("what did we decide about images")
     assert any("Cloudflare" in h for h in hits)
-    assert all("what did we decide about images" not in h for h in hits)
+    assert all(h.startswith("[") for h in hits)
+    assert any("what did we decide about images" in h for h in hits)
+
+
+def test_recall_is_scoped_by_agent() -> None:
+    m = store()
+    m.journal_add("Hera remembered the blue dress.", agent_id="hera")
+    m.journal_add("Xeno remembered the deploy port.", agent_id="xeno")
+
+    assert "blue dress" in " ".join(m.recall("dress", agent_id="hera"))
+    assert "deploy port" not in " ".join(m.recall("dress", agent_id="hera"))
+    assert "deploy port" in " ".join(m.recall("deploy", agent_id="xeno"))
 
 
 def test_outbound_record_hashes_question() -> None:
@@ -112,3 +120,33 @@ def test_recent_messages_trims_to_limit_and_chars() -> None:
 
     m.message_add("s1", "user", "user", "x" * 5000)
     assert len(m.recent_messages("s1", limit=1, agent="hera")[0][1]) == 2000
+
+
+def test_set_current_fact_retires_conflicts_and_deduplicates() -> None:
+    m = store()
+    entity = m.ensure_entity("user")
+    first, changed = m.set_current_fact(entity, "City", "Lahore")
+    assert changed is True
+    same, changed = m.set_current_fact(entity, "city", "Lahore")
+    assert changed is False
+    assert same == first
+    second, changed = m.set_current_fact(entity, "city", "Islamabad")
+    assert changed is True
+    assert [fact.value for fact in m.current_facts(entity)] == ["Islamabad"]
+    rows = m.conn.execute("SELECT id, valid_to FROM facts ORDER BY id").fetchall()
+    assert rows[0]["valid_to"] is not None
+    assert rows[1]["id"] == second and rows[1]["valid_to"] is None
+
+
+def test_previous_session_context_is_dated_and_excludes_current_and_future() -> None:
+    m = store()
+    m.message_add("old", "user", "user", "Yesterday I chose the blue dress.")
+    m.message_add("old", "hera", "assistant", "Noted.")
+    m.message_add("current", "user", "user", "What did I choose?")
+    m.message_add("future", "user", "user", "This belongs to a later chat.")
+
+    context = m.previous_session_context("current")
+    assert context is not None
+    assert "Previous session (" in context
+    assert "blue dress" in context
+    assert "later chat" not in context

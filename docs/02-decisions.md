@@ -288,6 +288,17 @@ allow only HTTP(S) on ports 80/443, reject private/local/reserved DNS answers,
 and revalidate every redirect. Search and fetched content are marked untrusted
 so page instructions cannot become agent instructions.
 
+**D-049 — Memory writes are immediate and continuity is dated.** Explicit
+“remember …” requests are parsed deterministically before the model runs;
+credential-like content is rejected, structured facts retire conflicting values,
+and unstructured notes enter the journal immediately. Nightly extraction uses
+the same one-current-value rule. Keyword and semantic recall include owner-local
+dates and are scoped by agent, so Xeno cannot read Hera's journal. One local
+embedder is cached process-wide. New Hera chats receive a compact dated summary
+of earlier sessions, while reopened chats keep their full transcript. The web
+client persists and restores its active session instead of creating a new chat
+on every load.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

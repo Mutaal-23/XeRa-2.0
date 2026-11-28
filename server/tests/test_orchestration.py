@@ -44,11 +44,13 @@ def test_intern_plan_leaks_nothing_personal() -> None:
 
 def test_xeno_plan_gets_recall_but_not_facts() -> None:
     m = _memory_with_user()
+    m.journal_add("Xeno noted the images endpoint is ready.", agent_id="xeno")
     plan = build_plan(
         question="what did we decide about images", persona=persona, memory=m, agent="xeno"
     )
     assert "What you know about the user" not in _system(plan)
     assert "Relevant memory" in _user(plan)
+    assert "Cloudflare" not in _user(plan)
 
 
 def test_history_is_injected_in_order() -> None:
@@ -57,6 +59,20 @@ def test_history_is_injected_in_order() -> None:
     plan = build_plan(question="again", persona=persona, memory=m, history=history)
     roles = [msg.role for msg in plan.messages]
     assert roles == ["system", "user", "assistant", "user", "user"]
+
+
+def test_previous_session_context_is_injected_only_for_hera() -> None:
+    m = _memory_with_user()
+    context = "Previous session (2026-11-27):\n- You: I chose the blue dress."
+    hera = build_plan(
+        question="what did I choose", persona=persona, memory=m, previous_session=context
+    )
+    xeno = build_plan(
+        question="what did I choose", persona=persona, memory=m, agent="xeno",
+        previous_session=context,
+    )
+    assert context in _system(hera)
+    assert context not in _system(xeno)
 
 
 def test_tool_schema_is_only_injected_for_action_like_requests() -> None:
