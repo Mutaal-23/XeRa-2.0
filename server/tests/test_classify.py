@@ -24,6 +24,8 @@ def test_tool_context_only_for_action_like_requests() -> None:
     assert needs_tool_context("wear your red dress")
     assert needs_tool_context("pose with a wave")
     assert needs_tool_context("generate a picture of yourself")
+    assert needs_tool_context("search the web for Project Kyndred")
+    assert needs_tool_context("read this link https://example.com")
     assert not needs_tool_context("what is an image?")
     assert not needs_tool_context("I like your wave")
 

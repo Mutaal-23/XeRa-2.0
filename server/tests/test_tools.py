@@ -114,7 +114,10 @@ def test_list_tools_endpoint() -> None:
     r = client.get("/api/v1/tools")
     assert r.status_code == 200
     names = {t["name"] for t in r.json()["tools"]}
-    assert {"screen.read", "camera.capture", "image.generate"} <= names
+    assert {"screen.read", "camera.capture", "image.generate", "web.search", "web.fetch"} <= names
+    web_tools = {t["name"]: t for t in r.json()["tools"] if t["name"].startswith("web.")}
+    assert web_tools["web.search"]["permissions"] == ["network"]
+    assert web_tools["web.fetch"]["requires_approval"] is False
 
 
 def test_run_no_approval_tool_endpoint(monkeypatch) -> None:

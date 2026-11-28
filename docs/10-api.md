@@ -98,6 +98,14 @@ Every event carries `type`, `session_id`, `seq`, `ts`. Turn events carry
 `turn_id`. A consumer drops events whose `turn_id` is stale (an interrupted
 turn). See `contracts/events.schema.json` for the full type list.
 
+## Web tools
+
+`POST /api/v1/tools/web.search/run` accepts `{"args":{"query":"…","limit":3}}`.
+It returns numbered public sources. `POST /api/v1/tools/web.fetch/run` accepts
+`{"args":{"url":"https://…"}}` and returns extracted text plus the final source
+URL. Both declare `network` permission, require no approval, and block private
+or local destinations.
+
 ## Rules
 
 - The client renders and captures; behaviour lives on the server.

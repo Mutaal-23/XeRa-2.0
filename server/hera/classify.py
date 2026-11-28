@@ -33,6 +33,9 @@ _TOOL_HINTS = [
     "generate an image", "generate a picture", "draw ", "take a picture",
     "take a selfie", "screenshot", "read my screen", "look at my screen", "open camera",
     "edit the code", "change the code", "run the tests", "list files",
+    "search the web", "search internet", "look up", "browse", "fetch ",
+    "read this link", "open this url", "latest news", "latest version",
+    "current price", "weather", "who won", "http://", "https://",
 ]
 
 _COMPLEX = [

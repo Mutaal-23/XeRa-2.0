@@ -115,9 +115,14 @@ class Settings(BaseSettings):
     ocr_lang: str = "eng"
     capture_timeout: float = 15.0  # seconds; a portal prompt must not hang us
 
-    # Tools: camera capture and free image generation (Pollinations).
+    # Tools: camera capture, free image generation and public web access.
     camera_device: str = "/dev/video0"
     pollinations_base: str = "https://image.pollinations.ai/prompt"
+    web_timeout: float = 15.0
+    web_max_bytes: int = 2_000_000
+    web_max_redirects: int = 3
+    web_max_results: int = 5
+    web_max_text_chars: int = 6000
     approval_ttl_seconds: int = 300
 
     @field_validator("timezone")

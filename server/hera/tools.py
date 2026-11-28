@@ -152,6 +152,7 @@ def register_builtin() -> None:
     from hera.images import generate
     from hera.media import save_bytes
     from hera.perception import read_screen
+    from hera.web import fetch_page, search_web
 
     async def screen_read(args: dict) -> dict:
         text = await asyncio.to_thread(read_screen, args.get("region"))
@@ -169,6 +170,12 @@ def register_builtin() -> None:
         png = await asyncio.to_thread(generate, prompt)
         path = save_bytes(png, "images", "png")
         return {"path": path, "bytes": len(png)}
+
+    async def web_search(args: dict) -> dict:
+        return await search_web(str(args.get("query", "")), limit=args.get("limit"))
+
+    async def web_fetch(args: dict) -> dict:
+        return await fetch_page(str(args.get("url", "")))
 
     register(Tool(
         "screen.read",
@@ -190,6 +197,25 @@ def register_builtin() -> None:
         frozenset({"network", "change"}),
         requires_approval=True,
         run=image_generate,
+    ))
+    register(Tool(
+        "web.search",
+        "Search the public web with DuckDuckGo. The query leaves this machine; never include secrets or private data. Returns numbered source URLs and snippets to cite.",
+        frozenset({"network"}),
+        requires_approval=False,
+        args_schema={
+            "query": {"type": "string", "description": "public search query"},
+            "limit": {"type": "integer", "description": "optional result count, maximum 5"},
+        },
+        run=web_search,
+    ))
+    register(Tool(
+        "web.fetch",
+        "Fetch a public http(s) page as text. The URL is requested externally; private and local addresses are blocked. Cite the returned source URL.",
+        frozenset({"network"}),
+        requires_approval=False,
+        args_schema={"url": {"type": "string", "description": "public http or https URL"}},
+        run=web_fetch,
     ))
 
     # --- Self-modification: Hera can read and change her own code -----------

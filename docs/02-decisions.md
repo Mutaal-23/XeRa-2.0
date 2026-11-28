@@ -279,6 +279,15 @@ web…” or “Generating your image…”. Tool-specific status is emitted bef
 execution and returns to thinking before the follow-up answer. Raw tool-call
 JSON is buffered rather than streamed into the chat.
 
+**D-048 — Public web access is key-free and guarded.** `web.search` uses the
+DuckDuckGo HTML endpoint and returns numbered source URLs and snippets;
+`web.fetch` extracts readable text from public HTML, XML, JSON or plain text.
+Both are network-permission tools without per-search approval. Requests use no
+credentials, cookies or environment proxies, enforce time/size/redirect limits,
+allow only HTTP(S) on ports 80/443, reject private/local/reserved DNS answers,
+and revalidate every redirect. Search and fetched content are marked untrusted
+so page instructions cannot become agent instructions.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the
