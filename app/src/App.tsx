@@ -6,11 +6,12 @@ import {
   getHistory,
   getVoices,
   listSessions,
+  reportBehaviorFact,
   type Health,
   type SessionInfo,
   type VoiceOption,
 } from "./lib/api";
-import { enqueueSpeech, stopSpeech, setMuted as setSpeechMuted } from "./lib/speech";
+import { enqueueSpeech, setSpeechReporter, stopSpeech, setMuted as setSpeechMuted } from "./lib/speech";
 import { useTimeline } from "./lib/useTimeline";
 import { ChatPanel, type Companion } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
@@ -45,6 +46,8 @@ function sentenceEnd(text: string): number {
 }
 
 const AVATAR_WINDOW = new URLSearchParams(window.location.search).get("avatar") === "1";
+const REQUESTED_SESSION = new URLSearchParams(window.location.search).get("session_id");
+const REQUESTED_AGENT = new URLSearchParams(window.location.search).get("agent") === "xeno" ? "xeno" : "hera";
 
 const TITLES: Record<Exclude<Section, "chat">, string> = {
   memory: "Memory",
@@ -74,7 +77,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [avatarOnly, setAvatarOnly] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [agent, setAgent] = useState<Companion>("hera");
+  const [agent, setAgent] = useState<Companion>(REQUESTED_AGENT);
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [selectedVoices, setSelectedVoices] = useState<Record<Companion, string>>(() => {
     try {
@@ -97,11 +100,11 @@ export function App() {
       try {
         const [status, avatarInfo] = await Promise.all([
           getHealth(),
-          getAvatar(),
+          getAvatar(REQUESTED_AGENT),
         ]);
         if (cancelled) return;
         let active: SessionInfo;
-        const savedSession = localStorage.getItem("xera-active-session");
+        const savedSession = REQUESTED_SESSION || localStorage.getItem("xera-active-session");
         if (savedSession) {
           try {
             await getHistory(savedSession);
@@ -181,6 +184,17 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
+    if (!session || AVATAR_WINDOW) {
+      setSpeechReporter(null);
+      return;
+    }
+    setSpeechReporter((fact) => {
+      void reportBehaviorFact(session.session_id, fact, agent).catch(() => undefined);
+    });
+    return () => setSpeechReporter(null);
+  }, [session, agent]);
+
+  useEffect(() => {
     if (timeline.outfitUrl && timeline.outfitAgent === agent) setVrmUrl(timeline.outfitUrl);
   }, [timeline.outfitUrl, timeline.outfitAgent, agent]);
 
@@ -188,10 +202,19 @@ export function App() {
   const noticed = useRef<Set<number>>(new Set());
   const [listening, setListening] = useState(false);
 
+  useEffect(() => {
+    if (!session || AVATAR_WINDOW) return;
+    void reportBehaviorFact(
+      session.session_id,
+      listening ? "listening" : "not_listening",
+      agent,
+    ).catch(() => undefined);
+  }, [listening, session, agent]);
+
   // Speak sentence by sentence as tokens arrive: the first finished sentence
   // starts playing while the rest is still being generated.
   useEffect(() => {
-    if (muted) return;
+    if (muted || AVATAR_WINDOW) return;
     const live = new Map(streams.current);
     for (const turn of timeline.turns) {
       if (!turn.text) continue;
@@ -218,7 +241,7 @@ export function App() {
     for (const reminder of timeline.reminders) {
       if (noticed.current.has(reminder.id)) continue;
       noticed.current.add(reminder.id);
-      if (!muted) enqueueSpeech(reminder.text, activeVoice);
+      if (!muted && !AVATAR_WINDOW) enqueueSpeech(reminder.text, activeVoice);
     }
   }, [timeline.reminders, muted, activeVoice]);
 
@@ -306,8 +329,8 @@ export function App() {
       <div className="app-avatar-window">
         {probe ? <pre className="avatar-probe">{probe}</pre> : null}
         <Presence
-          state={listening ? "listening" : timeline.state}
-          emotion={listening ? "curious" : timeline.emotion}
+          state={timeline.state}
+          emotion={timeline.emotion}
           gesture={timeline.gesture}
           connected={timeline.connected}
           health={health}
@@ -315,6 +338,7 @@ export function App() {
           name={agent === "xeno" ? "Xeno" : "Hera"}
           agent={agent}
           voice={activeVoice}
+          sessionId={session?.session_id ?? null}
           zoom={zoom}
           muted={muted}
           onToggleMute={toggleMuted}
@@ -425,8 +449,8 @@ export function App() {
       ) : null}
 
       <Presence
-        state={listening ? "listening" : timeline.state}
-        emotion={listening ? "curious" : timeline.emotion}
+        state={timeline.state}
+        emotion={timeline.emotion}
         gesture={timeline.gesture}
         connected={timeline.connected}
         health={health}
@@ -434,6 +458,7 @@ export function App() {
         name={agent === "xeno" ? "Xeno" : "Hera"}
         agent={agent}
         voice={activeVoice}
+        sessionId={session?.session_id ?? null}
         zoom={zoom}
         muted={muted}
         onToggleMute={toggleMuted}

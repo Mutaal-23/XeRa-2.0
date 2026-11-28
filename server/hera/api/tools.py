@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from hera.behavior import director
 from hera.events import EventType, bus
 from hera.lanes import build as build_lane
 from hera.llm import Message
@@ -23,7 +24,7 @@ from hera.memory import MemoryStore
 from hera.orchestration import TurnPlan, run_turn, tool_status
 from hera.persona import Mode
 from hera.state import get_memory
-from hera.tools import all_tools, register_builtin, run_tool
+from hera.tools import all_tools, register_builtin, run_tool, set_tool_enabled
 from hera.tools import get as get_tool
 
 log = logging.getLogger("hera.tools")
@@ -39,6 +40,10 @@ class RunTool(BaseModel):
     approval_id: int | None = None
 
 
+class SetToolEnabled(BaseModel):
+    enabled: bool
+
+
 class ResolveApproval(BaseModel):
     decision: str  # approve | deny
 
@@ -46,6 +51,16 @@ class ResolveApproval(BaseModel):
 @router.get("/tools")
 def list_tools() -> dict:
     return {"tools": [t.public() for t in all_tools()]}
+
+
+@router.post("/tools/{name}/enable")
+def set_tool_enabled_endpoint(name: str, body: SetToolEnabled) -> dict:
+    try:
+        tool = set_tool_enabled(name, body.enabled)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"unknown tool: {name}") from None
+    get_memory().audit_append("user", "tool.enabled", f"{name}={body.enabled}")
+    return tool.public()
 
 
 @router.post("/tools/{name}/run")
@@ -130,10 +145,22 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
     frames: asyncio.Queue[str | None] = asyncio.Queue()
 
     async def publish(event_type: EventType, payload: dict) -> None:
+        agent = pending.get("agent", "hera")
+        decisions = director.observe(session_id, agent, event_type, payload)
         event = await bus.publish(event_type, session_id, payload, turn_id=turn_id)
         await frames.put(
             f"event: {event.type.value}\ndata: {event.to_json()}\n\n"
         )
+        for decision in decisions:
+            derived = await bus.publish(
+                decision.event_type,
+                session_id,
+                decision.payload,
+                turn_id=turn_id,
+            )
+            await frames.put(
+                f"event: {derived.type.value}\ndata: {derived.to_json()}\n\n"
+            )
 
     async def stream() -> AsyncIterator[str]:
         await publish(EventType.TURN_CLEARED, {})

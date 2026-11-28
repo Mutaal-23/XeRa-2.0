@@ -314,6 +314,28 @@ errors. When it fails, XeRa queues the same prompt on AI Horde's anonymous free
 service and polls with a bounded timeout. No image-provider key or paid credit
 is introduced, and provider errors never echo the prompt into logs.
 
+**D-052 — Tool governance is validated, enableable and fully audited.** Tool
+arguments are checked against their declared JSON-like schema before approval
+or execution. Registered tools can be disabled through the API, and disabled,
+invalid, approval-blocked, failed and successful runs all write audit events.
+This adopts the useful registry pattern without importing another project's
+plugin runtime or unrestricted self-execution.
+
+**D-053 — Avatar behavior is directed by the service.** A pure `BehaviorDirector`
+selects state, emotion and gestures from turn, playback, listening and touch
+facts. Actual speech outranks thinking, thinking outranks listening, and explicit
+emotions temporarily outrank automatic affect. Touch has a server cooldown and
+emits dated behavior events; gesture durations are renderer hints. Web and
+Android report factual transitions, while the existing VRM remains a renderer.
+The mobile avatar WebView is bound to the native session and agent.
+
+**D-054 — Recall uses hybrid ranking instead of concatenation.** FTS BM25 and
+vector cosine candidates are fused with reciprocal-rank fusion, then weighted
+by bounded recency, importance and repetition factors. Exact duplicates collapse
+and MMR selects a diverse final set. Recall runs once per turn, marks only the
+selected rows, and is shared by brain and voice. FTS-only fallback remains when
+embeddings are unavailable; old databases migrate additively without data loss.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

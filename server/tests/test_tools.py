@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from hera.main import app
 from hera.memory import MemoryStore
-from hera.tools import Tool, get, register, run_tool
+from hera.tools import Tool, get, register, run_tool, set_tool_enabled
 
 client = TestClient(app)
 
@@ -26,6 +26,7 @@ def test_tool_public_shape() -> None:
         "permissions": ["read"],
         "requires_approval": False,
         "reversible": True,
+        "enabled": True,
     }
 
 
@@ -37,6 +38,51 @@ def test_gate_runs_no_approval_tool() -> None:
     m = MemoryStore(":memory:")
     r = asyncio.run(run_tool("test.echo", {"k": "v"}, m))
     assert r == {"status": "ok", "tool": "test.echo", "got": "v"}
+
+
+def test_gate_validates_arguments_before_approval() -> None:
+    ran = []
+
+    async def action(args):
+        ran.append(args)
+        return {"done": True}
+
+    register(
+        Tool(
+            "test.validated",
+            "d",
+            frozenset({"change"}),
+            requires_approval=True,
+            args_schema={"required": ["path"], "path": {"type": "string"}},
+            run=action,
+        )
+    )
+    memory = MemoryStore(":memory:")
+    missing = asyncio.run(run_tool("test.validated", {}, memory))
+    wrong = asyncio.run(run_tool("test.validated", {"path": 3}, memory))
+    assert missing["status"] == "invalid"
+    assert wrong["status"] == "invalid"
+    assert ran == []
+    assert memory.approvals_pending() == []
+
+
+def test_disabled_tool_is_blocked_and_audited() -> None:
+    ran = []
+
+    async def action(args):
+        ran.append(args)
+        return {"done": True}
+
+    register(Tool("test.disabled", "d", frozenset({"read"}), requires_approval=False, run=action))
+    set_tool_enabled("test.disabled", False)
+    memory = MemoryStore(":memory:")
+    result = asyncio.run(run_tool("test.disabled", {}, memory))
+    assert result["status"] == "disabled"
+    assert ran == []
+    assert memory.conn.execute(
+        "SELECT 1 FROM audit WHERE action = 'tool.disabled'"
+    ).fetchone()
+    set_tool_enabled("test.disabled", True)
 
 
 def test_media_tool_result_is_recorded_without_exposing_path() -> None:

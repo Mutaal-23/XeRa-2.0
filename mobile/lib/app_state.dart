@@ -79,8 +79,13 @@ class AppState extends ChangeNotifier {
   final List<ChatItem> items = <ChatItem>[];
   final List<SessionSummary> sessions = <SessionSummary>[];
 
-  String get avatarUrl =>
-      '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/?avatar=1';
+  String get avatarUrl {
+    final base = baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    final id = sessionId;
+    if (id == null || id.isEmpty) return '$base/?avatar=1';
+    return '$base/?avatar=1&session_id=${Uri.encodeQueryComponent(id)}'
+        '&agent=${Uri.encodeQueryComponent(agent)}';
+  }
 
   bool get hasConversation => items.isNotEmpty;
 
@@ -409,7 +414,19 @@ class AppState extends ChangeNotifier {
       final player = _player ??= AudioPlayer();
       await player.stop();
       await player.setFilePath(file.path);
-      unawaited(player.play());
+      final sid = sessionId;
+      if (sid != null) {
+        unawaited(api
+            .behaviorFact(sid, 'speech_started', agent: agent)
+            .catchError((_) {}));
+      }
+      unawaited(player.play().then((_) async {
+        if (sid != null) {
+          await api
+              .behaviorFact(sid, 'speech_ended', agent: agent)
+              .catchError((_) {});
+        }
+      }));
     } catch (_) {
       // Voice output is best-effort; never block the conversation.
     }
@@ -436,6 +453,12 @@ class AppState extends ChangeNotifier {
       );
       recording = true;
       error = null;
+      final sid = sessionId;
+      if (sid != null) {
+        unawaited(api
+            .behaviorFact(sid, 'listening', agent: agent)
+            .catchError((_) {}));
+      }
       _notify();
     } catch (e) {
       recording = false;
@@ -447,6 +470,12 @@ class AppState extends ChangeNotifier {
   Future<void> stopRecordingAndTranscribe() async {
     if (!recording) return;
     recording = false;
+    final sid = sessionId;
+    if (sid != null) {
+      unawaited(api
+          .behaviorFact(sid, 'not_listening', agent: agent)
+          .catchError((_) {}));
+    }
     _notify();
     try {
       final path = await _recorder.stop();
@@ -456,6 +485,11 @@ class AppState extends ChangeNotifier {
       final bytes = await file.readAsBytes();
       if (bytes.lengthInBytes < 1200) return; // too short, ignore
       busy = true;
+      if (sid != null) {
+        unawaited(api
+            .behaviorFact(sid, 'transcribing', agent: agent)
+            .catchError((_) {}));
+      }
       _notify();
       final text = await api.transcribe(bytes);
       busy = false;

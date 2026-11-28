@@ -307,10 +307,21 @@ export interface SpeechStatus {
   tts: "ready" | "unavailable";
 }
 
-export function reactToPoke(region: string, agent = "hera"): Promise<{ text: string }> {
+export function reactToPoke(region: string, agent = "hera", sessionId?: string | null): Promise<{ text: string }> {
   return request<{ text: string }>(`${BASE}/reactions`, {
     method: "POST",
-    body: JSON.stringify({ region, agent }),
+    body: JSON.stringify({ region, agent, ...(sessionId ? { session_id: sessionId } : {}) }),
+  });
+}
+
+export function reportBehaviorFact(
+  sessionId: string,
+  fact: "listening" | "not_listening" | "transcribing" | "speech_started" | "speech_ended" | "speech_interrupted",
+  agent = "hera",
+): Promise<{ state: string; emotion: string; agent: string }> {
+  return request(`${BASE}/sessions/${sessionId}/behavior`, {
+    method: "POST",
+    body: JSON.stringify({ fact, agent }),
   });
 }
 

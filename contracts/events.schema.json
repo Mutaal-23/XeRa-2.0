@@ -26,6 +26,7 @@
         "speech.interrupted",
         "emotion.changed",
         "gesture.requested",
+        "touch.detected",
         "image.generated",
         "task.updated",
         "approval.requested",
@@ -141,6 +142,21 @@
             "properties": {
               "emotion": { "type": "string" },
               "intensity": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "touch.detected" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["region"],
+            "properties": {
+              "region": { "enum": ["head", "chest", "arm", "body"] },
+              "agent": { "type": "string" }
             }
           }
         }

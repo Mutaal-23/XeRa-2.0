@@ -1,15 +1,15 @@
-"""Semantic recall: embed the journal, search it by meaning.
-
-Runs beside keyword recall and never replaces it. Both feed the same turn; a
-failure here must never break a conversation, so callers guard it.
-"""
+"""Hybrid memory recall: FTS + vectors, RRF, recency and MMR."""
 
 from __future__ import annotations
 
-from hera.embeddings import LocalEmbedder
-from hera.memory import MemoryStore
+import math
+import re
+from datetime import UTC, datetime
 
-__all__ = ["index_pending", "recall"]
+from hera.embeddings import LocalEmbedder
+from hera.memory import MemoryStore, RecallCandidate
+
+__all__ = ["hybrid_recall", "index_pending", "recall"]
 
 
 def index_pending(memory: MemoryStore, embedder: LocalEmbedder, limit: int = 50) -> int:
@@ -23,6 +23,127 @@ def index_pending(memory: MemoryStore, embedder: LocalEmbedder, limit: int = 50)
     return len(rows)
 
 
+def _cosine(left: list[float], right: list[float]) -> float:
+    if len(left) != len(right) or not left:
+        return 0.0
+    left_norm = math.sqrt(sum(value * value for value in left)) or 1.0
+    right_norm = math.sqrt(sum(value * value for value in right)) or 1.0
+    return sum(a * b for a, b in zip(left, right, strict=True)) / (left_norm * right_norm)
+
+
+def _tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _similarity(left: RecallCandidate, right: RecallCandidate) -> float:
+    if left.vector and right.vector:
+        return max(0.0, _cosine(left.vector, right.vector))
+    a, b = _tokens(left.entry), _tokens(right.entry)
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
+
+
+def _recency(created_at: str, now: datetime) -> float:
+    try:
+        stamp = datetime.fromisoformat(created_at)
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=UTC)
+        age_days = max(0.0, (now - stamp).total_seconds() / 86400)
+    except (TypeError, ValueError):
+        return 1.0
+    return max(0.35, 0.5 ** (age_days / 30))
+
+
+def hybrid_recall(
+    memory: MemoryStore,
+    query: str,
+    *,
+    embedder: LocalEmbedder | None = None,
+    k: int = 3,
+    min_score: float = 0.25,
+    agent_id: str | None = None,
+    now: datetime | None = None,
+) -> list[RecallCandidate]:
+    """Rank a bounded FTS/vector pool with RRF, weights, dedupe and MMR."""
+    text = query.strip()
+    if not text or k <= 0:
+        return []
+    pool = min(100, max(20, k * 8))
+    fts = memory.fts_candidates(text, agent_id=agent_id, limit=pool)
+    vectors: list[RecallCandidate] = []
+    if embedder is not None:
+        try:
+            query_vector = embedder.embed([text])[0]
+            vectors = memory.embedding_candidates(
+                query_vector,
+                embedder.model,
+                k=pool,
+                min_score=min_score,
+                agent_id=agent_id,
+            )
+        except Exception:  # noqa: BLE001 - FTS-only recall is the fallback
+            vectors = []
+
+    rrf: dict[int, float] = {}
+    merged: dict[int, RecallCandidate] = {}
+    for rank, candidate in enumerate(fts, 1):
+        merged[candidate.journal_id] = candidate
+        rrf[candidate.journal_id] = 1.0 / (60 + rank)
+    for rank, candidate in enumerate(vectors, 1):
+        existing = merged.get(candidate.journal_id)
+        if existing is None:
+            merged[candidate.journal_id] = candidate
+        else:
+            existing.vector_score = candidate.vector_score
+            existing.vector = candidate.vector
+        rrf[candidate.journal_id] = rrf.get(candidate.journal_id, 0.0) + 1.0 / (60 + rank)
+
+    if not merged:
+        return []
+    if embedder is not None:
+        hydrated = memory.vectors_for(list(merged), embedder.model)
+        for journal_id, vector in hydrated.items():
+            merged[journal_id].vector = vector
+
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=UTC)
+    adjusted: dict[int, float] = {}
+    for journal_id, candidate in merged.items():
+        recency = _recency(candidate.created_at, current)
+        importance = 0.5 + candidate.importance
+        repetition = max(0.25, 1.0 / (1.0 + 0.20 * max(0, candidate.recall_count - 1)))
+        adjusted[journal_id] = rrf[journal_id] * recency * importance * repetition
+
+    unique: dict[str, RecallCandidate] = {}
+    for candidate in sorted(
+        merged.values(),
+        key=lambda item: (-adjusted[item.journal_id], -item.journal_id),
+    ):
+        key = " ".join(candidate.entry.lower().split())
+        if key not in unique:
+            unique[key] = candidate
+    candidates = list(unique.values())
+    best = max((adjusted[item.journal_id] for item in candidates), default=1.0) or 1.0
+
+    selected: list[RecallCandidate] = []
+    remaining = candidates[:]
+    while remaining and len(selected) < k:
+        def score(candidate: RecallCandidate) -> tuple[float, float, int]:
+            redundancy = max(
+                (_similarity(candidate, chosen) for chosen in selected),
+                default=0.0,
+            )
+            relevance = adjusted[candidate.journal_id] / best
+            return (0.75 * relevance - 0.25 * redundancy, adjusted[candidate.journal_id], candidate.journal_id)
+
+        chosen = max(remaining, key=score)
+        selected.append(chosen)
+        remaining.remove(chosen)
+    return selected
+
+
 def recall(
     memory: MemoryStore,
     embedder: LocalEmbedder,
@@ -31,15 +152,15 @@ def recall(
     min_score: float = 0.25,
     agent_id: str | None = None,
 ) -> list[str]:
-    """Return dated journal entries closest in meaning to ``query``."""
-    text = query.strip()
-    if not text:
-        return []
-    vector = embedder.embed([text])[0]
-    return memory.embedding_search(
-        vector,
-        embedder.model,
-        k=k,
-        min_score=min_score,
-        agent_id=agent_id,
-    )
+    """Compatibility wrapper returning dated hybrid-recall strings."""
+    return [
+        memory.format_recall(candidate)
+        for candidate in hybrid_recall(
+            memory,
+            query,
+            embedder=embedder,
+            k=k,
+            min_score=min_score,
+            agent_id=agent_id,
+        )
+    ]

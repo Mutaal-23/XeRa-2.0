@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL DEFAULT 'hera',
     entry TEXT NOT NULL,
+    importance REAL NOT NULL DEFAULT 0.5 CHECK(importance BETWEEN 0 AND 1),
+    recall_count INTEGER NOT NULL DEFAULT 0 CHECK(recall_count >= 0),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -166,6 +168,19 @@ class Fact:
     valid_from: str = ""
 
 
+@dataclass
+class RecallCandidate:
+    journal_id: int
+    agent_id: str
+    entry: str
+    created_at: str
+    importance: float = 0.5
+    recall_count: int = 0
+    fts_score: float | None = None
+    vector_score: float | None = None
+    vector: list[float] | None = None
+
+
 class MemoryStore:
     """SQLite-backed memory.
 
@@ -190,6 +205,15 @@ class MemoryStore:
         conn = sqlite3.connect(self._path, check_same_thread=False, timeout=10)
         conn.row_factory = sqlite3.Row
         conn.executescript(_SCHEMA)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(journal)")}
+        if "importance" not in columns:
+            conn.execute("ALTER TABLE journal ADD COLUMN importance REAL NOT NULL DEFAULT 0.5")
+        if "recall_count" not in columns:
+            conn.execute("ALTER TABLE journal ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0")
+        conn.execute(
+            "UPDATE journal SET importance = 1.0 "
+            "WHERE importance = 0.5 AND entry LIKE 'explicit memory:%'"
+        )
         conn.commit()
         return conn
 
@@ -456,9 +480,11 @@ class MemoryStore:
 
     # -- journal and recall ----------------------------------------------------
 
-    def journal_add(self, entry: str, agent_id: str = "hera") -> int:
+    def journal_add(self, entry: str, agent_id: str = "hera", *, importance: float = 0.5) -> int:
+        importance = max(0.0, min(1.0, float(importance)))
         cur = self.conn.execute(
-            "INSERT INTO journal (agent_id, entry) VALUES (?, ?)", (agent_id, entry)
+            "INSERT INTO journal (agent_id, entry, importance) VALUES (?, ?, ?)",
+            (agent_id, entry, importance),
         )
         # Keep the FTS index in step with the single write path.
         self.conn.execute("INSERT INTO journal_fts (entry) VALUES (?)", (entry,))
@@ -479,19 +505,28 @@ class MemoryStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def recall(self, question: str, limit: int = 2, agent_id: str | None = None) -> list[str]:
-        """Dated keyword recall over the journal, newest matches first."""
-        q = question.strip()
-        if not q:
-            return []
+    @staticmethod
+    def format_recall(candidate: RecallCandidate) -> str:
+        entry = candidate.entry
+        if len(entry) > 300:
+            entry = entry[:300] + "…"
+        return f"[{_date_prefix(candidate.created_at)}] {entry}"
 
-        tokens = [t for t in _WORDS.findall(q.lower()) if t not in _STOPWORDS]
+    def fts_candidates(
+        self,
+        question: str,
+        *,
+        agent_id: str | None = None,
+        limit: int = 50,
+    ) -> list[RecallCandidate]:
+        tokens = [t for t in _WORDS.findall(question.lower()) if t not in _STOPWORDS]
         if not tokens:
             return []
-
-        query = " OR ".join(f'"{t}"' for t in tokens)
+        query = " OR ".join(f'"{token}"' for token in tokens)
         sql = """
-            SELECT j.entry, j.created_at FROM journal_fts
+            SELECT j.id, j.agent_id, j.entry, j.created_at, j.importance, j.recall_count,
+                   bm25(journal_fts) AS fts_score
+            FROM journal_fts
             JOIN journal j ON j.id = journal_fts.rowid
             WHERE journal_fts MATCH ?
         """
@@ -499,22 +534,31 @@ class MemoryStore:
         if agent_id:
             sql += " AND j.agent_id = ?"
             params.append(agent_id)
-        sql += " ORDER BY j.id DESC LIMIT ?"
-        params.append(limit * 8)
+        sql += " ORDER BY fts_score ASC, j.id DESC LIMIT ?"
+        params.append(limit)
         try:
             rows = self.conn.execute(sql, params).fetchall()
         except sqlite3.OperationalError:
-            rows = []
+            return []
+        return [
+            RecallCandidate(
+                journal_id=row["id"],
+                agent_id=row["agent_id"],
+                entry=row["entry"],
+                created_at=row["created_at"],
+                importance=row["importance"],
+                recall_count=row["recall_count"],
+                fts_score=float(row["fts_score"]),
+            )
+            for row in rows
+        ]
 
-        kept: list[str] = []
-        for row in rows:
-            entry = row["entry"]
-            if len(entry) > 300:
-                entry = entry[:300] + "…"
-            kept.append(f"[{_date_prefix(row['created_at'])}] {entry}")
-            if len(kept) == limit:
-                break
-        return kept
+    def recall(self, question: str, limit: int = 2, agent_id: str | None = None) -> list[str]:
+        """Compatibility wrapper for dated keyword recall."""
+        return [
+            self.format_recall(candidate)
+            for candidate in self.fts_candidates(question, agent_id=agent_id, limit=limit * 8)[:limit]
+        ]
 
     # -- semantic recall -------------------------------------------------------
 
@@ -539,6 +583,86 @@ class MemoryStore:
         ).fetchall()
         return [{"id": r["id"], "entry": r["entry"]} for r in rows]
 
+    def embedding_candidates(
+        self,
+        vector: list[float],
+        model: str,
+        *,
+        k: int = 50,
+        min_score: float = 0.25,
+        agent_id: str | None = None,
+    ) -> list[RecallCandidate]:
+        if not vector or not all(math.isfinite(value) for value in vector):
+            return []
+        sql = (
+            "SELECT j.id, j.agent_id, j.entry, j.created_at, j.importance, "
+            "j.recall_count, e.vector FROM journal_embeddings e "
+            "JOIN journal j ON j.id = e.journal_id WHERE e.model = ?"
+        )
+        params: list[object] = [model]
+        if agent_id:
+            sql += " AND j.agent_id = ?"
+            params.append(agent_id)
+        rows = self.conn.execute(sql, params).fetchall()
+        query_norm = math.sqrt(sum(value * value for value in vector)) or 1.0
+        scored: list[RecallCandidate] = []
+        for row in rows:
+            try:
+                other = [float(value) for value in json.loads(row["vector"])]
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if len(other) != len(vector) or not all(math.isfinite(value) for value in other):
+                continue
+            other_norm = math.sqrt(sum(value * value for value in other)) or 1.0
+            score = sum(a * b for a, b in zip(vector, other, strict=True)) / (
+                query_norm * other_norm
+            )
+            if score < min_score:
+                continue
+            scored.append(
+                RecallCandidate(
+                    journal_id=row["id"],
+                    agent_id=row["agent_id"],
+                    entry=row["entry"],
+                    created_at=row["created_at"],
+                    importance=row["importance"],
+                    recall_count=row["recall_count"],
+                    vector_score=score,
+                    vector=other,
+                )
+            )
+        scored.sort(key=lambda candidate: (candidate.vector_score or 0.0, candidate.journal_id), reverse=True)
+        return scored[:k]
+
+    def vectors_for(self, journal_ids: list[int], model: str) -> dict[int, list[float]]:
+        if not journal_ids:
+            return {}
+        placeholders = ",".join("?" for _ in journal_ids)
+        rows = self.conn.execute(
+            f"SELECT journal_id, vector FROM journal_embeddings "
+            f"WHERE model = ? AND journal_id IN ({placeholders})",
+            [model, *journal_ids],
+        ).fetchall()
+        vectors: dict[int, list[float]] = {}
+        for row in rows:
+            try:
+                vector = [float(value) for value in json.loads(row["vector"])]
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if vector and all(math.isfinite(value) for value in vector):
+                vectors[row["journal_id"]] = vector
+        return vectors
+
+    def mark_recalled(self, journal_ids: list[int]) -> None:
+        if not journal_ids:
+            return
+        placeholders = ",".join("?" for _ in journal_ids)
+        self.conn.execute(
+            f"UPDATE journal SET recall_count = recall_count + 1 WHERE id IN ({placeholders})",
+            journal_ids,
+        )
+        self.conn.commit()
+
     def embedding_search(
         self,
         vector: list[float],
@@ -547,29 +671,13 @@ class MemoryStore:
         min_score: float = 0.25,
         agent_id: str | None = None,
     ) -> list[str]:
-        """Dated cosine search over indexed journal entries."""
-        sql = (
-            "SELECT j.entry, j.created_at, e.vector FROM journal_embeddings e "
-            "JOIN journal j ON j.id = e.journal_id WHERE e.model = ?"
-        )
-        params: list[object] = [model]
-        if agent_id:
-            sql += " AND j.agent_id = ?"
-            params.append(agent_id)
-        rows = self.conn.execute(sql, params).fetchall()
-        query_norm = math.sqrt(sum(x * x for x in vector)) or 1.0
-        scored: list[tuple[float, str]] = []
-        for row in rows:
-            other = json.loads(row["vector"])
-            denom = query_norm * (math.sqrt(sum(x * x for x in other)) or 1.0)
-            score = sum(a * b for a, b in zip(vector, other)) / denom
-            if score >= min_score:
-                entry = row["entry"]
-                if len(entry) > 300:
-                    entry = entry[:300] + "…"
-                scored.append((score, f"[{_date_prefix(row['created_at'])}] {entry}"))
-        scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [entry for _, entry in scored[:k]]
+        """Compatibility wrapper for dated cosine search."""
+        return [
+            self.format_recall(candidate)
+            for candidate in self.embedding_candidates(
+                vector, model, k=k, min_score=min_score, agent_id=agent_id
+            )
+        ]
 
     # -- conversation history -------------------------------------------------
 

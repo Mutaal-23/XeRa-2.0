@@ -10,7 +10,7 @@ interface Props {
   emotion: string | null;
   url: string;
   zoom: number;
-  gesture?: { name: string; seq: number } | null;
+  gesture?: { name: string; seq: number; duration_ms?: number } | null;
   onZoom?: (delta: number) => void;
   onPoke?: (region: string) => void;
   onError?: () => void;
@@ -281,7 +281,7 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
           if (gestureEvent && gestureEvent.seq !== lastGestureSeq.current) {
             lastGestureSeq.current = gestureEvent.seq;
             gestureName = gestureEvent.name;
-            gestureUntil = t + 2.6;
+            gestureUntil = t + (gestureEvent.duration_ms ?? 2600) / 1000;
           }
           const posing = t < gestureUntil;
 

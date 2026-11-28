@@ -75,6 +75,19 @@ def test_previous_session_context_is_injected_only_for_hera() -> None:
     assert context not in _system(xeno)
 
 
+def test_precomputed_recall_bypasses_storage_recall(monkeypatch) -> None:
+    m = _memory_with_user()
+    monkeypatch.setattr(m, "recall", lambda *args, **kwargs: ["storage recall"])
+    plan = build_plan(
+        question="what did we choose",
+        persona=persona,
+        memory=m,
+        recalled=["hybrid recall"],
+    )
+    assert "hybrid recall" in _user(plan)
+    assert "storage recall" not in _user(plan)
+
+
 def test_tool_schema_is_only_injected_for_action_like_requests() -> None:
     m = _memory_with_user()
     casual = build_plan(question="what is an image?", persona=persona, memory=m)

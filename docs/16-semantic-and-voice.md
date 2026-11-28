@@ -4,16 +4,17 @@ Both run **on this machine**. Neither sends personal data to a paid service.
 
 ## Semantic recall (D-031)
 
-Keyword recall (FTS5) still runs; semantic recall sits beside it and the two
-results merge into the same turn.
+FTS5 BM25 and local vector candidates are ranked together. Reciprocal-rank
+fusion combines the two sources, then bounded recency, importance and repetition
+weights adjust the result before MMR removes near-duplicates.
 
 | Piece | Where |
 | --- | --- |
-| embedder | `hera/embeddings.py` — `fastembed`, ONNX, CPU |
-| index + search | `hera/semantic.py` |
-| storage | `journal_embeddings` table in `hera/memory.py` |
+| embedder | `hera/embeddings.py` — one cached `fastembed` ONNX model, CPU |
+| hybrid rank | `hera/semantic.py` — RRF, recency/importance/repetition, MMR |
+| storage | `journal`, `journal_fts`, `journal_embeddings` in `hera/memory.py` |
 | indexing | scheduler tick embeds new journal rows |
-| recall | `turns.py` merges semantic hits into `build_plan` |
+| recall | `turns.py` runs once, marks selected rows, shares with brain and voice |
 
 Default model: `BAAI/bge-small-en-v1.5` (~130 MB, downloaded once).
 

@@ -14,6 +14,8 @@ default: it binds to `127.0.0.1`.
 | GET | `/api/v1/sessions` | past conversations, most recent first |
 | GET | `/api/v1/sessions/{id}/events` | SSE timeline (avatar, captions, presence) |
 | GET | `/api/v1/sessions/{id}/history` | stored transcript; re-opens the chat |
+| GET | `/api/v1/sessions/{id}/behavior` | current avatar behavior snapshot |
+| POST | `/api/v1/sessions/{id}/behavior` | report listening, transcription or playback facts |
 | POST | `/api/v1/turns` | ask a turn, stream the answer as SSE |
 | GET | `/api/v1/turns/agents` | list answerable agents |
 | POST | `/api/v1/reminders` | create a reminder (natural-language schedule) |
@@ -22,6 +24,7 @@ default: it binds to `127.0.0.1`.
 | POST | `/api/v1/perception/screen` | capture + OCR the screen (local) |
 | POST | `/api/v1/perception/describe` | describe an image or screen via the Lens lane |
 | GET | `/api/v1/tools` | list tools and their permission declarations |
+| POST | `/api/v1/tools/{name}/enable` | enable or disable a registered tool |
 | POST | `/api/v1/tools/{name}/run` | run a tool behind the approval gate |
 | POST | `/api/v1/approvals/{id}/resolve` | approve or deny a pending approval |
 | POST | `/api/v1/speech/synthesize` | render text to WAV locally (Piper) |

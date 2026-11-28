@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from hera import __version__
 from hera.api import (
     avatar,
+    behavior,
     events,
     health,
     inspect,
@@ -121,6 +122,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(sessions.router)
+    app.include_router(behavior.router)
     app.include_router(events.router)
     app.include_router(turns.router)
     app.include_router(reminders.router)

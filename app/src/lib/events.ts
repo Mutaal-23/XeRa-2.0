@@ -25,6 +25,7 @@ export type EventType =
   | "speech.interrupted"
   | "emotion.changed"
   | "gesture.requested"
+  | "touch.detected"
   | "image.generated"
   | "task.updated"
   | "reminder.due"

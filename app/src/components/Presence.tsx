@@ -25,6 +25,7 @@ interface Props {
   name: string;
   agent: string;
   voice: string;
+  sessionId: string | null;
   zoom: number;
   muted: boolean;
   onToggleMute: () => void;
@@ -43,6 +44,7 @@ export function Presence({
   name,
   agent,
   voice,
+  sessionId,
   zoom,
   muted,
   onToggleMute,
@@ -65,7 +67,7 @@ export function Presence({
     bubbleTimer.current = window.setTimeout(() => setBubble(null), 4200);
 
     try {
-      const { text } = await reactToPoke(region, agent);
+      const { text } = await reactToPoke(region, agent, sessionId);
       setBubble(text);
       enqueueSpeech(text, voice);
     } catch {

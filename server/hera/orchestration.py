@@ -134,6 +134,7 @@ def build_plan(
     kind: str = "voice",
     brief: str | None = None,
     extra_recall: list[str] | None = None,
+    recalled: list[str] | None = None,
     concise: bool = False,
     outfit: str | None = None,
     previous_session: str | None = None,
@@ -180,11 +181,14 @@ def build_plan(
 
     user = question
     if scope in (_FULL, _TASK):
-        recalled = memory.recall(question, agent_id=agent)
-        if extra_recall:
-            recalled = list(recalled) + [e for e in extra_recall if e not in recalled]
-        if recalled:
-            block = "Relevant memory:\n" + "\n".join(f"- {entry}" for entry in recalled)
+        if recalled is not None:
+            selected_recall = list(recalled)
+        else:
+            selected_recall = memory.recall(question, agent_id=agent)
+            if extra_recall:
+                selected_recall += [entry for entry in extra_recall if entry not in selected_recall]
+        if selected_recall:
+            block = "Relevant memory:\n" + "\n".join(f"- {entry}" for entry in selected_recall)
             user = f"{block}\n\n{user}"
 
     # History: keep the newest N turns, oldest first in the message list.
@@ -418,7 +422,7 @@ async def run_turn(
             mood = detect_mood(answer)
             memory.meta_set(f"mood:{plan.agent}", mood)
             try:
-                await emit(EventType.EMOTION_CHANGED, {"emotion": mood, "mood": mood})
+                await emit(EventType.EMOTION_CHANGED, {"emotion": mood, "mood": mood, "source": "affect"})
             except Exception:
                 log.debug("mood event failed", exc_info=True)
         memory.message_add(session_id, plan.agent, "assistant", answer)

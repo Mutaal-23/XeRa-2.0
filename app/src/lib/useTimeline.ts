@@ -18,7 +18,7 @@ export interface Timeline {
   emotion: string | null;
   reminders: Array<{ id: number; text: string }>;
   pendingApproval: { id: number; tool: string } | null;
-  gesture: { name: string; seq: number } | null;
+  gesture: { name: string; seq: number; duration_ms?: number } | null;
 }
 
 const EMPTY: Timeline = {
@@ -134,7 +134,12 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
     }
     case "gesture.requested": {
       const pose = String(event.payload.pose ?? "idle");
-      next.gesture = { name: pose, seq: event.seq };
+      const duration = Number(event.payload.duration_ms);
+      next.gesture = {
+        name: pose,
+        seq: event.seq,
+        ...(Number.isFinite(duration) && duration > 0 ? { duration_ms: duration } : {}),
+      };
       break;
     }
     case "tool.ran": {
@@ -209,6 +214,7 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
       "speech.interrupted",
       "emotion.changed",
       "gesture.requested",
+      "touch.detected",
       "image.generated",
       "task.updated",
       "approval.requested",

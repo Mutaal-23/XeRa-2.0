@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
+from hera.behavior import director
 from hera.events import EventType, UnknownSession, bus
 from hera.sessions import Session
 from hera.state import get_memory
@@ -62,6 +63,7 @@ async def close_session(session_id: str) -> None:
     except UnknownSession:
         pass
     bus.close_session(session_id)
+    director.forget(session_id)
 
 
 @router.get("/{session_id}/exists")

@@ -20,10 +20,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from hera.agents import get as get_agent
+from hera.behavior import director
 from hera.classify import detect_mode, detect_reasoning
 from hera.events import Event, EventType, bus
 from hera.explicit_memory import remember_explicit
 from hera.lanes import build as build_lane
+from hera.memory import RecallCandidate
 from hera.orchestration import (
     build_plan,
     new_turn_id,
@@ -74,20 +76,23 @@ def _lane_ready(agent: str):
         return None
 
 
-async def _semantic_recall(memory, text: str, agent: str = "hera") -> list[str]:
-    """Best-effort semantic recall. Missing embedder or any error returns none."""
+async def _hybrid_recall(memory, text: str, agent: str) -> list[RecallCandidate]:
+    """Best-effort FTS/vector recall; FTS still works without an embedder."""
     try:
         from hera.embeddings import from_settings
-        from hera.semantic import recall as semantic_recall
+        from hera.semantic import hybrid_recall
 
         embedder = from_settings()
-        if embedder is None:
-            return []
         return await asyncio.to_thread(
-            semantic_recall, memory, embedder, text, agent_id=agent
+            hybrid_recall,
+            memory,
+            text,
+            embedder=embedder,
+            k=3,
+            agent_id=agent,
         )
     except Exception:
-        log.debug("semantic recall skipped", exc_info=True)
+        log.debug("hybrid recall skipped", exc_info=True)
         return []
 
 
@@ -114,8 +119,17 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
     frames: asyncio.Queue[str] = asyncio.Queue()
 
     async def publish(event_type: EventType, payload: dict) -> None:
+        decisions = director.observe(body.session_id, body.agent, event_type, payload)
         event = await bus.publish(event_type, body.session_id, payload, turn_id=turn_id)
         await frames.put(_format(event))
+        for decision in decisions:
+            derived = await bus.publish(
+                decision.event_type,
+                body.session_id,
+                decision.payload,
+                turn_id=turn_id,
+            )
+            await frames.put(_format(derived))
 
     async def stream() -> AsyncIterator[str]:
         await publish(EventType.TURN_STARTED, {})
@@ -162,7 +176,13 @@ async def _run(
     outfit, outfit_changed = sync_outfit(memory, text=body.text, agent=body.agent)
     if outfit_changed:
         await publish(EventType.AVATAR_OUTFIT, outfit_payload(outfit, agent=body.agent))
-    semantic = await _semantic_recall(memory, body.text, body.agent)
+    candidates = (
+        []
+        if get_agent(body.agent).privacy_scope == "scratch"
+        else await _hybrid_recall(memory, body.text, body.agent)
+    )
+    memory.mark_recalled([candidate.journal_id for candidate in candidates])
+    recalled = [memory.format_recall(candidate) for candidate in candidates]
     previous_session = (
         memory.previous_session_context(body.session_id) if body.agent == "hera" else None
     )
@@ -178,7 +198,7 @@ async def _run(
             mode=mode,
             reasoning_effort=reasoning,
             history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
-            extra_recall=semantic,
+            recalled=recalled,
             previous_session=previous_session,
         )
         await run_turn(
@@ -226,7 +246,7 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             kind="brain",
-            extra_recall=semantic,
+            recalled=recalled,
             previous_session=previous_session,
         )
         await run_turn(
@@ -253,7 +273,7 @@ async def _run(
             mode=mode,
             reasoning_effort=reasoning,
             history=history,
-            extra_recall=semantic,
+            recalled=recalled,
             previous_session=previous_session,
             outfit=outfit_label(outfit, body.agent),
         )
@@ -279,7 +299,7 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             kind="brain",
-            extra_recall=semantic,
+            recalled=recalled,
             previous_session=previous_session,
             concise=True,
         )
@@ -322,7 +342,7 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             brief=brief,
-            extra_recall=semantic,
+            recalled=recalled,
             previous_session=previous_session,
             outfit=outfit_label(outfit, body.agent),
         )

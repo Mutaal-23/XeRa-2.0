@@ -2,6 +2,7 @@
 
 from hera.api import (
     avatar,
+    behavior,
     events,
     health,
     inspect,
@@ -16,6 +17,7 @@ from hera.api import (
 
 __all__ = [
     "avatar",
+    "behavior",
     "events",
     "health",
     "inspect",

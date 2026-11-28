@@ -35,6 +35,19 @@ export function stripStageDirections(text: string): string {
 let queue: Job[] = [];
 let pumping = false;
 let generation = 0;
+let reporter: ((fact: "speech_started" | "speech_ended" | "speech_interrupted") => void) | null = null;
+
+export function setSpeechReporter(next: typeof reporter) {
+  reporter = next;
+}
+
+function report(fact: "speech_started" | "speech_ended" | "speech_interrupted") {
+  try {
+    reporter?.(fact);
+  } catch {
+    // Behavior reporting is best-effort and must never block speech.
+  }
+}
 
 let audio: HTMLAudioElement | null = null;
 let envelope: Float32Array | null = null;
@@ -54,6 +67,7 @@ function revoke() {
 }
 
 export function stopSpeech() {
+  if (speechState.playing) report("speech_interrupted");
   generation += 1;
   queue = [];
   revoke();
@@ -69,6 +83,11 @@ export function enqueueSpeech(text: string, voice?: string) {
 async function pump() {
   pumping = true;
   const run = generation;
+  let announced = false;
+  if (queue.length) {
+    announced = true;
+    report("speech_started");
+  }
   while (queue.length) {
     const job = queue.shift();
     if (!job) continue;
@@ -78,7 +97,10 @@ async function pump() {
     await play(blob, run);
   }
   pumping = false;
-  if (run === generation) revoke();
+  if (run === generation) {
+    if (announced) report("speech_ended");
+    revoke();
+  }
 }
 
 /** RMS envelope at ~20ms resolution, straight from the PCM samples. */

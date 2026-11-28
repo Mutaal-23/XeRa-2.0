@@ -1,3 +1,5 @@
+import sqlite3
+
 from hera.memory import MemoryStore
 
 
@@ -150,3 +152,50 @@ def test_previous_session_context_is_dated_and_excludes_current_and_future() -> 
     assert "Previous session (" in context
     assert "blue dress" in context
     assert "later chat" not in context
+
+
+def test_recall_candidates_and_mark_recalled() -> None:
+    m = store()
+    journal_id = m.journal_add("alpha memory", importance=0.9)
+    candidates = m.fts_candidates("alpha", limit=5)
+    assert candidates[0].journal_id == journal_id
+    assert candidates[0].importance == 0.9
+    assert candidates[0].fts_score is not None
+    m.mark_recalled([journal_id])
+    assert m.fts_candidates("alpha")[0].recall_count == 1
+
+
+def test_embedding_candidates_skip_malformed_and_wrong_dimensions() -> None:
+    m = store()
+    good = m.journal_add("good vector")
+    bad_json = m.journal_add("bad json")
+    wrong_dim = m.journal_add("wrong dimension")
+    m.embedding_put(good, "fake", [1.0, 0.0])
+    m.conn.execute(
+        "INSERT INTO journal_embeddings (journal_id, model, vector) VALUES (?, 'fake', ?)",
+        (bad_json, "not-json"),
+    )
+    m.embedding_put(wrong_dim, "fake", [1.0])
+    candidates = m.embedding_candidates([1.0, 0.0], "fake", k=10, min_score=0.0)
+    assert [candidate.journal_id for candidate in candidates] == [good]
+
+
+def test_old_journal_schema_is_migrated_without_data_loss(tmp_path) -> None:
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE journal (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "agent_id TEXT NOT NULL DEFAULT 'hera', entry TEXT NOT NULL, "
+        "created_at TEXT NOT NULL DEFAULT (datetime('now')))"
+    )
+    conn.execute("INSERT INTO journal (entry) VALUES ('explicit memory: rubber duck')")
+    conn.commit()
+    conn.close()
+
+    memory = MemoryStore(path)
+    columns = {row["name"] for row in memory.conn.execute("PRAGMA table_info(journal)")}
+    assert {"importance", "recall_count"} <= columns
+    row = memory.conn.execute("SELECT entry, importance, recall_count FROM journal").fetchone()
+    assert row["entry"] == "explicit memory: rubber duck"
+    assert row["importance"] == 1.0
+    assert row["recall_count"] == 0

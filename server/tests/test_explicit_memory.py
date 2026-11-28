@@ -38,3 +38,4 @@ def test_unstructured_explicit_note_is_immediately_recallable() -> None:
     memory = MemoryStore(":memory:")
     remember_explicit(memory, "Remember that we ordered a tiny rubber duck for launch.")
     assert any("rubber duck" in entry for entry in memory.recall("rubber duck"))
+    assert memory.conn.execute("SELECT importance FROM journal").fetchone()[0] == 1.0

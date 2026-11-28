@@ -77,14 +77,53 @@ class Tool:
             "permissions": sorted(self.permissions),
             "requires_approval": self.requires_approval,
             "reversible": self.reversible,
+            "enabled": tool_enabled(self.name),
         }
 
 
 _REGISTRY: dict[str, Tool] = {}
+_DISABLED: set[str] = set()
 
 
 def register(tool: Tool) -> None:
     _REGISTRY[tool.name] = tool
+
+
+def tool_enabled(name: str) -> bool:
+    return name not in _DISABLED
+
+
+def set_tool_enabled(name: str, enabled: bool) -> Tool:
+    tool = get(name)
+    if enabled:
+        _DISABLED.discard(name)
+    else:
+        _DISABLED.add(name)
+    return tool
+
+
+def validate_args(tool: Tool, args: dict) -> str | None:
+    """Validate declared JSON-like argument types before approval or execution."""
+    schema = tool.args_schema
+    for key in schema.get("required", []):
+        if key not in args:
+            return f"missing required argument: {key}"
+    checks = {
+        "string": lambda value: isinstance(value, str),
+        "integer": lambda value: type(value) is int,
+        "number": lambda value: isinstance(value, (int, float)) and not isinstance(value, bool),
+        "boolean": lambda value: isinstance(value, bool),
+        "object": lambda value: isinstance(value, dict),
+        "array": lambda value: isinstance(value, list),
+    }
+    for key, spec in schema.items():
+        if key == "required" or key not in args or not isinstance(spec, dict):
+            continue
+        expected = spec.get("type")
+        check = checks.get(expected)
+        if check is not None and not check(args[key]):
+            return f"argument {key} must be {expected}"
+    return None
 
 
 def get(name: str) -> Tool:
@@ -119,12 +158,20 @@ async def run_tool(
     ``{"status": "denied"|"expired", …}`` when a resolution blocks it.
     """
     tool = get(name)
+    if not tool_enabled(name):
+        memory.audit_append("tool", "tool.disabled", name)
+        return {"status": "disabled", "tool": name}
+    invalid = validate_args(tool, args)
+    if invalid:
+        memory.audit_append("tool", "tool.invalid", f"{name}: {invalid}"[:200])
+        return {"status": "invalid", "tool": name, "error": invalid}
 
     if tool.requires_approval:
         if approval_id is None:
             aid = memory.approval_request(
                 tool.name, _subject(args), ttl_seconds=settings.approval_ttl_seconds
             )
+            memory.audit_append("tool", "approval.requested", f"{name}:{aid}")
             return {"status": "pending", "approval_id": aid, "tool": tool.name}
 
         status = memory.approval_status(approval_id)
@@ -136,12 +183,17 @@ async def run_tool(
                 "detail": "unknown approval",
             }
         if status != "approved":
+            memory.audit_append("tool", "approval.blocked", f"{name}:{approval_id}:{status}")
             return {"status": status, "approval_id": approval_id, "tool": tool.name}
 
     if tool.run is None:
         raise RuntimeError(f"tool {tool.name} has no run function")
 
-    result = await tool.run(args)
+    try:
+        result = await tool.run(args)
+    except Exception as exc:
+        memory.audit_append("tool", "tool.error", f"{name}:{type(exc).__name__}")
+        raise
     media = result.get("media")
     if media:
         memory.media_add(
@@ -247,6 +299,10 @@ def register_builtin() -> None:
         "Generate an image from a prompt (network).",
         frozenset({"network", "change"}),
         requires_approval=True,
+        args_schema={
+            "required": ["prompt"],
+            "prompt": {"type": "string", "description": "image prompt"},
+        },
         run=image_generate,
     ))
     register(Tool(
@@ -255,6 +311,7 @@ def register_builtin() -> None:
         frozenset({"network"}),
         requires_approval=False,
         args_schema={
+            "required": ["query"],
             "query": {"type": "string", "description": "public search query"},
             "limit": {"type": "integer", "description": "optional result count, maximum 5"},
         },
@@ -265,7 +322,10 @@ def register_builtin() -> None:
         "Fetch a public http(s) page as text. The URL is requested externally; private and local addresses are blocked. Cite the returned source URL.",
         frozenset({"network"}),
         requires_approval=False,
-        args_schema={"url": {"type": "string", "description": "public http or https URL"}},
+        args_schema={
+            "required": ["url"],
+            "url": {"type": "string", "description": "public http or https URL"},
+        },
         run=web_fetch,
     ))
 
@@ -273,6 +333,7 @@ def register_builtin() -> None:
 
     async def avatar_set(args: dict) -> dict:
         from hera import wardrobe
+        from hera.behavior import director
         from hera.events import EventType, bus
         from hera.state import get_memory
 
@@ -298,11 +359,16 @@ def register_builtin() -> None:
         if emotion:
             changed.append("emotion")
             memory.meta_set(f"mood:{agent}", str(emotion))
+            if session_id:
+                director.observe(
+                    str(session_id), agent, EventType.EMOTION_CHANGED,
+                    {"emotion": str(emotion), "source": "explicit"},
+                )
             if session_id and bus.has_session(str(session_id)):
                 await bus.publish(
                     EventType.EMOTION_CHANGED,
                     str(session_id),
-                    {"emotion": str(emotion), "mood": str(emotion)},
+                    {"emotion": str(emotion), "mood": str(emotion), "source": "explicit"},
                 )
 
         pose = args.get("pose")
@@ -425,6 +491,7 @@ def register_builtin() -> None:
         frozenset({"read"}),
         requires_approval=False,
         args_schema={
+            "required": ["path"],
             "path": {"type": "string", "description": "file path relative to the project root"},
         },
         run=code_read,
@@ -435,6 +502,7 @@ def register_builtin() -> None:
         frozenset({"change"}),
         requires_approval=True,
         args_schema={
+            "required": ["path", "old_string", "new_string"],
             "path": {"type": "string", "description": "file path relative to the project root"},
             "old_string": {"type": "string", "description": "exact text to find"},
             "new_string": {"type": "string", "description": "exact text to replace it with"},
@@ -447,6 +515,7 @@ def register_builtin() -> None:
         frozenset({"execute"}),
         requires_approval=True,
         args_schema={
+            "required": ["command"],
             "command": {"type": "string", "description": "command to run in the project root"},
         },
         run=code_run,

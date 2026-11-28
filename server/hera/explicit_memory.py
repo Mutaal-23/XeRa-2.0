@@ -57,7 +57,9 @@ def remember_explicit(memory: MemoryStore, text: str) -> tuple[int, bool] | None
         return None
     entity = memory.ensure_entity("user")
     if parsed["attribute"] == "note":
-        journal_id = memory.journal_add(f"explicit memory: {parsed['value']}", agent_id="hera")
+        journal_id = memory.journal_add(
+            f"explicit memory: {parsed['value']}", agent_id="hera", importance=1.0
+        )
         memory.audit_append("hera", "memory.note", parsed["value"][:200])
         return journal_id, True
     fact_id, changed = memory.set_current_fact(

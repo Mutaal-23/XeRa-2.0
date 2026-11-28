@@ -35,6 +35,7 @@ class EventType(str, Enum):
     SPEECH_INTERRUPTED = "speech.interrupted"
     EMOTION_CHANGED = "emotion.changed"
     GESTURE_REQUESTED = "gesture.requested"
+    TOUCH_DETECTED = "touch.detected"
     IMAGE_GENERATED = "image.generated"
     TASK_UPDATED = "task.updated"
     APPROVAL_REQUESTED = "approval.requested"

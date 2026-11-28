@@ -12,6 +12,8 @@ import asyncio
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from hera.behavior import director
+from hera.events import bus
 from hera.lanes import build
 from hera.persona import Mode, compile_system, load_persona
 
@@ -34,6 +36,7 @@ PROMPT = (
 class Poke(BaseModel):
     region: str = Field(default="body")
     agent: str = Field(default="hera")
+    session_id: str | None = None
 
 
 class Reaction(BaseModel):
@@ -43,6 +46,9 @@ class Reaction(BaseModel):
 @router.post("", response_model=Reaction)
 async def react(body: Poke) -> Reaction:
     where = REGIONS.get(body.region, REGIONS["body"])
+    if body.session_id and bus.has_session(body.session_id):
+        for decision in director.touch(body.session_id, body.agent, body.region):
+            await bus.publish(decision.event_type, body.session_id, decision.payload)
     try:
         lane = build(body.agent if body.agent in ("hera", "xeno") else "hera")
     except (RuntimeError, KeyError):
@@ -55,7 +61,7 @@ async def react(body: Poke) -> Reaction:
     ]
     try:
         completion = await asyncio.to_thread(lambda: lane.complete(messages, max_tokens=60))
-    except Exception as exc:  # noqa: BLE001 - the client keeps its fallback
+    except Exception as exc:
         raise HTTPException(status_code=503, detail=str(exc)[:120]) from exc
 
     text = " ".join(completion.content.split())

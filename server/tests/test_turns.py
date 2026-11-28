@@ -185,6 +185,43 @@ def test_new_session_receives_previous_session_context(monkeypatch) -> None:
     assert "blue dress" in system
 
 
+def test_hybrid_recall_runs_once_and_is_shared_by_brain_and_voice(monkeypatch) -> None:
+    brain = FakeLane("brain")
+    voice = FakeLane("voice")
+    memory = _memory_with_user()
+    journal_id = memory.journal_add("We chose the green dress.")
+    candidate = memory.fts_candidates("green dress")[0]
+    calls = []
+
+    async def fake_recall(memory, text, agent):
+        calls.append((text, agent))
+        return [candidate]
+
+    monkeypatch.setattr("hera.api.turns._hybrid_recall", fake_recall)
+    monkeypatch.setattr("hera.api.turns._lane_ready", lambda agent: brain if agent == "hera-brain" else voice)
+    body = TurnRequest(session_id="ses_hybrid", text="what did we choose", agent="hera")
+    asyncio.run(_run(body, Mode.NORMAL, "high", memory, load_persona(), "turn_h", Recorder().publish))
+
+    assert calls == [("what did we choose", "hera")]
+    assert "green dress" in brain.complete_calls[0][-1].content
+    assert "green dress" in voice.messages[0][-1].content
+    assert memory.conn.execute(
+        "SELECT recall_count FROM journal WHERE id = ?", (journal_id,)
+    ).fetchone()[0] == 1
+
+
+def test_scratch_agent_does_not_run_personal_recall(monkeypatch) -> None:
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("scratch agent must not recall personal memory")
+
+    monkeypatch.setattr("hera.api.turns._hybrid_recall", forbidden)
+    monkeypatch.setattr("hera.api.turns.build_lane", lambda agent: FakeLane("worker"))
+    body = TurnRequest(session_id="ses_scratch", text="hello", agent="forge")
+    memory = _memory_with_user()
+    asyncio.run(_run(body, Mode.NORMAL, "low", memory, load_persona(), "turn_s", Recorder().publish))
+    assert memory.conn.execute("SELECT recall_count FROM journal").fetchone()[0] == 0
+
+
 def test_turn_stream_starts_with_thinking_status(monkeypatch) -> None:
     async def fake_run(*args, **kwargs) -> None:
         return None
@@ -201,5 +238,7 @@ def test_turn_stream_starts_with_thinking_status(monkeypatch) -> None:
         for line in response.iter_lines():
             if line.startswith("data:"):
                 events.append(json.loads(line[5:]))
-    assert [event["type"] for event in events[:2]] == ["turn.started", "turn.status"]
-    assert events[1]["payload"] == {"stage": "thinking", "label": "Thinking…"}
+    assert events[0]["type"] == "turn.started"
+    assert events[1]["type"] == "avatar.state"
+    assert events[2]["type"] == "turn.status"
+    assert events[2]["payload"] == {"stage": "thinking", "label": "Thinking…"}

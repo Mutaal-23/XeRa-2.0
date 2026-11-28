@@ -179,6 +179,19 @@ class ApiClient {
     return raw;
   }
 
+  Future<void> behaviorFact(String sessionId, String fact,
+      {String agent = 'hera'}) async {
+    final request =
+        http.Request('POST', _uri('/api/v1/sessions/$sessionId/behavior'))
+          ..headers['Content-Type'] = 'application/json'
+          ..body = jsonEncode(<String, dynamic>{'fact': fact, 'agent': agent});
+    final streamed =
+        await _http.send(request).timeout(const Duration(seconds: 10));
+    final res = await http.Response.fromStream(streamed);
+    if (res.statusCode >= 400)
+      throw ApiException(res.statusCode, _failure(res.bodyBytes));
+  }
+
   Future<Uint8List> synthesize(String text, {String? voice}) async {
     final request = http.Request('POST', _uri('/api/v1/speech/synthesize'))
       ..headers['Content-Type'] = 'application/json'
