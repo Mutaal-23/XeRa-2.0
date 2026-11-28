@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # Data. Absolute so the server and scripts are location-independent.
     data_dir: str = str(_DATA_DIR)
-    db_path: str = str(_DATA_DIR / "hera.db")
+    db_path: str = ""
 
     # Runtime selection. Empty means "no runtime configured yet".
     runtime: str = "none"
@@ -130,6 +130,10 @@ class Settings(BaseSettings):
     document_chunk_overlap: int = 150
     document_max_chunks: int = 200
     approval_ttl_seconds: int = 300
+
+    def model_post_init(self, /, __context) -> None:
+        if not self.db_path:
+            self.db_path = str(Path(self.data_dir) / "hera.db")
 
     @field_validator("timezone")
     @classmethod

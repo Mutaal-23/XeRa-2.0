@@ -22,6 +22,18 @@ fi
 
 mkdir -p "$PREFIX/share" "$BIN" "$DESKTOP_DIR"
 
+# Preserve runtime state before replacing an older install. Newer desktop builds
+# keep this outside the package tree at $XDG_DATA_HOME/xera-state.
+STATE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xera-state"
+if [[ -f "$APP/server/data/hera.db" && ! -f "$STATE_DIR/hera.db" ]]; then
+  mkdir -p "$STATE_DIR"
+  for suffix in "" "-wal" "-shm"; do
+    if [[ -f "$APP/server/data/hera.db$suffix" ]]; then
+      cp -a "$APP/server/data/hera.db$suffix" "$STATE_DIR/hera.db$suffix"
+    fi
+  done
+fi
+
 echo "installing to $APP"
 rm -rf "$APP"
 cp -a "$HERE/app" "$APP"
