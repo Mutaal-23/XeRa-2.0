@@ -16,6 +16,7 @@ import math
 import re
 import sqlite3
 import threading
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -135,6 +136,23 @@ CREATE TABLE IF NOT EXISTS media (
     bytes INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    agent TEXT NOT NULL DEFAULT 'hera',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL,
+    text TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_chunks_doc ON document_chunks(document_id, chunk_index);
+CREATE VIRTUAL TABLE IF NOT EXISTS document_chunks_fts USING fts5(text);
 
 CREATE TABLE IF NOT EXISTS commitments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -420,6 +438,90 @@ class MemoryStore:
         )
         rows = self.conn.execute(sql, (agent, agent, limit)).fetchall()
         return [dict(row) for row in rows]
+
+    # -- documents and chunk retrieval ----------------------------------------
+
+    def document_add(self, filename: str, agent: str = "hera") -> str:
+        document_id = uuid.uuid4().hex
+        self.conn.execute(
+            "INSERT INTO documents (id, filename, agent) VALUES (?, ?, ?)",
+            (document_id, filename, agent),
+        )
+        self.conn.commit()
+        return document_id
+
+    def document_add_chunks(self, document_id: str, chunks: list[str]) -> int:
+        with self.conn:
+            for index, text in enumerate(chunks):
+                cur = self.conn.execute(
+                    "INSERT INTO document_chunks (document_id, chunk_index, text) VALUES (?, ?, ?)",
+                    (document_id, index, text),
+                )
+                self.conn.execute(
+                    "INSERT INTO document_chunks_fts (rowid, text) VALUES (?, ?)",
+                    (cur.lastrowid, text),
+                )
+        return len(chunks)
+
+    def document_search(
+        self,
+        question: str,
+        *,
+        limit: int = 3,
+        agent: str | None = None,
+    ) -> list[dict]:
+        tokens = [token for token in _WORDS.findall(question.lower()) if token not in _STOPWORDS]
+        if not tokens:
+            return []
+        query = " OR ".join(f'"{token}"' for token in tokens)
+        sql = """
+            SELECT c.id, c.document_id, c.chunk_index, c.text, d.filename, d.agent,
+                   bm25(document_chunks_fts) AS score
+            FROM document_chunks_fts
+            JOIN document_chunks c ON c.id = document_chunks_fts.rowid
+            JOIN documents d ON d.id = c.document_id
+            WHERE document_chunks_fts MATCH ?
+        """
+        params: list[object] = [query]
+        if agent:
+            sql += " AND d.agent = ?"
+            params.append(agent)
+        sql += " ORDER BY score ASC, c.id DESC LIMIT ?"
+        params.append(limit)
+        try:
+            rows = self.conn.execute(sql, params).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [dict(row) for row in rows]
+
+    def document_list(self, limit: int = 50, agent: str | None = None) -> list[dict]:
+        sql = (
+            "SELECT d.id, d.filename, d.agent, d.created_at, COUNT(c.id) AS chunks "
+            "FROM documents d LEFT JOIN document_chunks c ON c.document_id = d.id "
+            "WHERE (? IS NULL OR d.agent = ?) GROUP BY d.id ORDER BY d.rowid DESC LIMIT ?"
+        )
+        rows = self.conn.execute(sql, (agent, agent, limit)).fetchall()
+        return [dict(row) for row in rows]
+
+    def document_get(self, document_id: str) -> dict | None:
+        row = self.conn.execute(
+            "SELECT id, filename, agent, created_at FROM documents WHERE id = ?",
+            (document_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def document_delete(self, document_id: str) -> bool:
+        if self.document_get(document_id) is None:
+            return False
+        rows = self.conn.execute(
+            "SELECT id FROM document_chunks WHERE document_id = ?", (document_id,)
+        ).fetchall()
+        with self.conn:
+            for row in rows:
+                self.conn.execute("DELETE FROM document_chunks_fts WHERE rowid = ?", (row["id"],))
+            self.conn.execute("DELETE FROM document_chunks WHERE document_id = ?", (document_id,))
+            self.conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+        return True
 
     # -- commitments (memory of the future) -----------------------------------
 

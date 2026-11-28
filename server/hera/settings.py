@@ -124,6 +124,11 @@ class Settings(BaseSettings):
     web_max_redirects: int = 3
     web_max_results: int = 5
     web_max_text_chars: int = 6000
+    document_max_bytes: int = 5_000_000
+    document_max_extracted_chars: int = 200_000
+    document_chunk_chars: int = 1200
+    document_chunk_overlap: int = 150
+    document_max_chunks: int = 200
     approval_ttl_seconds: int = 300
 
     @field_validator("timezone")

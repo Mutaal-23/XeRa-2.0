@@ -18,6 +18,7 @@ export const speechState = {
 
 interface Job {
   text: string;
+  controller: AbortController;
   blob?: Promise<Blob | null>;
 }
 
@@ -50,10 +51,16 @@ function report(fact: "speech_started" | "speech_ended" | "speech_interrupted") 
 }
 
 let audio: HTMLAudioElement | null = null;
+let activeController: AbortController | null = null;
+let settlePlayback: (() => void) | null = null;
 let envelope: Float32Array | null = null;
 let frame = 0;
 
 function revoke() {
+  settlePlayback?.();
+  settlePlayback = null;
+  activeController?.abort();
+  activeController = null;
   if (audio) {
     audio.pause();
     audio.removeAttribute("src");
@@ -69,6 +76,7 @@ function revoke() {
 export function stopSpeech() {
   if (speechState.playing) report("speech_interrupted");
   generation += 1;
+  queue.forEach((job) => job.controller.abort());
   queue = [];
   revoke();
 }
@@ -76,7 +84,12 @@ export function stopSpeech() {
 export function enqueueSpeech(text: string, voice?: string) {
   const body = stripStageDirections(text);
   if (!body || speechState.muted) return;
-  queue.push({ text: body, blob: synthesizeSpeech(body, voice).catch(() => null) });
+  const controller = new AbortController();
+  queue.push({
+    text: body,
+    controller,
+    blob: synthesizeSpeech(body, voice, controller.signal).catch(() => null),
+  });
   if (!pumping) void pump();
 }
 
@@ -94,7 +107,7 @@ async function pump() {
     const blob = await job.blob;
     if (run !== generation) break;
     if (!blob) continue;
-    await play(blob, run);
+    await play(blob, run, job.controller);
   }
   pumping = false;
   if (run === generation) {
@@ -148,7 +161,7 @@ function envelopeOf(buffer: ArrayBuffer): { envelope: Float32Array; duration: nu
   return { envelope, duration: samples / rate };
 }
 
-async function play(blob: Blob, run: number) {
+async function play(blob: Blob, run: number, controller: AbortController) {
   let buffer: ArrayBuffer;
   try {
     buffer = await blob.arrayBuffer();
@@ -162,6 +175,7 @@ async function play(blob: Blob, run: number) {
   const element = new Audio(url);
   element.preload = "auto";
   audio = element;
+  activeController = controller;
   envelope = shaped?.envelope ?? null;
   speechState.playing = true;
 
@@ -178,6 +192,7 @@ async function play(blob: Blob, run: number) {
     const finish = () => {
       resolve();
     };
+    settlePlayback = finish;
     element.onended = finish;
     element.onerror = finish;
 
@@ -192,6 +207,8 @@ async function play(blob: Blob, run: number) {
     tick();
   });
 
+  settlePlayback = null;
+  if (activeController === controller) activeController = null;
   if (audio === element) {
     audio = null;
     speechState.playing = false;

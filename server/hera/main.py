@@ -20,6 +20,7 @@ from hera import __version__
 from hera.api import (
     avatar,
     behavior,
+    documents,
     events,
     health,
     inspect,
@@ -31,6 +32,7 @@ from hera.api import (
     speech,
     tools,
     turns,
+    workspaces,
 )
 from hera.scheduler import Scheduler
 from hera.settings import settings
@@ -125,6 +127,7 @@ def create_app() -> FastAPI:
     app.include_router(behavior.router)
     app.include_router(events.router)
     app.include_router(turns.router)
+    app.include_router(documents.router)
     app.include_router(reminders.router)
     app.include_router(perception.router)
     app.include_router(tools.router)
@@ -133,6 +136,7 @@ def create_app() -> FastAPI:
     app.include_router(media.router)
     app.include_router(avatar.router)
     app.include_router(reactions.router)
+    app.include_router(workspaces.router)
     _mount_ui(app)
     return app
 

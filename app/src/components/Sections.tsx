@@ -6,7 +6,9 @@ import {
   getJournal,
   getMemoryProfile,
   getTools,
+  getWorkspaces,
   correctFact,
+  launchWorkspace,
   resolveApproval,
   synthesizeSpeech,
   type AgentInfo,
@@ -17,6 +19,7 @@ import {
   type SessionInfo,
   type ToolInfo,
   type VoiceOption,
+  type WorkspacePreset,
 } from "../lib/api";
 import type { AvatarState } from "../lib/events";
 
@@ -328,6 +331,58 @@ export function VoicePanel({ health, voices, selected, onSelect }: VoiceProps) {
           {busy ? "Rendering…" : "Play a sample"}
         </button>
         {note ? <p className="muted small">{note}</p> : null}
+      </section>
+    </div>
+  );
+}
+
+export function WorkspacesPanel() {
+  const { data, error, reload } = useLoad(getWorkspaces);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function launch(preset: WorkspacePreset) {
+    setBusy(preset.id);
+    setNote(null);
+    try {
+      const result = await launchWorkspace(preset.id);
+      setNote(`Opened ${result.name}.`);
+    } catch (cause) {
+      setNote(cause instanceof Error ? cause.message : "Workspace launch failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <section className="block">
+        <h3>Workspaces</h3>
+        <p className="muted small">Presets live in <code>config/workspaces.yaml</code>.</p>
+        {error ? <Loading error={error} /> : null}
+        {data?.workspaces.length === 0 ? (
+          <p className="muted small">No presets yet. Add a workspace to the config file, then reload.</p>
+        ) : null}
+        <ul className="rows">
+          {data?.workspaces.map((preset) => (
+            <li className="row" key={preset.id}>
+              <span className="row-value">
+                {preset.name}
+                <small className="muted">{preset.cwd}</small>
+              </span>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={!preset.cwd_available || busy !== null}
+                onClick={() => void launch(preset)}
+              >
+                {busy === preset.id ? "Opening…" : "Open"}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {note ? <p className="muted small">{note}</p> : null}
+        <button type="button" className="ghost-btn" onClick={reload}>Reload presets</button>
       </section>
     </div>
   );

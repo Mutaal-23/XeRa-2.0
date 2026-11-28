@@ -3,6 +3,7 @@
 from hera.api import (
     avatar,
     behavior,
+    documents,
     events,
     health,
     inspect,
@@ -13,11 +14,13 @@ from hera.api import (
     speech,
     tools,
     turns,
+    workspaces,
 )
 
 __all__ = [
     "avatar",
     "behavior",
+    "documents",
     "events",
     "health",
     "inspect",
@@ -28,4 +31,5 @@ __all__ = [
     "speech",
     "tools",
     "turns",
+    "workspaces",
 ]

@@ -162,11 +162,13 @@ export async function sendTurn(
   text: string,
   options: TurnOptions = {},
   onEvent?: (event: HeraEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const response = await fetch(`${BASE}/turns`, {
     method: "POST",
     headers: JSON_HEADERS,
     body: JSON.stringify({ session_id: sessionId, text, ...options }),
+    signal,
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => response.statusText);
@@ -200,6 +202,10 @@ export async function sendTurn(
       split = buffer.indexOf("\n\n");
     }
   }
+}
+
+export function cancelTurn(turnId: string): Promise<{ turn_id: string; cancelled: boolean }> {
+  return request(`${BASE}/turns/${encodeURIComponent(turnId)}/cancel`, { method: "POST" });
 }
 
 export function getAgents(): Promise<{ agents: AgentInfo[] }> {
@@ -287,11 +293,12 @@ export function getVoices(): Promise<{ voices: VoiceOption[] }> {
   return request<{ voices: VoiceOption[] }>(`${BASE}/speech/voices`);
 }
 
-export async function synthesizeSpeech(text: string, voice?: string): Promise<Blob> {
+export async function synthesizeSpeech(text: string, voice?: string, signal?: AbortSignal): Promise<Blob> {
   const response = await fetch(`${BASE}/speech/synthesize`, {
     method: "POST",
     headers: JSON_HEADERS,
     body: JSON.stringify({ text, ...(voice ? { voice } : {}) }),
+    signal,
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => response.statusText);
@@ -323,6 +330,44 @@ export function reportBehaviorFact(
     method: "POST",
     body: JSON.stringify({ fact, agent }),
   });
+}
+
+export interface DocumentInfo {
+  id: string;
+  filename: string;
+  agent: string;
+  chunks: number;
+  characters: number;
+}
+
+export async function uploadDocument(file: File, agent = "hera"): Promise<DocumentInfo> {
+  const response = await fetch(`${BASE}/documents`, {
+    method: "POST",
+    headers: { "X-Filename": file.name, "X-Agent": agent },
+    body: file,
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => response.statusText);
+    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+  }
+  return (await response.json()) as DocumentInfo;
+}
+
+export interface WorkspacePreset {
+  id: string;
+  name: string;
+  cwd: string;
+  cwd_available: boolean;
+  open_cwd: boolean;
+  apps: Array<{ name: string; desktop_id: string }>;
+}
+
+export function getWorkspaces(): Promise<{ workspaces: WorkspacePreset[] }> {
+  return request(`${BASE}/workspaces`);
+}
+
+export function launchWorkspace(id: string): Promise<{ id: string; name: string; launched: string[] }> {
+  return request(`${BASE}/workspaces/${encodeURIComponent(id)}/launch`, { method: "POST" });
 }
 
 export function getSpeechStatus(): Promise<SpeechStatus> {

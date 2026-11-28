@@ -28,7 +28,7 @@ class FakeLane:
         self.complete_calls.append(messages)
         return Completion(model=self.model, content=self.brief)
 
-    async def astream(self, messages, *, reasoning_effort=None):
+    async def astream(self, messages, *, reasoning_effort=None, cancel_event=None):
         self.messages.append(messages)
         for chunk in ("Hello", " world"):
             self.streamed.append(chunk)

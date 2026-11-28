@@ -24,6 +24,7 @@ import {
   ThinkingPanel,
   ToolsPanel,
   VoicePanel,
+  WorkspacesPanel,
 } from "./components/Sections";
 
 interface ChatSession {
@@ -55,6 +56,7 @@ const TITLES: Record<Exclude<Section, "chat">, string> = {
   agents: "Agents",
   voice: "Voice",
   tools: "Tools & approvals",
+  workspaces: "Workspaces",
   settings: "Settings",
 };
 
@@ -64,6 +66,7 @@ const SUBTITLES: Record<Exclude<Section, "chat">, string> = {
   agents: "Hera, Xeno and the interns",
   voice: "Local speech, on this machine",
   tools: "Everything acts through a permission gate",
+  workspaces: "Open the apps and folders you use together",
   settings: "Service and appearance",
 };
 
@@ -217,7 +220,7 @@ export function App() {
     if (muted || AVATAR_WINDOW) return;
     const live = new Map(streams.current);
     for (const turn of timeline.turns) {
-      if (!turn.text) continue;
+      if (!turn.text || timeline.cancelledTurns.includes(turn.id)) continue;
       let spokenUpTo = live.get(turn.id) ?? 0;
       while (spokenUpTo < turn.text.length) {
         const rest = turn.text.slice(spokenUpTo);
@@ -234,7 +237,7 @@ export function App() {
       live.set(turn.id, spokenUpTo);
     }
     streams.current = live;
-  }, [timeline.turns, muted, activeVoice]);
+  }, [timeline.turns, timeline.cancelledTurns, muted, activeVoice]);
 
   // A due reminder is something she says, not a toast the UI owns.
   useEffect(() => {
@@ -311,6 +314,8 @@ export function App() {
         );
       case "tools":
         return <ToolsPanel />;
+      case "workspaces":
+        return <WorkspacesPanel />;
       case "settings":
         return (
           <SettingsPanel

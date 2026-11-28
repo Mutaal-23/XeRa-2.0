@@ -19,6 +19,7 @@ export interface Timeline {
   reminders: Array<{ id: number; text: string }>;
   pendingApproval: { id: number; tool: string } | null;
   gesture: { name: string; seq: number; duration_ms?: number } | null;
+  cancelledTurns: string[];
 }
 
 const EMPTY: Timeline = {
@@ -34,6 +35,7 @@ const EMPTY: Timeline = {
   reminders: [],
   pendingApproval: null,
   gesture: null,
+  cancelledTurns: [],
 };
 
 function reduce(timeline: Timeline, event: HeraEvent): Timeline {
@@ -41,6 +43,14 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
   if (event.seq <= timeline.lastSeq) return timeline;
 
   const next: Timeline = { ...timeline, lastSeq: event.seq };
+  if (
+    event.turn_id &&
+    timeline.cancelledTurns.includes(event.turn_id) &&
+    event.type !== "speech.interrupted" &&
+    event.type !== "turn.ended"
+  ) {
+    return next;
+  }
 
   switch (event.type) {
     case "avatar.state": {
@@ -106,8 +116,18 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       );
       break;
     }
+    case "speech.interrupted": {
+      if (event.turn_id && !next.cancelledTurns.includes(event.turn_id)) {
+        next.cancelledTurns = [...next.cancelledTurns, event.turn_id];
+      }
+      next.activity = null;
+      break;
+    }
     case "turn.ended": {
       if (!event.turn_id) break;
+      if (event.payload.cancelled === true && !next.cancelledTurns.includes(event.turn_id)) {
+        next.cancelledTurns = [...next.cancelledTurns, event.turn_id];
+      }
       next.turns = timeline.turns.map((turn) =>
         turn.id === event.turn_id ? { ...turn, done: true } : turn,
       );

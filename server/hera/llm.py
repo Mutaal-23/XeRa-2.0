@@ -86,7 +86,7 @@ class OpenAICompatible:
         self._client = httpx.Client(timeout=timeout, transport=transport)
 
     @classmethod
-    def from_settings(cls, config: Settings | None = None) -> "OpenAICompatible":
+    def from_settings(cls, config: Settings | None = None) -> OpenAICompatible:
         config = config or settings
         if not config.llm_configured:
             raise ProviderError("intelligence API is not configured")
@@ -198,10 +198,13 @@ class OpenAICompatible:
             response.close()
 
     async def astream(
-        self, messages: list[Message], *, reasoning_effort: str | None = None
+        self,
+        messages: list[Message],
+        *,
+        reasoning_effort: str | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> AsyncIterator[str]:
-        """Async view of ``stream``: runs the blocking call in a thread so the
-        event loop stays responsive while tokens are produced."""
+        """Async view of ``stream`` with cooperative producer cancellation."""
         queue: asyncio.Queue[str | BaseException | None] = asyncio.Queue()
 
         loop = asyncio.get_running_loop()
@@ -209,6 +212,8 @@ class OpenAICompatible:
         def produce() -> None:
             try:
                 for delta in self.stream(messages, reasoning_effort=reasoning_effort):
+                    if cancel_event is not None and cancel_event.is_set():
+                        break
                     loop.call_soon_threadsafe(queue.put_nowait, delta)
             except BaseException as exc:  # noqa: BLE001
                 loop.call_soon_threadsafe(queue.put_nowait, exc)
@@ -217,7 +222,12 @@ class OpenAICompatible:
 
         threading.Thread(target=produce, daemon=True).start()
         while True:
-            item = await queue.get()
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=0.2)
+            except TimeoutError:
+                continue
             if item is None:
                 return
             if isinstance(item, BaseException):

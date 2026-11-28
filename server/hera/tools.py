@@ -216,6 +216,7 @@ def register_builtin() -> None:
     from hera.media import save_bytes, save_image
     from hera.perception import read_screen
     from hera.web import fetch_page, search_web
+    from hera.workspaces import WorkspaceError, launch_workspace
 
     async def screen_read(args: dict) -> dict:
         text = await asyncio.to_thread(read_screen, args.get("region"))
@@ -280,6 +281,13 @@ def register_builtin() -> None:
     async def web_fetch(args: dict) -> dict:
         return await fetch_page(str(args.get("url", "")))
 
+    async def workspace_launch(args: dict) -> dict:
+        try:
+            result = await asyncio.to_thread(launch_workspace, str(args.get("id", "")))
+        except WorkspaceError as exc:
+            return {"error": str(exc)}
+        return {**result, "text": f"Opened workspace: {result['name']}"}
+
     register(Tool(
         "screen.read",
         "Read the screen as text (local OCR).",
@@ -327,6 +335,17 @@ def register_builtin() -> None:
             "url": {"type": "string", "description": "public http or https URL"},
         },
         run=web_fetch,
+    ))
+    register(Tool(
+        "workspace.launch",
+        "Launch an owner-defined workspace preset from config/workspaces.yaml. Opens only validated desktop IDs with no shell.",
+        frozenset({"execute", "change"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["id"],
+            "id": {"type": "string", "description": "workspace preset id"},
+        },
+        run=workspace_launch,
     ))
 
     # --- Self-modification: Hera can read and change her own code -----------

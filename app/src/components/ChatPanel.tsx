@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   cancelListening,
+  cancelTurn,
   getHistory,
   liveEventsUrl,
   muteLive,
@@ -12,6 +13,7 @@ import {
   stopListening,
   stopLive,
   transcribeSpeech,
+  uploadDocument,
   type SessionInfo,
 } from "../lib/api";
 import type { GeneratedImage, HeraEvent, Turn } from "../lib/events";
@@ -103,6 +105,8 @@ export function ChatPanel({
 }: Props) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [text, setText] = useState("");
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [live, setLive] = useState(false);
@@ -110,11 +114,15 @@ export function ChatPanel({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [approvalBusy, setApprovalBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const listeningRef = useRef(false);
   const sessionId = session?.session_id ?? null;
+  const generating = turns.some((turn) => !turn.done);
   const liveSource = useRef<EventSource | null>(null);
   const liveQueue = useRef<string[]>([]);
   const queueRunning = useRef(false);
+  const turnController = useRef<AbortController | null>(null);
+  const activeTurn = useRef<string | null>(null);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const mediaStream = useRef<MediaStream | null>(null);
   const mediaChunks = useRef<Blob[]>([]);
@@ -204,12 +212,38 @@ export function ChatPanel({
     setError(null);
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: value }]);
     onTitle(value.slice(0, 48));
+    const controller = new AbortController();
+    turnController.current = controller;
 
     try {
-      await sendTurn(session.session_id, value, { agent }, onEvent);
+      await sendTurn(
+        session.session_id,
+        value,
+        { agent },
+        (event) => {
+          if (event.type === "turn.started" && event.turn_id) activeTurn.current = event.turn_id;
+          if (event.type === "turn.ended") activeTurn.current = null;
+          onEvent(event);
+        },
+        controller.signal,
+      );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Send failed");
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+        setError(cause instanceof Error ? cause.message : "Send failed");
+      }
+    } finally {
+      if (turnController.current === controller) {
+        turnController.current = null;
+        activeTurn.current = null;
+      }
     }
+  }
+
+  function interruptTurn() {
+    stopSpeech();
+    const turnId = activeTurn.current;
+    turnController.current?.abort();
+    if (turnId) void cancelTurn(turnId).catch(() => undefined);
   }
 
   /** Live segments are answered one at a time, in the order spoken. */
@@ -286,9 +320,24 @@ export function ChatPanel({
   async function submit(event: FormEvent) {
     event.preventDefault();
     const value = text.trim();
-    if (!value) return;
+    if ((!value && !attachment) || !ready || uploading) return;
     setText("");
-    await dispatch(value);
+    let filename = "the document";
+    if (attachment) {
+      const file = attachment;
+      filename = file.name;
+      setAttachment(null);
+      setUploading(true);
+      try {
+        await uploadDocument(file, agent);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Document upload failed");
+        setUploading(false);
+        return;
+      }
+      setUploading(false);
+    }
+    await dispatch(value || `Summarize ${filename ?? "the document"}.`);
   }
 
   async function toggleMic() {
@@ -488,7 +537,37 @@ export function ChatPanel({
         </div>
       </div>
 
+      {attachment ? (
+        <div className="attachment-chip">
+          <span>{attachment.name}</span>
+          <button type="button" onClick={() => setAttachment(null)} aria-label="Remove attachment">×</button>
+        </div>
+      ) : null}
+
       <form className="composer" onSubmit={submit}>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".txt,.md,.csv,.json,.log,.pdf,.docx"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0] ?? null;
+            setAttachment(file);
+            event.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => fileRef.current?.click()}
+          disabled={!ready || uploading}
+          aria-label="Attach a document"
+          title="Attach a text, PDF or DOCX document"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.6-9.6a4 4 0 0 1 5.7 5.7l-9.6 9.6a2 2 0 0 1-2.8-2.8l8.9-8.9" />
+          </svg>
+        </button>
         <button
           type="button"
           className={`icon-btn live ${live ? "live-on" : ""}`}
@@ -544,14 +623,23 @@ export function ChatPanel({
               ? "Listening… just talk"
               : listening
                 ? "Listening…"
-                : ready
-                  ? "Type a message…"
-                  : "Brain not configured"
+                : uploading
+                  ? "Uploading document…"
+                  : ready
+                    ? "Type a message…"
+                    : "Brain not configured"
           }
           disabled={!ready}
           aria-label="Message"
         />
-        <button type="submit" className="send" disabled={!ready || !text.trim()} aria-label="Send">
+        {generating ? (
+          <button type="button" className="send stop" onClick={interruptTurn} aria-label="Stop response" title="Stop response">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2" />
+            </svg>
+          </button>
+        ) : null}
+        <button type="submit" className="send" disabled={!ready || uploading || (!text.trim() && !attachment)} aria-label="Send">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 19V5M6 11l6-6 6 6" />
           </svg>

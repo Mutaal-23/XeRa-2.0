@@ -1,0 +1,13 @@
+# Owner-defined workspace presets. Desktop IDs are the names of .desktop files
+# without the suffix, for example: firefox, org.gnome.Terminal, code.
+# cwd may use ~. Commands never run through a shell.
+workspaces: []
+#  - id: focus
+#    name: Focus
+#    cwd: ~/Documents
+#    open_cwd: true
+#    apps:
+#      - name: Browser
+#        desktop_id: firefox
+#      - name: Editor
+#        desktop_id: code

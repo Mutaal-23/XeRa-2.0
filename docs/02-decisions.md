@@ -336,6 +336,27 @@ and MMR selects a diverse final set. Recall runs once per turn, marks only the
 selected rows, and is shared by brain and voice. FTS-only fallback remains when
 embeddings are unavailable; old databases migrate additively without data loss.
 
+**D-055 — Document RAG stays inside the selected memory store.** Text, Markdown,
+CSV, JSON, PDF and DOCX uploads are extracted locally with byte, expansion,
+timeout and chunk limits. Chunks live in SQLite with their own FTS index, never
+in the conversation journal. Retrieval is agent-scoped and injected as untrusted
+excerpts with filename/chunk citations. The web client uploads raw bytes with
+`X-Filename`, avoiding a multipart dependency.
+
+**D-056 — Workspaces are owner-defined, exact-argv presets.** Presets live in
+`config/workspaces.yaml` and launch only validated `.desktop` IDs through
+`gtk-launch`, plus optional `xdg-open` for an existing directory. No shell is
+involved. The API and a Workspaces panel expose them; the model tool remains
+approval-gated.
+
+**D-057 — Interruption is cooperative and honest.** Active turns have a
+server-side cancellation event; stopping a turn halts token emission, records
+partial output as not-ok, and emits `speech.interrupted`. Provider streams check
+cancellation in both producer and consumer. The web client aborts fetch and TTS,
+settles playback promises, drops late cancelled-turn events, and exposes a Stop
+button. Reliable always-open voice barge-in still requires echo cancellation;
+until then live mode keeps its half-duplex mute rather than pretending otherwise.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

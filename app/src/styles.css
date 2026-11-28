@@ -619,6 +619,12 @@ select {
   cursor: not-allowed;
 }
 
+.send.stop {
+  background: var(--bubble);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
 /* ---------- presence ---------- */
 
 .presence-panel {
@@ -1342,6 +1348,28 @@ select {
 .chat {
   display: flex;
   flex-direction: column;
+}
+
+.attachment-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 22px 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.attachment-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
 }
 
 .composer-top {

@@ -37,6 +37,7 @@ _TOOL_HINTS = [
     "search the web", "search internet", "look up", "browse", "fetch ",
     "read this link", "open this url", "latest news", "latest version",
     "current price", "weather", "who won", "http://", "https://",
+    "workspace", "launch my", "open my workspace",
 ]
 
 _COMPLEX = [

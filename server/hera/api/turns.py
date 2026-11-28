@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import AsyncIterator
 
@@ -55,6 +56,7 @@ class TurnRequest(BaseModel):
 
 
 _ROUTES = {"auto", "voice", "brain"}
+_ACTIVE_TURNS: dict[str, tuple[str, str, threading.Event]] = {}
 
 
 def _mode(raw: str) -> Mode:
@@ -66,6 +68,22 @@ def _mode(raw: str) -> Mode:
 
 def _format(event: Event) -> str:
     return f"event: {event.type.value}\ndata: {event.to_json()}\n\n"
+
+
+@router.post("/{turn_id}/cancel")
+async def cancel_turn(turn_id: str) -> dict:
+    active = _ACTIVE_TURNS.get(turn_id)
+    if active is None:
+        raise HTTPException(status_code=404, detail="turn is not active")
+    session_id, _agent, cancel_event = active
+    cancel_event.set()
+    await bus.publish(
+        EventType.SPEECH_INTERRUPTED,
+        session_id,
+        {"turn_id": turn_id, "source": "owner"},
+        turn_id=turn_id,
+    )
+    return {"turn_id": turn_id, "cancelled": True}
 
 
 def _lane_ready(agent: str):
@@ -96,6 +114,16 @@ async def _hybrid_recall(memory, text: str, agent: str) -> list[RecallCandidate]
         return []
 
 
+def _document_context(memory, text: str, agent: str) -> list[str]:
+    if get_agent(agent).privacy_scope == "scratch":
+        return []
+    rows = memory.document_search(text, limit=3, agent=agent)
+    return [
+        f"{row['filename']} [chunk {row['chunk_index'] + 1}]: {row['text'][:1800]}"
+        for row in rows
+    ]
+
+
 @router.post("", status_code=status.HTTP_200_OK)
 async def create_turn(body: TurnRequest) -> StreamingResponse:
     if not bus.has_session(body.session_id):
@@ -112,6 +140,8 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
     memory = get_memory()
     persona = get_persona()
     turn_id = new_turn_id()
+    cancel_event = threading.Event()
+    _ACTIVE_TURNS[turn_id] = (body.session_id, body.agent, cancel_event)
 
     mode = _mode(body.mode) if body.mode else detect_mode(body.text)
     reasoning = body.reasoning_effort if body.reasoning_effort else detect_reasoning(body.text)
@@ -137,11 +167,15 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
 
         async def run() -> None:
             try:
-                await _run(body, mode, reasoning, memory, persona, turn_id, publish)
+                await _run(
+                    body, mode, reasoning, memory, persona, turn_id, publish,
+                    cancel_event=cancel_event,
+                )
             except Exception as exc:
                 log.exception("turn %s failed", turn_id)
                 await publish(EventType.ERROR, {"message": f"{type(exc).__name__}"})
             finally:
+                _ACTIVE_TURNS.pop(turn_id, None)
                 await frames.put(None)
 
         task = asyncio.create_task(run())
@@ -167,6 +201,7 @@ async def _run(
     persona,
     turn_id: str,
     publish,
+    cancel_event: threading.Event | None = None,
 ) -> None:
     """Execute one turn: a single lane, or Hera's two-mind routing."""
     # The user's message is recorded exactly once, before any lane runs.
@@ -183,6 +218,7 @@ async def _run(
     )
     memory.mark_recalled([candidate.journal_id for candidate in candidates])
     recalled = [memory.format_recall(candidate) for candidate in candidates]
+    document_context = _document_context(memory, body.text, body.agent)
     previous_session = (
         memory.previous_session_context(body.session_id) if body.agent == "hera" else None
     )
@@ -199,12 +235,14 @@ async def _run(
             reasoning_effort=reasoning,
             history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
             recalled=recalled,
+            document_context=document_context,
             previous_session=previous_session,
         )
         await run_turn(
             plan=plan,
             make_deltas=lambda messages: provider.astream(
-                messages, reasoning_effort=plan.reasoning_effort
+                messages, reasoning_effort=plan.reasoning_effort,
+                cancel_event=cancel_event,
             ),
             memory=memory,
             emit=publish,
@@ -213,8 +251,12 @@ async def _run(
             session_id=body.session_id,
             persist_user=False,
             turn_id=turn_id,
+            cancel_event=cancel_event,
         )
-        await publish(EventType.TURN_ENDED, {"degraded": False})
+        await publish(
+            EventType.TURN_ENDED,
+            {"degraded": False, "cancelled": cancel_event is not None and cancel_event.is_set()},
+        )
         return
 
     # Hera: two minds. Brain reasons, voice renders.
@@ -247,12 +289,14 @@ async def _run(
             history=history,
             kind="brain",
             recalled=recalled,
+            document_context=document_context,
             previous_session=previous_session,
         )
         await run_turn(
             plan=plan,
             make_deltas=lambda messages: brain.astream(
-                messages, reasoning_effort=plan.reasoning_effort
+                messages, reasoning_effort=plan.reasoning_effort,
+                cancel_event=cancel_event,
             ),
             memory=memory,
             emit=publish,
@@ -262,6 +306,7 @@ async def _run(
             lane="hera-brain",
             persist_user=False,
             turn_id=turn_id,
+            cancel_event=cancel_event,
         )
     elif routing.action == "voice":
         await publish(EventType.TURN_STAGE, {"stage": "speaking", "model": voice.model})
@@ -274,12 +319,13 @@ async def _run(
             reasoning_effort=reasoning,
             history=history,
             recalled=recalled,
+            document_context=document_context,
             previous_session=previous_session,
             outfit=outfit_label(outfit, body.agent),
         )
         await run_turn(
             plan=plan,
-            make_deltas=lambda messages: voice.astream(messages),
+            make_deltas=lambda messages: voice.astream(messages, cancel_event=cancel_event),
             memory=memory,
             emit=publish,
             question=body.text,
@@ -287,6 +333,7 @@ async def _run(
             session_id=body.session_id,
             persist_user=False,
             turn_id=turn_id,
+            cancel_event=cancel_event,
         )
     else:  # consult: brain reasons, then voice renders its brief.
         await publish(EventType.TURN_STAGE, {"stage": "thinking", "model": brain.model})
@@ -300,6 +347,7 @@ async def _run(
             history=history,
             kind="brain",
             recalled=recalled,
+            document_context=document_context,
             previous_session=previous_session,
             concise=True,
         )
@@ -343,12 +391,13 @@ async def _run(
             history=history,
             brief=brief,
             recalled=recalled,
+            document_context=document_context,
             previous_session=previous_session,
             outfit=outfit_label(outfit, body.agent),
         )
         await run_turn(
             plan=voice_plan,
-            make_deltas=lambda messages: voice.astream(messages),
+            make_deltas=lambda messages: voice.astream(messages, cancel_event=cancel_event),
             memory=memory,
             emit=publish,
             question=body.text,
@@ -356,9 +405,13 @@ async def _run(
             session_id=body.session_id,
             persist_user=False,
             turn_id=turn_id,
+            cancel_event=cancel_event,
         )
 
-    await publish(EventType.TURN_ENDED, {"degraded": routing.degraded})
+    await publish(
+        EventType.TURN_ENDED,
+        {"degraded": routing.degraded, "cancelled": cancel_event is not None and cancel_event.is_set()},
+    )
 
 
 @router.get("/agents")

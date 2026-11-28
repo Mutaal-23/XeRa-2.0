@@ -1,4 +1,6 @@
+import asyncio
 import json
+import threading
 
 import httpx
 import pytest
@@ -15,6 +17,28 @@ def provider(**overrides: object) -> OpenAICompatible:
     }
     kwargs.update(overrides)
     return OpenAICompatible(**kwargs)
+
+
+def test_astream_cooperative_cancellation() -> None:
+    client = object.__new__(OpenAICompatible)
+    cancel_event = threading.Event()
+
+    def stream(messages, *, reasoning_effort=None):
+        yield "first"
+        cancel_event.wait(1)
+        yield "late"
+
+    client.stream = stream
+
+    async def scenario():
+        seen = []
+        async for delta in client.astream([], cancel_event=cancel_event):
+            seen.append(delta)
+            cancel_event.set()
+            break
+        return seen
+
+    assert asyncio.run(scenario()) == ["first"]
 
 
 def _respond(status: int, body: bytes) -> httpx.MockTransport:
