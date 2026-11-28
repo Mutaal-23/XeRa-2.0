@@ -89,6 +89,18 @@ content is rejected. Keyword and semantic recall return owner-local dates and
 are scoped to the speaking agent. A new Hera chat receives a compact dated
 summary of earlier sessions; reopening a chat restores its full transcript.
 
+### Reset runtime memory
+
+To return Hera to a fresh runtime state without touching persona training:
+
+```bash
+./scripts/reset-memory.py --delete-images
+```
+
+The command backs up SQLite first, then clears chats, journal, facts, documents,
+media records, reminders, approvals and audit rows. Persona/example YAML files
+stay intact. Backups live under `server/data/reset-backups/`.
+
 ### Honesty rules
 
 - Never claim a memory she does not have.
