@@ -245,7 +245,7 @@ def register_builtin() -> None:
 
     async def avatar_selfie(args: dict) -> dict:
         from hera import wardrobe
-        from hera.selfie import EXTRA_OUTFITS, build_prompt
+        from hera.selfie import EXTRA_OUTFITS, build_prompt, normalize
         from hera.state import get_memory
 
         agent = str(args.get("agent", "hera"))
@@ -259,7 +259,7 @@ def register_builtin() -> None:
             elif requested in EXTRA_OUTFITS:
                 outfit = EXTRA_OUTFITS[requested]
             else:
-                return {"error": f"unknown selfie outfit: {requested}"}
+                outfit = normalize(requested, 120) or "her current outfit"
         else:
             outfit = wardrobe.label(wardrobe.resolve(memory, agent="hera"))
         prompt = build_prompt(
@@ -416,7 +416,7 @@ def register_builtin() -> None:
     ))
     register(Tool(
         "avatar.selfie",
-        "Generate a tasteful portrait of Hera in her current outfit or a requested one. Outfits include casual, blue/red/pink dresses, white shirt, and green dress. The generated portrait does not replace her VRM avatar.",
+        "Generate a tasteful portrait of Hera in her current outfit or any requested outfit, including a green dress, Naruto suit or other custom look. The generated portrait does not replace her VRM avatar.",
         frozenset({"network", "change"}),
         requires_approval=True,
         args_schema={
