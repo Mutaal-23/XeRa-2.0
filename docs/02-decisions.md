@@ -299,6 +299,21 @@ of earlier sessions, while reopened chats keep their full transcript. The web
 client persists and restores its active session instead of creating a new chat
 on every load.
 
+**D-050 — Selfies are generated media, not replacement avatars.** `avatar.selfie`
+builds a tasteful Hera portrait from her current server-selected outfit or an
+explicit request, including a green dress that has no VRM asset yet. The owner's
+VRM remains authoritative; generated portraits never change or replace it.
+Images are saved with opaque IDs, recorded in a small SQLite gallery, and served
+only through an allowlisted `/api/v1/media/{id}` route. `image.generated` events
+attach image cards to web and Flutter turns with loading, error and alt-text
+states. Absolute server paths never leave tool results.
+
+**D-051 — Image generation has a free fallback.** The legacy Pollinations
+endpoint remains first, but anonymous access can exhaust or return provider
+errors. When it fails, XeRa queues the same prompt on AI Horde's anonymous free
+service and polls with a bounded timeout. No image-provider key or paid credit
+is introduced, and provider errors never echo the prompt into logs.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

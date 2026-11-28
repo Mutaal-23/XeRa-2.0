@@ -390,6 +390,17 @@ async def run_turn(
                 )
                 answer = f"The `{name}` tool errored: {result.get('error')}"
                 break
+            media = result.get("media")
+            if media:
+                await emit(
+                    EventType.IMAGE_GENERATED,
+                    {
+                        "id": str(media.get("id", "")),
+                        "url": str(media.get("url", "")),
+                        "alt": str(media.get("alt", "Generated image")),
+                        "media_type": str(media.get("media_type", "image/png")),
+                    },
+                )
             summary = _summarize_tool_result(result)
             await emit(EventType.TURN_STATUS, {"stage": "thinking", "label": "Thinking…"})
             await emit(EventType.TOOL_RAN, {"tool": name, "result": summary})

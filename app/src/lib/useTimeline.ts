@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AvatarState, HeraEvent, Turn } from "./events";
+import type { AvatarState, GeneratedImage, HeraEvent, Turn } from "./events";
 
 export interface Activity {
   stage: "thinking" | "web_search" | "image_generate" | "tool_run" | "speaking";
@@ -116,6 +116,22 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       next.state = "idle";
       break;
     }
+    case "image.generated": {
+      if (!event.turn_id) break;
+      const id = String(event.payload.id ?? "");
+      const url = String(event.payload.url ?? "");
+      if (!id || !url) break;
+      const image: GeneratedImage = {
+        id,
+        url,
+        alt: String(event.payload.alt ?? "Generated image"),
+        media_type: event.payload.media_type ? String(event.payload.media_type) : undefined,
+      };
+      next.turns = timeline.turns.map((turn) =>
+        turn.id === event.turn_id ? { ...turn, image } : turn,
+      );
+      break;
+    }
     case "gesture.requested": {
       const pose = String(event.payload.pose ?? "idle");
       next.gesture = { name: pose, seq: event.seq };
@@ -193,6 +209,7 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
       "speech.interrupted",
       "emotion.changed",
       "gesture.requested",
+      "image.generated",
       "task.updated",
       "approval.requested",
       "approval.resolved",

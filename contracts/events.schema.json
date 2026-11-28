@@ -26,6 +26,7 @@
         "speech.interrupted",
         "emotion.changed",
         "gesture.requested",
+        "image.generated",
         "task.updated",
         "approval.requested",
         "approval.resolved",
@@ -140,6 +141,23 @@
             "properties": {
               "emotion": { "type": "string" },
               "intensity": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "image.generated" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["id", "url", "alt"],
+            "properties": {
+              "id": { "type": "string" },
+              "url": { "type": "string" },
+              "alt": { "type": "string" },
+              "media_type": { "type": "string" }
             }
           }
         }

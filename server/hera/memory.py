@@ -124,6 +124,16 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS media (
+    id TEXT PRIMARY KEY,
+    agent TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    path TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS commitments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL,
@@ -351,6 +361,41 @@ class MemoryStore:
     def meta_delete(self, key: str) -> None:
         self.conn.execute("DELETE FROM meta WHERE key = ?", (key,))
         self.conn.commit()
+
+    # -- generated media ------------------------------------------------------
+
+    def media_add(
+        self,
+        media_id: str,
+        *,
+        agent: str,
+        prompt: str,
+        path: str,
+        mime_type: str,
+        bytes_count: int,
+    ) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO media "
+            "(id, agent, prompt, path, mime_type, bytes) VALUES (?, ?, ?, ?, ?, ?)",
+            (media_id, agent, prompt, path, mime_type, bytes_count),
+        )
+        self.conn.commit()
+
+    def media_get(self, media_id: str) -> dict | None:
+        row = self.conn.execute(
+            "SELECT id, agent, prompt, path, mime_type, bytes, created_at "
+            "FROM media WHERE id = ?",
+            (media_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def media_list(self, limit: int = 20, agent: str | None = None) -> list[dict]:
+        sql = (
+            "SELECT id, agent, prompt, mime_type, bytes, created_at FROM media "
+            "WHERE (? IS NULL OR agent = ?) ORDER BY id DESC LIMIT ?"
+        )
+        rows = self.conn.execute(sql, (agent, agent, limit)).fetchall()
+        return [dict(row) for row in rows]
 
     # -- commitments (memory of the future) -----------------------------------
 

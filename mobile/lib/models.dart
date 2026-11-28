@@ -38,6 +38,9 @@ class ChatItem {
     required this.role,
     this.text = '',
     this.streaming = false,
+    this.imageId,
+    this.imageUrl,
+    this.imageAlt,
   });
 
   final String id;
@@ -49,6 +52,9 @@ class ChatItem {
   bool streaming;
   bool failed = false;
   Approval? approval;
+  String? imageId;
+  String? imageUrl;
+  String? imageAlt;
 
   bool get isUser => role == 'user';
   bool get isTool => role == 'tool';

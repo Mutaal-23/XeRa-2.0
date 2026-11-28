@@ -35,6 +35,7 @@ class EventType(str, Enum):
     SPEECH_INTERRUPTED = "speech.interrupted"
     EMOTION_CHANGED = "emotion.changed"
     GESTURE_REQUESTED = "gesture.requested"
+    IMAGE_GENERATED = "image.generated"
     TASK_UPDATED = "task.updated"
     APPROVAL_REQUESTED = "approval.requested"
     APPROVAL_RESOLVED = "approval.resolved"
@@ -51,6 +52,7 @@ TURN_SCOPED = {
     EventType.TURN_STATUS,
     EventType.TURN_TOKEN,
     EventType.TURN_ENDED,
+    EventType.IMAGE_GENERATED,
     EventType.SPEECH_STARTED,
     EventType.SPEECH_AUDIO_CHUNK,
     EventType.SPEECH_ENDED,

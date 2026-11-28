@@ -525,6 +525,53 @@ class _MessageBody extends StatelessWidget {
   }
 }
 
+class _GeneratedImage extends StatelessWidget {
+  const _GeneratedImage(this.url, this.alt);
+
+  final String url;
+  final String alt;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.network(
+              url,
+              fit: BoxFit.cover,
+              loadingBuilder: (context, child, progress) {
+                if (progress == null) return child;
+                return const SizedBox(
+                  height: 120,
+                  child:
+                      Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                );
+              },
+              errorBuilder: (context, error, stack) => const SizedBox(
+                height: 80,
+                child: Center(
+                  child: Text('Image unavailable',
+                      style: TextStyle(color: Colors.white54)),
+                ),
+              ),
+            ),
+          ),
+          if (alt.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(alt,
+                style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _ThinkingDots extends StatefulWidget {
   const _ThinkingDots();
 
@@ -673,6 +720,9 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
               if (item.text.isNotEmpty) _MessageBody(item.text, textColor),
+              if (item.imageUrl != null)
+                _GeneratedImage(
+                    item.imageUrl!, item.imageAlt ?? 'Generated image'),
               if (item.approval != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),

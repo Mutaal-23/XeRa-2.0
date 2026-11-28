@@ -142,6 +142,17 @@ async def run_tool(
         raise RuntimeError(f"tool {tool.name} has no run function")
 
     result = await tool.run(args)
+    media = result.get("media")
+    if media:
+        memory.media_add(
+            str(media["id"]),
+            agent=str(media.get("agent", args.get("agent", "hera"))),
+            prompt=str(media.get("prompt", ""))[:2000],
+            path=str(media["path"]),
+            mime_type=str(media["media_type"]),
+            bytes_count=int(media.get("bytes", 0)),
+        )
+        result = {**result, "media": {key: value for key, value in media.items() if key != "path"}}
     memory.audit_append("tool", f"{tool.name}.run", _subject(args))
     return {"status": "ok", "tool": tool.name, **result}
 
@@ -149,8 +160,8 @@ async def run_tool(
 def register_builtin() -> None:
     """Register the built-in tools. Safe to call repeatedly."""
     from hera.camera import capture_frame
-    from hera.images import generate
-    from hera.media import save_bytes
+    from hera.images import generate_with_fallback
+    from hera.media import save_bytes, save_image
     from hera.perception import read_screen
     from hera.web import fetch_page, search_web
 
@@ -167,9 +178,49 @@ def register_builtin() -> None:
         prompt = str(args.get("prompt", "")).strip()
         if not prompt:
             raise ValueError("prompt is required")
-        png = await asyncio.to_thread(generate, prompt)
-        path = save_bytes(png, "images", "png")
-        return {"path": path, "bytes": len(png)}
+        png = await asyncio.to_thread(generate_with_fallback, prompt)
+        artifact = save_image(png)
+        return {
+            "media": {
+                **artifact,
+                "agent": str(args.get("agent", "hera")),
+                "prompt": prompt,
+                "alt": prompt[:240],
+            },
+            "text": f"Generated image: {artifact['url']}",
+        }
+
+    async def avatar_selfie(args: dict) -> dict:
+        from hera import wardrobe
+        from hera.selfie import EXTRA_OUTFITS, build_prompt
+        from hera.state import get_memory
+
+        agent = str(args.get("agent", "hera"))
+        if agent != "hera":
+            return {"error": "avatar.selfie is currently Hera-only"}
+        memory = get_memory()
+        requested = str(args.get("outfit", "")).strip()
+        if requested:
+            if requested in wardrobe.OUTFITS:
+                outfit = wardrobe.label(requested)
+            elif requested in EXTRA_OUTFITS:
+                outfit = EXTRA_OUTFITS[requested]
+            else:
+                return {"error": f"unknown selfie outfit: {requested}"}
+        else:
+            outfit = wardrobe.label(wardrobe.resolve(memory, agent="hera"))
+        prompt = build_prompt(
+            outfit,
+            pose=str(args.get("pose", "relaxed natural pose")),
+            scene=str(args.get("scene", "soft cinematic light and a simple flattering background")),
+        )
+        image = await asyncio.to_thread(generate_with_fallback, prompt)
+        artifact = save_image(image)
+        alt = f"Hera wearing {outfit}"
+        return {
+            "media": {**artifact, "agent": "hera", "prompt": prompt, "alt": alt},
+            "text": f"Generated Hera selfie: {artifact['url']}",
+        }
 
     async def web_search(args: dict) -> dict:
         return await search_web(str(args.get("query", "")), limit=args.get("limit"))
@@ -277,6 +328,18 @@ def register_builtin() -> None:
             "pose": {"type": "string", "description": "wave/think/shy/hips/idle"},
         },
         run=avatar_set,
+    ))
+    register(Tool(
+        "avatar.selfie",
+        "Generate a tasteful portrait of Hera in her current outfit or a requested one. Outfits include casual, blue/red/pink dresses, white shirt, and green dress. The generated portrait does not replace her VRM avatar.",
+        frozenset({"network", "change"}),
+        requires_approval=True,
+        args_schema={
+            "outfit": {"type": "string", "description": "optional outfit key, including green-dress"},
+            "pose": {"type": "string", "description": "optional short pose description"},
+            "scene": {"type": "string", "description": "optional short scene description"},
+        },
+        run=avatar_selfie,
     ))
 
     async def code_list(args: dict) -> dict:

@@ -39,6 +39,29 @@ def test_gate_runs_no_approval_tool() -> None:
     assert r == {"status": "ok", "tool": "test.echo", "got": "v"}
 
 
+def test_media_tool_result_is_recorded_without_exposing_path() -> None:
+    async def image(args):
+        return {
+            "text": "Generated image: /api/v1/media/abc",
+            "media": {
+                "id": "abc",
+                "url": "/api/v1/media/abc",
+                "media_type": "image/png",
+                "bytes": 3,
+                "path": "/private/server/image.png",
+                "agent": "hera",
+                "prompt": "portrait",
+                "alt": "Hera",
+            },
+        }
+
+    register(Tool("test.image", "d", frozenset({"network"}), requires_approval=False, run=image))
+    memory = MemoryStore(":memory:")
+    result = asyncio.run(run_tool("test.image", {}, memory))
+    assert "path" not in result["media"]
+    assert memory.media_get("abc")["path"] == "/private/server/image.png"
+
+
 def test_gate_requires_approval_then_runs() -> None:
     ran = []
 
@@ -114,7 +137,7 @@ def test_list_tools_endpoint() -> None:
     r = client.get("/api/v1/tools")
     assert r.status_code == 200
     names = {t["name"] for t in r.json()["tools"]}
-    assert {"screen.read", "camera.capture", "image.generate", "web.search", "web.fetch"} <= names
+    assert {"screen.read", "camera.capture", "image.generate", "avatar.selfie", "web.search", "web.fetch"} <= names
     web_tools = {t["name"]: t for t in r.json()["tools"] if t["name"].startswith("web.")}
     assert web_tools["web.search"]["permissions"] == ["network"]
     assert web_tools["web.fetch"]["requires_approval"] is False

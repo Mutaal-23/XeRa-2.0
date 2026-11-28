@@ -25,6 +25,7 @@ export type EventType =
   | "speech.interrupted"
   | "emotion.changed"
   | "gesture.requested"
+  | "image.generated"
   | "task.updated"
   | "reminder.due"
   | "nightly.extracted"
@@ -42,8 +43,16 @@ export interface HeraEvent {
   payload: Record<string, unknown>;
 }
 
+export interface GeneratedImage {
+  id: string;
+  url: string;
+  alt: string;
+  media_type?: string;
+}
+
 export interface Turn {
   id: string;
   text: string;
   done: boolean;
+  image?: GeneratedImage;
 }

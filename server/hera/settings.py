@@ -118,6 +118,7 @@ class Settings(BaseSettings):
     # Tools: camera capture, free image generation and public web access.
     camera_device: str = "/dev/video0"
     pollinations_base: str = "https://image.pollinations.ai/prompt"
+    image_fallback_timeout: float = 120.0
     web_timeout: float = 15.0
     web_max_bytes: int = 2_000_000
     web_max_redirects: int = 3

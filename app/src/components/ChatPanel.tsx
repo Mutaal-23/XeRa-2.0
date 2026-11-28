@@ -14,7 +14,7 @@ import {
   transcribeSpeech,
   type SessionInfo,
 } from "../lib/api";
-import type { HeraEvent, Turn } from "../lib/events";
+import type { GeneratedImage, HeraEvent, Turn } from "../lib/events";
 import type { Activity } from "../lib/useTimeline";
 import { speechState, stopSpeech } from "../lib/speech";
 
@@ -23,6 +23,31 @@ interface Msg {
   role: "user" | "assistant";
   text: string;
   done?: boolean;
+  image?: GeneratedImage;
+}
+
+function ImageCard({ image }: { image: GeneratedImage }) {
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
+  return (
+    <figure className="image-card">
+      {status === "error" ? (
+        <span className="image-error">Image unavailable</span>
+      ) : (
+        <>
+          {status === "loading" ? <span className="image-loading">Loading image…</span> : null}
+          <img
+            src={image.url}
+            alt={image.alt}
+            loading="lazy"
+            onLoad={() => setStatus("loaded")}
+            onError={() => setStatus("error")}
+            className={status === "loaded" ? "image-loaded" : ""}
+          />
+        </>
+      )}
+      <figcaption>{image.alt}</figcaption>
+    </figure>
+  );
 }
 
 function MessageBody({ text }: { text: string }) {
@@ -125,9 +150,9 @@ export function ChatPanel({
       for (const turn of turns) {
         const index = next.findIndex((message) => message.id === turn.id);
         if (index === -1) {
-          next.push({ id: turn.id, role: "assistant", text: turn.text, done: turn.done });
-        } else if (next[index].text !== turn.text || next[index].done !== turn.done) {
-          next[index] = { ...next[index], text: turn.text, done: turn.done };
+          next.push({ id: turn.id, role: "assistant", text: turn.text, done: turn.done, image: turn.image });
+        } else if (next[index].text !== turn.text || next[index].done !== turn.done || next[index].image !== turn.image) {
+          next[index] = { ...next[index], text: turn.text, done: turn.done, image: turn.image };
         }
       }
       return next;
@@ -376,7 +401,10 @@ export function ChatPanel({
                       ) : null}
                     </div>
                   ) : (
-                    <div className="bubble"><MessageBody text={message.text || "…"} /></div>
+                    <div className="bubble">
+                      <MessageBody text={message.text || "…"} />
+                      {message.image ? <ImageCard image={message.image} /> : null}
+                    </div>
                   )}
                 </li>
               );

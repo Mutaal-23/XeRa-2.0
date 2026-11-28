@@ -324,6 +324,14 @@ class AppState extends ChangeNotifier {
       } else if (type == 'turn.cleared' || type == 'cleared') {
         reply.text = '';
         _notify();
+      } else if (type == 'image.generated') {
+        final url = event.data['url']?.toString();
+        if (url != null && url.isNotEmpty) {
+          reply.imageId = event.data['id']?.toString();
+          reply.imageUrl = Uri.parse(baseUrl).resolve(url).toString();
+          reply.imageAlt = event.data['alt']?.toString() ?? 'Generated image';
+        }
+        _notify();
       } else if (type == 'tool.ran' ||
           type == 'tool' ||
           type == 'approval.pending') {

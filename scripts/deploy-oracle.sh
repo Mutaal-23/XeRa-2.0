@@ -103,8 +103,18 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now xera-api
 sudo systemctl restart xera-api
 sudo tailscale serve --bg 8787 >/dev/null
-sleep 6
-curl -fsS http://127.0.0.1:8787/health >/dev/null
+ready=0
+for _ in $(seq 1 30); do
+  if curl -fsS http://127.0.0.1:8787/health >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$ready" != "1" ]]; then
+  echo "XeRa did not become healthy within 30 seconds" >&2
+  exit 1
+fi
 REMOTE_SCRIPT
 
 say "healthy at $PUBLIC"

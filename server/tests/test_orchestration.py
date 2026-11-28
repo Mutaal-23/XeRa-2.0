@@ -181,6 +181,61 @@ def test_tool_status_labels_are_human_readable() -> None:
     assert tool_status("code.run") == ("tool_run", "Running tests…")
 
 
+def test_image_tool_emits_generated_media_event(monkeypatch) -> None:
+    import asyncio
+
+    memory = _memory_with_user()
+    emitted = []
+
+    async def emit(event_type, payload):
+        emitted.append((event_type, payload))
+
+    async def fake_tool(name, args, memory):
+        return {
+            "status": "ok",
+            "text": "Generated Hera selfie: /api/v1/media/abc",
+            "media": {
+                "id": "abc",
+                "url": "/api/v1/media/abc",
+                "alt": "Hera in a green dress",
+                "media_type": "image/png",
+            },
+        }
+
+    class Provider:
+        rounds = 0
+
+        async def deltas(self, messages):
+            self.rounds += 1
+            if self.rounds == 1:
+                yield '{"tool":"avatar.selfie","args":{"outfit":"green-dress"}}'
+            else:
+                yield "Here you are."
+
+    monkeypatch.setattr("hera.orchestration.run_tool", fake_tool)
+    plan = build_plan(question="take a selfie in a green dress", persona=persona, memory=memory)
+    asyncio.run(
+        run_turn(
+            plan=plan,
+            make_deltas=Provider().deltas,
+            memory=memory,
+            emit=emit,
+            question="take a selfie in a green dress",
+            model="fake",
+            session_id="ses_image",
+        )
+    )
+    images = [payload for event_type, payload in emitted if event_type == "image.generated"]
+    assert images == [
+        {
+            "id": "abc",
+            "url": "/api/v1/media/abc",
+            "alt": "Hera in a green dress",
+            "media_type": "image/png",
+        }
+    ]
+
+
 def test_brain_plan_omits_persona() -> None:
     m = _memory_with_user()
     plan = build_plan(question="explain", persona=persona, memory=m, kind="brain")

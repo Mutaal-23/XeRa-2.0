@@ -7,6 +7,7 @@ persistence. It is deliberately not an agent runtime.
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from hera.api import (
     events,
     health,
     inspect,
+    media,
     perception,
     reactions,
     reminders,
@@ -31,6 +33,8 @@ from hera.api import (
 )
 from hera.scheduler import Scheduler
 from hera.settings import settings
+
+log = logging.getLogger("hera.main")
 
 _UI_DIR = Path(__file__).resolve().parents[2] / "app" / "dist"
 _RESERVED = ("api/", "health", "ready", "docs", "openapi.json")
@@ -62,8 +66,8 @@ async def _warm_tts() -> None:
         from hera.speech import warm
 
         await asyncio.to_thread(warm)
-    except Exception:  # noqa: BLE001 - warmup must never block startup
-        pass
+    except Exception:
+        log.debug("background warmup failed", exc_info=True)
 
 
 async def _warm_asr() -> None:
@@ -77,8 +81,8 @@ async def _warm_asr() -> None:
         from hera import asr
 
         await asyncio.to_thread(asr.warm)
-    except Exception:  # noqa: BLE001 - warmup must never block startup
-        pass
+    except Exception:
+        log.debug("background warmup failed", exc_info=True)
 
 
 async def _warm_embeddings() -> None:
@@ -94,8 +98,8 @@ async def _warm_embeddings() -> None:
         embedder = from_settings()
         if embedder is not None:
             await asyncio.to_thread(embedder.embed, ["warm"])
-    except Exception:  # noqa: BLE001 - warmup must never block startup
-        pass
+    except Exception:
+        log.debug("background warmup failed", exc_info=True)
 
 
 def create_app() -> FastAPI:
@@ -124,6 +128,7 @@ def create_app() -> FastAPI:
     app.include_router(tools.router)
     app.include_router(speech.router)
     app.include_router(inspect.router)
+    app.include_router(media.router)
     app.include_router(avatar.router)
     app.include_router(reactions.router)
     _mount_ui(app)

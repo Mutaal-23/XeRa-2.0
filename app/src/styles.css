@@ -491,6 +491,37 @@ select {
   font-style: italic;
 }
 
+.image-card {
+  margin: 10px 0 0;
+  max-width: 320px;
+}
+
+.image-card img {
+  display: block;
+  max-width: 100%;
+  border-radius: 12px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.image-card img.image-loaded {
+  opacity: 1;
+}
+
+.image-loading,
+.image-error {
+  display: block;
+  padding: 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.image-card figcaption {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .activity {
   display: flex;
   align-items: center;

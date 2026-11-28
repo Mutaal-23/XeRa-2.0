@@ -20,7 +20,7 @@ from hera.events import EventType, bus
 from hera.lanes import build as build_lane
 from hera.llm import Message
 from hera.memory import MemoryStore
-from hera.orchestration import TurnPlan, run_turn
+from hera.orchestration import TurnPlan, run_turn, tool_status
 from hera.persona import Mode
 from hera.state import get_memory
 from hera.tools import all_tools, register_builtin, run_tool
@@ -137,6 +137,8 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
 
     async def stream() -> AsyncIterator[str]:
         await publish(EventType.TURN_CLEARED, {})
+        stage, label = tool_status(pending["tool"])
+        await publish(EventType.TURN_STATUS, {"stage": stage, "label": label, "tool": pending["tool"]})
         try:
             result = await run_tool(
                 pending["tool"], pending.get("args", {}), memory, approval_id=approval_id
@@ -157,9 +159,21 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
             await frames.put(None)
             return
 
+        media = result.get("media")
+        if media:
+            await publish(
+                EventType.IMAGE_GENERATED,
+                {
+                    "id": str(media.get("id", "")),
+                    "url": str(media.get("url", "")),
+                    "alt": str(media.get("alt", "Generated image")),
+                    "media_type": str(media.get("media_type", "image/png")),
+                },
+            )
         memory.meta_delete(f"pending_turn:{approval_id}")
-        summary = json.dumps(result)[:1500]
+        summary = str(result.get("text") or json.dumps(result))[:1500]
         await publish(EventType.TOOL_RAN, {"tool": pending["tool"], "result": summary})
+        await publish(EventType.TURN_STATUS, {"stage": "thinking", "label": "Thinking…"})
         messages = [Message(m["role"], m["content"]) for m in pending.get("messages", [])]
         messages.append(Message("user", f"Tool `{pending['tool']}` result:\n{summary}"))
         plan = TurnPlan(
