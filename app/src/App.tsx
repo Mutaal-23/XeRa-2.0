@@ -378,7 +378,7 @@ export function App() {
           agent={agent}
           onAgent={switchAgent}
           turns={timeline.turns}
-          stage={timeline.stage}
+          activity={timeline.activity}
           ready={ready}
           reminders={timeline.reminders}
           pendingApproval={timeline.pendingApproval}

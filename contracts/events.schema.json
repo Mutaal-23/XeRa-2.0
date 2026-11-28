@@ -13,6 +13,7 @@
         "session.ended",
         "turn.started",
         "turn.stage",
+        "turn.status",
         "turn.token",
         "turn.ended",
         "turn.cleared",
@@ -96,6 +97,22 @@
             "properties": {
               "stage": { "enum": ["thinking", "speaking"] },
               "model": { "type": "string", "description": "Which lane is active for this stage." }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "turn.status" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["stage", "label"],
+            "properties": {
+              "stage": { "enum": ["thinking", "web_search", "image_generate", "tool_run", "speaking"] },
+              "label": { "type": "string" },
+              "tool": { "type": "string" }
             }
           }
         }

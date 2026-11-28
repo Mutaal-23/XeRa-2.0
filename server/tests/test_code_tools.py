@@ -1,6 +1,5 @@
 """Hera can read and change her own code, behind the approval gate."""
 
-import json
 
 import pytest
 
@@ -54,7 +53,6 @@ def test_code_read_rejects_paths_outside_the_project() -> None:
 
 
 def test_denied_paths_cannot_be_read() -> None:
-    from pathlib import Path
 
     from hera.tools import PROJECT_ROOT
 
@@ -155,7 +153,6 @@ def test_code_run_rejects_unknown_commands() -> None:
 def test_code_run_runs_git_status(monkeypatch) -> None:
     import asyncio
 
-    from hera import tools as tools_mod
 
     memory = _memory_with_user()
     approval = memory.approval_request("code.run", "{}", ttl_seconds=300)
@@ -230,6 +227,14 @@ def test_a_turn_can_call_a_tool_and_answer_with_the_result() -> None:
     answer = asyncio.run(scenario())
     assert provider.rounds == 2
     assert any(event_type == "turn.cleared" for event_type, _ in emitted)
+    statuses = [payload for event_type, payload in emitted if event_type == "turn.status"]
+    assert {"stage": "tool_run", "label": "Reading the project…", "tool": "code.read"} in statuses
+    assert {"stage": "thinking", "label": "Thinking…"} in statuses
+    assert not any(
+        "code.read" in str(payload.get("text", ""))
+        for event_type, payload in emitted
+        if event_type == "turn.token"
+    )
     assert answer == "Read 3 messages."
     # The tool-call JSON is not what she finally says.
     assert "code.read" not in answer
@@ -238,7 +243,6 @@ def test_a_turn_can_call_a_tool_and_answer_with_the_result() -> None:
 
 
 def test_unknown_tool_is_reported_not_raised() -> None:
-    import asyncio
 
     try:
         get("code.nope")
@@ -253,7 +257,6 @@ def test_avatar_tool_changes_outfit(monkeypatch) -> None:
     import asyncio
 
     from hera.events import bus
-    from hera.state import get_memory
 
     memory = _memory_with_user()
     monkeypatch.setattr("hera.state.get_memory", lambda: memory)

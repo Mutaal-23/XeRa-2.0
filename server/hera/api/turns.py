@@ -83,7 +83,7 @@ async def _semantic_recall(memory, text: str) -> list[str]:
         if embedder is None:
             return []
         return await asyncio.to_thread(semantic_recall, memory, embedder, text)
-    except Exception:  # noqa: BLE001 - recall must never break a turn
+    except Exception:
         log.debug("semantic recall skipped", exc_info=True)
         return []
 
@@ -116,6 +116,7 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
 
     async def stream() -> AsyncIterator[str]:
         await publish(EventType.TURN_STARTED, {})
+        await publish(EventType.TURN_STATUS, {"stage": "thinking", "label": "Thinking…"})
 
         async def run() -> None:
             try:

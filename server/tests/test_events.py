@@ -26,6 +26,14 @@ def test_turn_events_require_turn_id() -> None:
     bus = _bus_with_session()
     with pytest.raises(ValueError):
         asyncio.run(bus.publish(EventType.TURN_TOKEN, "ses_test", {"text": "hi"}))
+    with pytest.raises(ValueError):
+        asyncio.run(
+            bus.publish(
+                EventType.TURN_STATUS,
+                "ses_test",
+                {"stage": "thinking", "label": "Thinking…"},
+            )
+        )
 
 
 def test_unknown_session_is_refused() -> None:

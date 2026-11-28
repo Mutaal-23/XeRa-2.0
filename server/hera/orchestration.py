@@ -256,6 +256,24 @@ def resolve_routing(
     return Routing("voice", False) if voice_ready else Routing("brain", True)
 
 
+def tool_status(name: str) -> tuple[str, str]:
+    """Human-readable activity for a tool call."""
+    labels = {
+        "web.search": ("web_search", "Checking the web…"),
+        "web.fetch": ("web_search", "Reading that page…"),
+        "image.generate": ("image_generate", "Generating your image…"),
+        "avatar.selfie": ("image_generate", "Generating your image…"),
+        "code.run": ("tool_run", "Running tests…"),
+        "code.edit": ("tool_run", "Editing the project…"),
+        "code.read": ("tool_run", "Reading the project…"),
+        "code.list": ("tool_run", "Reading the project…"),
+        "screen.read": ("tool_run", "Reading your screen…"),
+        "camera.capture": ("tool_run", "Checking the camera…"),
+        "avatar.set": ("tool_run", "Changing my look…"),
+    }
+    return labels.get(name, ("tool_run", f"Running {name}…"))
+
+
 async def run_turn(
     *,
     plan: TurnPlan,
@@ -293,15 +311,23 @@ async def run_turn(
         while rounds <= max_tool_rounds:
             rounds += 1
             chunks: list[str] = []
+            streamed = False
             try:
                 async for delta in make_deltas(messages):
                     chunks.append(delta)
-                    await emit("turn.token", {"text": delta})
+                    prefix = "".join(chunks).lstrip()
+                    # A tool call is control data, not dialogue. Buffer a JSON
+                    # prefix so raw tool syntax never flashes in the chat.
+                    if prefix and not prefix.startswith("{"):
+                        streamed = True
+                        await emit("turn.token", {"text": delta})
             except Exception:
                 answer = "".join(chunks)
                 raise
             answer = "".join(chunks)
             tool_call = _parse_tool_call(answer)
+            if tool_call is None and not streamed:
+                await emit("turn.token", {"text": answer})
             if tool_call is None or rounds > max_tool_rounds:
                 break
             # The raw tool-call JSON was already streamed to the client.
@@ -309,8 +335,14 @@ async def run_turn(
             await emit(EventType.TURN_CLEARED, {})
             name = tool_call["tool"]
             args = {**tool_call.get("args", {}), "session_id": session_id, "agent": plan.agent}
+            stage, label = tool_status(name)
+            await emit(EventType.TURN_STATUS, {"stage": stage, "label": label, "tool": name})
             result = await run_tool(name, args, memory)
             if result.get("status") == "pending":
+                await emit(
+                    EventType.TURN_STATUS,
+                    {"stage": "tool_run", "label": "Waiting for your approval…", "tool": name},
+                )
                 approval_id = result["approval_id"]
                 memory.meta_set(
                     f"pending_turn:{approval_id}",
@@ -352,6 +384,7 @@ async def run_turn(
                 answer = f"The `{name}` tool errored: {result.get('error')}"
                 break
             summary = _summarize_tool_result(result)
+            await emit(EventType.TURN_STATUS, {"stage": "thinking", "label": "Thinking…"})
             await emit(EventType.TOOL_RAN, {"tool": name, "result": summary})
             messages.append(
                 Message("user", f"Tool `{name}` result:\n{summary}")

@@ -1,5 +1,5 @@
 from hera.memory import MemoryStore
-from hera.orchestration import build_plan, new_turn_id, run_turn
+from hera.orchestration import build_plan, new_turn_id, run_turn, tool_status
 from hera.persona import Mode, load_persona
 
 persona = load_persona()
@@ -157,6 +157,12 @@ def test_run_turn_records_failure_as_not_ok() -> None:
 
 def test_new_turn_id_is_unique() -> None:
     assert new_turn_id() != new_turn_id()
+
+
+def test_tool_status_labels_are_human_readable() -> None:
+    assert tool_status("web.search") == ("web_search", "Checking the web…")
+    assert tool_status("avatar.selfie") == ("image_generate", "Generating your image…")
+    assert tool_status("code.run") == ("tool_run", "Running tests…")
 
 
 def test_brain_plan_omits_persona() -> None:

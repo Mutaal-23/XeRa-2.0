@@ -70,6 +70,9 @@ The response is Server-Sent Events:
 event: turn.started
 data: {"type":"turn.started","session_id":"…","seq":2,"turn_id":"…","payload":{}}
 
+event: turn.status
+data: {"type":"turn.status",…,"payload":{"stage":"thinking","label":"Thinking…"}}
+
 event: turn.stage
 data: {"type":"turn.stage",…,"payload":{"stage":"thinking","model":"deepseek-v4.1-flash"}}
 
@@ -81,8 +84,10 @@ data: {"type":"turn.ended",…,"payload":{"degraded":false}}
 ```
 
 `turn.stage` flips between `thinking` and `speaking` as Hera moves between her
-brain and voice lanes. `turn.ended.degraded` is `true` when a lane was missing
-and she fell back to the other.
+brain and voice lanes. `turn.status` adds user-facing activity: `thinking`,
+`web_search`, `image_generate`, `tool_run` or `speaking`, with a short label.
+`turn.ended.degraded` is `true` when a lane was missing and she fell back to the
+other.
 
 Consume **either** this stream or the session events stream for the same turn,
 not both.

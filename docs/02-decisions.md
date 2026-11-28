@@ -271,6 +271,14 @@ both clients before Piper synthesis. Generic technical discussion no longer
 triggers the neutral work brain, and tool schemas are injected only for
 action-like requests.
 
+**D-047 — Activity is a first-class turn event.** `turn.status` reports
+`thinking`, `web_search`, `image_generate`, `tool_run` or `speaking` with a
+short human label. Web and Flutter show three animated dots without a bubble
+while waiting; web, image and tool stages add labels such as “Checking the
+web…” or “Generating your image…”. Tool-specific status is emitted before
+execution and returns to thinking before the follow-up answer. Raw tool-call
+JSON is buffered rather than streamed into the chat.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

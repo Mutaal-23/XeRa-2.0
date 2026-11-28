@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { AvatarState, HeraEvent, Turn } from "./events";
 
+export interface Activity {
+  stage: "thinking" | "web_search" | "image_generate" | "tool_run" | "speaking";
+  label: string;
+}
+
 export interface Timeline {
   connected: boolean;
   state: AvatarState;
   stage: "thinking" | "speaking" | null;
+  activity: Activity | null;
   outfitUrl: string | null;
   outfitAgent: string;
   turns: Turn[];
@@ -19,6 +25,7 @@ const EMPTY: Timeline = {
   connected: false,
   state: "idle",
   stage: null,
+  activity: null,
   outfitUrl: null,
   outfitAgent: "hera",
   turns: [],
@@ -59,6 +66,21 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
         ...timeline.turns,
         { id: event.turn_id, text: "", done: false },
       ];
+      next.activity = { stage: "thinking", label: "Thinking…" };
+      break;
+    }
+    case "turn.status": {
+      const stage = event.payload.stage as Activity["stage"] | undefined;
+      const label = String(event.payload.label ?? "");
+      if (
+        stage === "thinking" ||
+        stage === "web_search" ||
+        stage === "image_generate" ||
+        stage === "tool_run" ||
+        stage === "speaking"
+      ) {
+        next.activity = { stage, label };
+      }
       break;
     }
     case "turn.stage": {
@@ -71,6 +93,7 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
     case "turn.token": {
       if (!event.turn_id) break;
       const text = String(event.payload.text ?? "");
+      if (text) next.activity = null;
       next.turns = timeline.turns.map((turn) =>
         turn.id === event.turn_id ? { ...turn, text: turn.text + text } : turn,
       );
@@ -89,6 +112,7 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
         turn.id === event.turn_id ? { ...turn, done: true } : turn,
       );
       next.stage = null;
+      next.activity = null;
       next.state = "idle";
       break;
     }
@@ -157,6 +181,7 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
       "session.started",
       "turn.started",
       "turn.stage",
+      "turn.status",
       "turn.token",
       "turn.cleared",
       "turn.ended",

@@ -70,6 +70,8 @@ class AppState extends ChangeNotifier {
 
   bool ready = false;
   bool busy = false;
+  String activityStage = 'thinking';
+  String? activityLabel;
   bool recording = false;
   bool offline = false;
   String? error;
@@ -164,6 +166,7 @@ class AppState extends ChangeNotifier {
     items.clear();
     error = null;
     busy = false;
+    activityLabel = null;
     try {
       sessionId = await api.createSession();
       await _prefs.setString(_kSession, sessionId!);
@@ -206,6 +209,7 @@ class AppState extends ChangeNotifier {
       if (!silent) error = _friendly(e);
     } finally {
       busy = false;
+      activityLabel = null;
       _notify();
     }
   }
@@ -250,6 +254,7 @@ class AppState extends ChangeNotifier {
           : '${reply.text}\n\n⚠️ ${_friendly(e)}';
     } finally {
       busy = false;
+      activityLabel = null;
       reply.streaming = false;
       _notify();
       if (!muted && !reply.failed && reply.text.trim().isNotEmpty) {
@@ -268,6 +273,7 @@ class AppState extends ChangeNotifier {
           reply.text.isEmpty ? message : '${reply.text}\n\n⚠️ $message';
     } finally {
       busy = false;
+      activityLabel = null;
       reply.streaming = false;
       _notify();
       unawaited(loadSessions());
@@ -281,6 +287,8 @@ class AppState extends ChangeNotifier {
     await for (final event in stream) {
       final type = event.type;
       if (type == 'turn.started' || type == 'started') {
+        activityStage = 'thinking';
+        activityLabel = null;
         final id = event.data['session_id'] ??
             event.data['sessionId'] ??
             event.data['id'];
@@ -293,11 +301,25 @@ class AppState extends ChangeNotifier {
           }
         }
         _notify();
+      } else if (type == 'turn.status') {
+        final stage = event.data['stage']?.toString();
+        if (const {
+          'thinking',
+          'web_search',
+          'image_generate',
+          'tool_run',
+          'speaking',
+        }.contains(stage)) {
+          activityStage = stage!;
+        }
+        activityLabel = event.data['label']?.toString();
+        _notify();
       } else if (type == 'turn.token' ||
           type == 'token' ||
           type == 'assistant.token' ||
           type == 'delta') {
         reply.text += event.text;
+        activityLabel = null;
         _notify();
       } else if (type == 'turn.cleared' || type == 'cleared') {
         reply.text = '';
@@ -314,6 +336,7 @@ class AppState extends ChangeNotifier {
             event.data['content'] ??
             event.data['message'];
         if (finalText is String && reply.text.isEmpty) reply.text = finalText;
+        activityLabel = null;
         _notify();
       } else if (type == 'error' || type == 'turn.error') {
         final message =

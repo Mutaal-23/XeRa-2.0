@@ -12,6 +12,7 @@ export type EventType =
   | "session.ended"
   | "turn.started"
   | "turn.stage"
+  | "turn.status"
   | "turn.token"
   | "turn.ended"
   | "turn.cleared"

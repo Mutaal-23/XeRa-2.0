@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -341,6 +342,8 @@ class _ChatScreenState extends State<ChatScreen> {
         final item = items[index];
         return _MessageBubble(
           item: item,
+          activityStage: state.activityStage,
+          activityLabel: state.activityLabel,
           onResolve: state.resolveApproval,
         );
       },
@@ -522,10 +525,73 @@ class _MessageBody extends StatelessWidget {
   }
 }
 
+class _ThinkingDots extends StatefulWidget {
+  const _ThinkingDots();
+
+  @override
+  State<_ThinkingDots> createState() => _ThinkingDotsState();
+}
+
+class _ThinkingDotsState extends State<_ThinkingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(3, (index) {
+          final phase = (_controller.value + 1 - index * 0.16) % 1;
+          final pulse = (math.sin(phase * 2 * math.pi) + 1) / 2;
+          return Opacity(
+            opacity: 0.25 + pulse * 0.75,
+            child: Transform.translate(
+              offset: Offset(0, -2 * pulse),
+              child: Container(
+                width: 5,
+                height: 5,
+                margin: EdgeInsets.only(right: index == 2 ? 0 : 4),
+                decoration: const BoxDecoration(
+                  color: Colors.white54,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+}
+
 class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.item, required this.onResolve});
+  const _MessageBubble({
+    required this.item,
+    required this.activityStage,
+    required this.activityLabel,
+    required this.onResolve,
+  });
 
   final ChatItem item;
+  final String activityStage;
+  final String? activityLabel;
   final void Function(ChatItem item, Approval approval, bool approve) onResolve;
 
   @override
@@ -534,6 +600,25 @@ class _MessageBubble extends StatelessWidget {
     final textColor = item.failed
         ? const Color(0xFFFF9EA3)
         : (isUser ? Colors.white : Colors.white.withOpacity(0.92));
+
+    if (!isUser && item.streaming && item.text.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _ThinkingDots(),
+            if (activityStage != 'thinking' && activityLabel != null) ...[
+              const SizedBox(width: 8),
+              Text(
+                activityLabel!,
+                style: const TextStyle(fontSize: 12, color: Colors.white54),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -588,18 +673,6 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
               if (item.text.isNotEmpty) _MessageBody(item.text, textColor),
-              if (item.streaming)
-                Padding(
-                  padding: EdgeInsets.only(top: item.text.isEmpty ? 0 : 8),
-                  child: const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.8,
-                      color: Colors.white54,
-                    ),
-                  ),
-                ),
               if (item.approval != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),

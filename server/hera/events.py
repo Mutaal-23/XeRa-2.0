@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -22,6 +22,7 @@ class EventType(str, Enum):
     SESSION_ENDED = "session.ended"
     TURN_STARTED = "turn.started"
     TURN_STAGE = "turn.stage"
+    TURN_STATUS = "turn.status"
     TURN_TOKEN = "turn.token"
     TURN_ENDED = "turn.ended"
     TURN_CLEARED = "turn.cleared"
@@ -47,6 +48,7 @@ class EventType(str, Enum):
 TURN_SCOPED = {
     EventType.TURN_STARTED,
     EventType.TURN_STAGE,
+    EventType.TURN_STATUS,
     EventType.TURN_TOKEN,
     EventType.TURN_ENDED,
     EventType.SPEECH_STARTED,
@@ -57,7 +59,7 @@ TURN_SCOPED = {
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Event(BaseModel):

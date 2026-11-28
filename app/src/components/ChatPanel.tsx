@@ -15,6 +15,7 @@ import {
   type SessionInfo,
 } from "../lib/api";
 import type { HeraEvent, Turn } from "../lib/events";
+import type { Activity } from "../lib/useTimeline";
 import { speechState, stopSpeech } from "../lib/speech";
 
 interface Msg {
@@ -51,7 +52,7 @@ interface Props {
   agent: Companion;
   onAgent: (agent: Companion) => void;
   turns: Turn[];
-  stage: "thinking" | "speaking" | null;
+  activity: Activity | null;
   ready: boolean;
   reminders: Array<{ id: number; text: string }>;
   pendingApproval: { id: number; tool: string } | null;
@@ -66,7 +67,7 @@ export function ChatPanel({
   agent,
   onAgent,
   turns,
-  stage,
+  activity,
   ready,
   reminders,
   pendingApproval,
@@ -135,7 +136,7 @@ export function ChatPanel({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, stage]);
+  }, [messages, activity]);
 
   useEffect(() => {
     listeningRef.current = listening;
@@ -363,18 +364,23 @@ export function ChatPanel({
           </div>
         ) : (
           <ol className="messages">
-            {messages.map((message) => (
-              <li key={message.id} className={`message message-${message.role}`}>
-                <div className="bubble"><MessageBody text={message.text || "…"} /></div>
-                {message.role === "assistant" && !message.done ? (
-                  <span className="typing" aria-label="replying">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                ) : null}
-              </li>
-            ))}
+            {messages.map((message) => {
+              const pending = message.role === "assistant" && !message.done && !message.text;
+              return (
+                <li key={message.id} className={`message message-${message.role}${pending ? " message-pending" : ""}`}>
+                  {pending ? (
+                    <div className="activity" role="status" aria-live="polite">
+                      <span className="typing" aria-hidden="true"><i /><i /><i /></span>
+                      {activity && activity.stage !== "thinking" ? (
+                        <span className="activity-label">{activity.label}</span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="bubble"><MessageBody text={message.text || "…"} /></div>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         )}
         {reminders.map((reminder) => (
@@ -383,7 +389,6 @@ export function ChatPanel({
             <span>{reminder.text}</span>
           </div>
         ))}
-        {stage === "thinking" ? <p className="stage-note">Hera is thinking…</p> : null}
         <div ref={bottomRef} />
       </div>
 

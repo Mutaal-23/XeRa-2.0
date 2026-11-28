@@ -491,10 +491,23 @@ select {
   font-style: italic;
 }
 
+.activity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding-left: 6px;
+}
+
+.activity-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .typing {
   display: inline-flex;
   gap: 4px;
-  padding-left: 6px;
+  padding-left: 0;
 }
 
 .typing i {

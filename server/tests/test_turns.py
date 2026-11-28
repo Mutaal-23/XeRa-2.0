@@ -5,9 +5,13 @@ path (brain brief -> voice render) and the voice-only path, plus bookkeeping.
 """
 
 import asyncio
+import json
+
+from fastapi.testclient import TestClient
 
 from hera.api.turns import TurnRequest, _run
 from hera.llm import Completion
+from hera.main import app
 from hera.memory import MemoryStore
 from hera.persona import Mode, load_persona
 
@@ -148,3 +152,23 @@ def test_missing_voice_degrades_to_brain(monkeypatch) -> None:
     assert len(brain.complete_calls) == 0
     assert brain.streamed == ["Hello", " world"]
     assert m.recent_messages("ses_z", agent="hera")[-1] == ("assistant", "Hello world")
+
+
+def test_turn_stream_starts_with_thinking_status(monkeypatch) -> None:
+    async def fake_run(*args, **kwargs) -> None:
+        return None
+
+    monkeypatch.setattr("hera.api.turns._run", fake_run)
+    client = TestClient(app)
+    session_id = client.post("/api/v1/sessions", json={}).json()["session_id"]
+    events = []
+    with client.stream(
+        "POST",
+        "/api/v1/turns",
+        json={"session_id": session_id, "text": "hello", "route": "voice"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data:"):
+                events.append(json.loads(line[5:]))
+    assert [event["type"] for event in events[:2]] == ["turn.started", "turn.status"]
+    assert events[1]["payload"] == {"stage": "thinking", "label": "Thinking…"}
