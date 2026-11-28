@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,19 @@ from pathlib import Path
 
 from hera.settings import settings
 
-__all__ = ["SpeechUnavailable", "synthesize", "warm"]
+__all__ = ["SpeechUnavailable", "spoken_text", "synthesize", "warm"]
+
+_STAGE_LINE = re.compile(r"^\s*(?:\([^()\n]{1,160}\)|\*[^*\n]{1,160}\*)\s*$")
+_INLINE_STAGE = re.compile(r"(?<!\w)\*[^*\n]{1,160}\*(?!\w)")
+_LEADING_STAGE = re.compile(r"^\s*\([^()\n]{1,160}\)\s*")
+
+
+def spoken_text(text: str) -> str:
+    """Remove presentation-only stage directions before Piper sees the text."""
+    kept = [line for line in text.splitlines() if not _STAGE_LINE.match(line)]
+    body = _INLINE_STAGE.sub("", "\n".join(kept))
+    body = _LEADING_STAGE.sub("", body)
+    return " ".join(body.split()).strip()
 
 Runner = Callable[[str, str], bytes]
 
@@ -49,6 +62,7 @@ def _piper(text: str, voice: str) -> bytes:
             input=text.encode("utf-8"),
             capture_output=True,
             timeout=settings.tts_timeout,
+            check=False,
         )
         if proc.returncode != 0:
             detail = proc.stderr.decode("utf-8", "ignore").strip()[:200]
@@ -98,7 +112,7 @@ def _render(text: str, voice: str) -> bytes:
 
 def synthesize(text: str, *, voice: str | None = None, runner: Runner = _render) -> bytes:
     """Render ``text`` to WAV bytes with the configured voice."""
-    body = text.strip()
+    body = spoken_text(text)
     if not body:
         raise SpeechUnavailable("empty text")
     voice = voice or settings.tts_voice

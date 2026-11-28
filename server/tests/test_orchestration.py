@@ -59,6 +59,14 @@ def test_history_is_injected_in_order() -> None:
     assert roles == ["system", "user", "assistant", "user", "user"]
 
 
+def test_tool_schema_is_only_injected_for_action_like_requests() -> None:
+    m = _memory_with_user()
+    casual = build_plan(question="what is an image?", persona=persona, memory=m)
+    action = build_plan(question="wear your red dress", persona=persona, memory=m)
+    assert "## Tools" not in _system(casual)
+    assert "## Tools" in _system(action)
+
+
 def test_intern_plan_drops_history() -> None:
     m = _memory_with_user()
     history = [("user", "hi"), ("assistant", "hey")]

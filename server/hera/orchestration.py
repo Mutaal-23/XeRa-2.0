@@ -19,6 +19,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
 from hera.agents import get as get_agent
+from hera.classify import needs_tool_context
 from hera.clock import prompt_context
 from hera.events import EventType
 from hera.llm import Message
@@ -155,7 +156,8 @@ def build_plan(
             system = f"{system}\n\n{_VOICE_BRIEF_NOTE}{brief}"
         if outfit:
             system = f"{system}\n\nYou are wearing {outfit} right now."
-        system = f"{system}\n\n{tool_system_block()}"
+        if needs_tool_context(question):
+            system = f"{system}\n\n{tool_system_block()}"
         system = f"{system}\n\n{_IDENTITY.get(agent, _IDENTITY['hera'])}"
 
     if agent in {"hera", "xeno"}:

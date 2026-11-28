@@ -24,6 +24,18 @@ interface Msg {
   done?: boolean;
 }
 
+function MessageBody({ text }: { text: string }) {
+  const match = text.match(/^\s*(\([^()\n]{1,160}\)|\*[^*\n]{1,160}\*)\s*(?:\n+|$)/);
+  if (!match) return <>{text}</>;
+  const rest = text.slice(match[0].length);
+  return (
+    <>
+      <span className="stage-direction">{match[1]}</span>
+      {rest ? <span>{rest}</span> : null}
+    </>
+  );
+}
+
 export type Companion = "hera" | "xeno";
 
 const COMPANIONS: Array<{ id: Companion; name: string; note: string }> = [
@@ -353,7 +365,7 @@ export function ChatPanel({
           <ol className="messages">
             {messages.map((message) => (
               <li key={message.id} className={`message message-${message.role}`}>
-                <div className="bubble">{message.text || "…"}</div>
+                <div className="bubble"><MessageBody text={message.text || "…"} /></div>
                 {message.role === "assistant" && !message.done ? (
                   <span className="typing" aria-label="replying">
                     <i />

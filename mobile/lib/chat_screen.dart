@@ -484,6 +484,44 @@ class _AgentSwitch extends StatelessWidget {
   }
 }
 
+class _MessageBody extends StatelessWidget {
+  const _MessageBody(this.text, this.textColor);
+
+  final String text;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final match = RegExp(
+      r'^\s*(\([^()\n]{1,160}\)|\*[^*\n]{1,160}\*)\s*(?:\n+|$)',
+    ).firstMatch(text);
+    if (match == null) {
+      return Text(text,
+          style: TextStyle(fontSize: 15, height: 1.35, color: textColor));
+    }
+    final rest = text.substring(match.end);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          match.group(1) ?? '',
+          style: const TextStyle(
+            fontSize: 13,
+            height: 1.3,
+            fontStyle: FontStyle.italic,
+            color: Colors.white54,
+          ),
+        ),
+        if (rest.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(rest,
+              style: TextStyle(fontSize: 15, height: 1.35, color: textColor)),
+        ],
+      ],
+    );
+  }
+}
+
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({required this.item, required this.onResolve});
 
@@ -549,12 +587,7 @@ class _MessageBubble extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (item.text.isNotEmpty)
-                Text(
-                  item.text,
-                  style:
-                      TextStyle(fontSize: 15, height: 1.35, color: textColor),
-                ),
+              if (item.text.isNotEmpty) _MessageBody(item.text, textColor),
               if (item.streaming)
                 Padding(
                   padding: EdgeInsets.only(top: item.text.isEmpty ? 0 : 8),

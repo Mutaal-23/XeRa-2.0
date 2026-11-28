@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hera.main import app
-from hera.speech import SpeechUnavailable, synthesize
+from hera.speech import SpeechUnavailable, spoken_text, synthesize
 
 client = TestClient(app)
 
@@ -60,3 +60,22 @@ def test_voice_id_resolves_to_model_path(monkeypatch) -> None:
     )
     assert response.status_code == 200
     assert seen["voice"].endswith("en_US-amy-medium.onnx")
+
+
+def test_spoken_text_removes_stage_directions() -> None:
+    assert spoken_text("(soft smile.)\n\nI missed you too.") == "I missed you too."
+    assert spoken_text("*go cold. now.* nah. that's not a thing you say to me.") == (
+        "nah. that's not a thing you say to me."
+    )
+    assert spoken_text("(thinking...)") == ""
+
+
+def test_synthesize_never_speaks_stage_directions() -> None:
+    seen: dict[str, str] = {}
+
+    def fake(text: str, voice: str) -> bytes:
+        seen["text"] = text
+        return b"RIFF"
+
+    synthesize("(go cold. now.)\n\nNah. Not a chance.", voice="en.onnx", runner=fake)
+    assert seen["text"] == "Nah. Not a chance."

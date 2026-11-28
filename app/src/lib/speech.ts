@@ -21,6 +21,17 @@ interface Job {
   blob?: Promise<Blob | null>;
 }
 
+export function stripStageDirections(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^\s*(?:\([^()\n]{1,160}\)|\*[^*\n]{1,160}\*)\s*$/.test(line))
+    .join("\n")
+    .replace(/(?<!\w)\*[^*\n]{1,160}\*(?!\w)/g, "")
+    .replace(/^\s*\([^()\n]{1,160}\)\s*/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 let queue: Job[] = [];
 let pumping = false;
 let generation = 0;
@@ -49,7 +60,7 @@ export function stopSpeech() {
 }
 
 export function enqueueSpeech(text: string, voice?: string) {
-  const body = text.trim();
+  const body = stripStageDirections(text);
   if (!body || speechState.muted) return;
   queue.push({ text: body, blob: synthesizeSpeech(body, voice).catch(() => null) });
   if (!pumping) void pump();

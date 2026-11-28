@@ -5,7 +5,7 @@ another.
 
 | Lane | Provider | Model | Sees | Duty |
 | --- | --- | --- | --- | --- |
-| `hera` (voice) | Infermatic | `TheDrummer/Cydonia-24B-v4.3` | persona + 8 few-shot examples + facts + recall + 20 msgs | tone, feelings, the reply you read/hear |
+| `hera` (voice) | Infermatic | `TheDrummer/Cydonia-24B-v4.3` | persona + 6 category-balanced few-shot examples + facts + recall + 20 msgs | tone, feelings, the reply you read/hear |
 | `hera-brain` | OpenCode Go | `deepseek-v4.1-flash` | neutral prompt + facts + recall + 6 msgs | reasoning, decisions, task work, memory extraction |
 
 The rule: **the brain never speaks, and the voice never decides facts.** The

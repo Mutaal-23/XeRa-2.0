@@ -18,6 +18,20 @@ const String _kSession = 'xera.session_id';
 const String _kAgent = 'xera.agent';
 const String _kMuted = 'xera.muted';
 
+String spokenText(String text) {
+  final lines = text.split('\n').where((line) =>
+      !RegExp(r'^\s*(?:\([^()\n]{1,160}\)|\*[^*\n]{1,160}\*)\s*$')
+          .hasMatch(line));
+  final body = lines.join('\n').replaceAll(
+        RegExp(r'\*[^*\n]{1,160}\*'),
+        '',
+      );
+  return body
+      .replaceFirst(RegExp(r'^\s*\([^()\n]{1,160}\)\s*'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+}
+
 /// Single source of truth for the whole client.
 class AppState extends ChangeNotifier {
   AppState._(this._prefs, this.baseUrl, this.agent, this.sessionId, this.muted,
@@ -352,9 +366,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> speak(String text) async {
     if (muted) return;
+    final body = spokenText(text);
+    if (body.isEmpty) return;
     try {
       final bytes =
-          await api.synthesize(text, voice: voiceByAgent[agent] ?? agent);
+          await api.synthesize(body, voice: voiceByAgent[agent] ?? agent);
       if (bytes.isEmpty) return;
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/xera_tts.wav');

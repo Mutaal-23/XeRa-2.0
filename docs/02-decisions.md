@@ -261,6 +261,16 @@ instants are normalized to UTC; legacy naive reminder values are interpreted as
 UTC because the always-on VM previously ran on UTC. Hera and Xeno receive the
 current owner-local date, weekday, time and timezone in their system prompt.
 
+**D-046 — Hera is a familiar companion, not a secretary persona.** Normal mode
+now leads with warmth, banter, honest pushback and contextual callbacks; work is
+an overlay only when the owner clearly asks for a task. Few-shot selection is
+category-balanced across six examples instead of repeatedly taking the first
+four greetings. Brief parenthetical stage directions are allowed as visible
+presentation cues, never hidden reasoning, and are stripped on the server and in
+both clients before Piper synthesis. Generic technical discussion no longer
+triggers the neutral work brain, and tool schemas are injected only for
+action-like requests.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

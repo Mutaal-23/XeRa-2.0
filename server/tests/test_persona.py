@@ -1,16 +1,16 @@
-from hera.persona import Mode, compile_system, load_persona
+from hera.persona import FEW_SHOT, Mode, _pick_examples, compile_system, load_persona
 
 persona = load_persona()
 
 
 def test_loads_all_examples() -> None:
-    assert len(persona.examples) == 150
+    assert len(persona.examples) == 154
 
 
 def test_persona_identity_is_present() -> None:
     assert persona.name
     assert persona.role
-    assert "secretary" in persona.role.lower()
+    assert "companion" in persona.role.lower()
 
 
 def test_three_modes_are_defined() -> None:
@@ -40,3 +40,18 @@ def test_work_mode_does_not_leak_gentle_examples() -> None:
         if line.startswith(f"{persona.name}: "):
             text = line[len(persona.name) + 2 :]
             assert text  # non-empty; exact content is source data, not asserted here
+
+
+def test_normal_examples_are_category_balanced() -> None:
+    chosen = _pick_examples(persona, Mode.NORMAL, FEW_SHOT)
+    categories = {example.category for example in chosen}
+    assert len(chosen) == FEW_SHOT
+    assert len(categories) == FEW_SHOT
+    assert {"banter", "stage_direction", "recall", "affection"} <= categories
+
+
+def test_compile_allows_optional_stage_directions_without_hidden_reasoning() -> None:
+    system = compile_system(persona, Mode.NORMAL)
+    assert "stage direction" in system
+    assert "never hidden reasoning" in system
+    assert "Do not pivot back to work" in system

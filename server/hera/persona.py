@@ -20,14 +20,21 @@ import yaml
 PERSONA_DIR = Path(__file__).resolve().parents[2] / "persona"
 
 # How many example exchanges are injected as few-shot context. The full set
-# (150) is for the fidelity ruler and future mining, not the prompt.
-FEW_SHOT = 4
+# is for the fidelity ruler and future mining, not the prompt.
+FEW_SHOT = 6
 
 
 class Mode(str, Enum):
     NORMAL = "normal"
     WORK = "work"
     GENTLE = "gentle"
+
+
+_CATEGORY_PRIORITY = {
+    Mode.NORMAL: ("banter", "stage_direction", "recall", "affection", "humour", "pushback"),
+    Mode.WORK: ("technical", "coding", "clarification", "pushback", "uncertainty", "short_reply"),
+    Mode.GENTLE: ("emotional", "wellbeing", "affection", "recall", "short_reply", "unknown"),
+}
 
 
 @dataclass
@@ -50,7 +57,11 @@ class Persona:
 
 def load_persona(paths: list[Path] | None = None) -> Persona:
     """Merge the persona block (from whichever file has it) and all examples."""
-    paths = paths or [PERSONA_DIR / "examples-01-50.yaml", PERSONA_DIR / "examples-51-150.yaml"]
+    paths = paths or [
+        PERSONA_DIR / "examples-companion.yaml",
+        PERSONA_DIR / "examples-01-50.yaml",
+        PERSONA_DIR / "examples-51-150.yaml",
+    ]
 
     persona = Persona(name="", role="")
     for path in paths:
@@ -78,19 +89,27 @@ def load_persona(paths: list[Path] | None = None) -> Persona:
 
 
 def _pick_examples(persona: Persona, mode: Mode, n: int) -> list[Example]:
-    """One example per category first, then a second pass, up to ``n``."""
+    """Pick diverse categories first, then fill from unused examples."""
+    valid = [ex for ex in persona.examples if mode.value in ex.responses]
+    by_category: dict[str, list[Example]] = {}
+    for ex in valid:
+        by_category.setdefault(ex.category, []).append(ex)
+
+    preferred = list(_CATEGORY_PRIORITY[mode])
+    preferred.extend(category for category in by_category if category not in preferred)
     chosen: list[Example] = []
     seen_ids: set[str] = set()
-    for ex in persona.examples:
-        if mode.value not in ex.responses or ex.id in seen_ids:
-            continue
-        chosen.append(ex)
-        seen_ids.add(ex.id)
+    for category in preferred:
+        for ex in by_category.get(category, []):
+            if ex.id not in seen_ids:
+                chosen.append(ex)
+                seen_ids.add(ex.id)
+                break
         if len(chosen) == n:
             return chosen
-    # Second pass: categories may be exhausted; add any remaining valid ones.
-    for ex in persona.examples:
-        if mode.value not in ex.responses or ex.id in seen_ids:
+
+    for ex in valid:
+        if ex.id in seen_ids:
             continue
         chosen.append(ex)
         seen_ids.add(ex.id)
@@ -120,9 +139,13 @@ def compile_system(persona: Persona, mode: Mode = Mode.NORMAL, n_examples: int =
         "\n- Like a real person, not a narrator or an essayist."
         "\n- Short and warm: usually one to three sentences."
         "\n- Use contractions. No bullet lists unless asked."
-        "\n- No stage directions in asterisks unless the user uses them first."
+        "\n- You may use one brief parenthetical stage direction when it adds emotion, "
+        "such as (soft smile.) or (go cold. now.). Keep it optional and occasional."
+        "\n- Stage directions describe a visible action or emotional beat, never hidden "
+        "reasoning or analysis. They are displayed but not spoken."
         "\n- No grandstanding, no speeches, no describing your own thoughts."
         "\n- React to what was actually said; ask a small question when it fits."
+        "\n- Do not pivot back to work unless the user asks for work or help with a task."
     )
 
     examples = _pick_examples(persona, mode, n_examples)

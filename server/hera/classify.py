@@ -17,12 +17,22 @@ _GENTLE = [
 ]
 
 _WORK = [
-    "code", "bug", "error", "exception", "function", "class", "python", "javascript",
-    "typescript", "react", "api", "database", "sql", "deploy", "debug", "refactor",
-    "test", "tests", "build", "commit", "review", "architecture", "performance",
-    "stack trace", "stacktrace", "terminal", "compile", "dependency", "server",
-    "endpoint", "git", "docker", "documentation", "docs", "explain this code",
-    "fix this", "write a function", "pull request",
+    "bug", "debug", "stack trace", "stacktrace", "compile error", "compilation error",
+    "build failed", "build is failing", "runtime error", "exception", "fix this", "fix my",
+    "fix the", "refactor", "pull request", "code review", "review this code", "review my code",
+    "write a function", "implement this", "deploy", "git commit", "commit this",
+    "database schema", "sql query", "api endpoint", "unit test", "integration test",
+    "code not working", "code won't", "code doesn't", "code doesnt",
+]
+
+_TOOL_HINTS = [
+    "wear ", "put on", "change into", "switch to", "pose with", "pose for",
+    "strike a pose", "can you pose", "do a wave", "wave for", "wave please",
+    "can you wave", "smile for", "smile please", "can you smile",
+    "change your expression", "show emotion", "selfie",
+    "generate an image", "generate a picture", "draw ", "take a picture",
+    "take a selfie", "screenshot", "read my screen", "look at my screen", "open camera",
+    "edit the code", "change the code", "run the tests", "list files",
 ]
 
 _COMPLEX = [
@@ -50,3 +60,8 @@ def detect_mode(text: str) -> Mode:
 
 def detect_reasoning(text: str) -> str:
     return "high" if _contains_any(text, _COMPLEX) else "low"
+
+
+def needs_tool_context(text: str) -> bool:
+    """Whether a conversational turn should see the tool registry."""
+    return _contains_any(text, _TOOL_HINTS)

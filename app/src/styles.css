@@ -483,6 +483,14 @@ select {
   border-radius: 16px 16px 16px 6px;
 }
 
+.stage-direction {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.86em;
+  font-style: italic;
+}
+
 .typing {
   display: inline-flex;
   gap: 4px;

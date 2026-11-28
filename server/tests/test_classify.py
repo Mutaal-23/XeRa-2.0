@@ -1,4 +1,4 @@
-from hera.classify import detect_mode, detect_reasoning
+from hera.classify import detect_mode, detect_reasoning, needs_tool_context
 from hera.persona import Mode
 
 
@@ -11,6 +11,21 @@ def test_work_signals_trigger_work_mode() -> None:
     assert detect_mode("why is my code not working") is Mode.WORK
     assert detect_mode("review this pull request") is Mode.WORK
     assert detect_mode("there's a bug in the api") is Mode.WORK
+
+
+def test_generic_technical_chat_stays_in_companion_mode() -> None:
+    assert detect_mode("what is an api?") is Mode.NORMAL
+    assert detect_mode("I was talking about the server") is Mode.NORMAL
+    assert detect_mode("can you explain react?") is Mode.NORMAL
+    assert detect_mode("what do you think about this architecture?") is Mode.NORMAL
+
+
+def test_tool_context_only_for_action_like_requests() -> None:
+    assert needs_tool_context("wear your red dress")
+    assert needs_tool_context("pose with a wave")
+    assert needs_tool_context("generate a picture of yourself")
+    assert not needs_tool_context("what is an image?")
+    assert not needs_tool_context("I like your wave")
 
 
 def test_gentle_signals_trigger_gentle_mode() -> None:
