@@ -17,6 +17,18 @@ def _config_path() -> Path:
     return _PROJECT_ROOT / "config" / "voices.yaml"
 
 
+def _resolve_voice_path(configured: str) -> Path:
+    path = Path(configured).expanduser()
+    if path.is_absolute():
+        return path
+    primary = _PROJECT_ROOT / path
+    if primary.is_file() or path.parts[:3] != ("server", "data", "voices"):
+        return primary
+    # Installed packages keep voices at <root>/data/voices, while source and
+    # VM deployments use <root>/server/data/voices.
+    return _PROJECT_ROOT / "data" / "voices" / path.name
+
+
 def voices() -> list[dict]:
     try:
         data = yaml.safe_load(_config_path().read_text(encoding="utf-8")) or {}
@@ -27,9 +39,7 @@ def voices() -> list[dict]:
     for row in rows:
         if not isinstance(row, dict) or not row.get("id"):
             continue
-        path = Path(str(row.get("path", ""))).expanduser()
-        if not path.is_absolute():
-            path = _PROJECT_ROOT / path
+        path = _resolve_voice_path(str(row.get("path", "")))
         out.append(
             {
                 "id": str(row["id"]),
