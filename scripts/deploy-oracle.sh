@@ -79,7 +79,7 @@ say "building web client"
 (cd "$ROOT/app" && npm run build)
 
 say "copying service, UI, config and scripts (no secrets, no state)"
-ssh "$REMOTE" "mkdir -p '$DEST/server/data' '$DEST/app' '$DEST/config' '$DEST/persona' '$DEST/scripts' '$DEST/systemd' '$DEST/docs'"
+ssh "$REMOTE" "mkdir -p '$DEST/server/data' '$DEST/app/dist' '$DEST/config' '$DEST/persona' '$DEST/scripts' '$DEST/systemd' '$DEST/docs'"
 
 # --delete is safe here because excluded paths are protected by rsync itself.
 rsync -az --delete \
@@ -92,7 +92,7 @@ rsync -az --delete \
 
 rsync -az --delete "$ROOT/config/" "$REMOTE:$DEST/config/"
 rsync -az --delete "$ROOT/persona/" "$REMOTE:$DEST/persona/"
-rsync -az --delete "$ROOT/app/dist/" "$REMOTE:$DEST/app/"
+rsync -az --delete "$ROOT/app/dist/" "$REMOTE:$DEST/app/dist/"
 rsync -az --delete "$ROOT/docs/" "$REMOTE:$DEST/docs/"
 rsync -az "$ROOT/config/systemd/" "$REMOTE:$DEST/systemd/"
 rsync -az "$ROOT/scripts/backup-db.sh" "$ROOT/scripts/restore-db.sh" "$REMOTE:$DEST/scripts/"

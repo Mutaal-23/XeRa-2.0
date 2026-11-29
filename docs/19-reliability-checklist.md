@@ -15,13 +15,13 @@ cd app && npm run build
 | # | Finding | Fix | Check | State |
 | --- | --- | --- | --- | --- |
 | 1 | Deploy could copy `.env`, keys and VM state | `--exclude '.env'`, `*.key`, `data/`, `*.db`, `backups`, `images`; seeds only when absent | `ops-selftest.sh` deploy invariants; `server/tests/test_db_maintenance.py` | pass |
-| 2 | Deploy ignored the configured destination | `XERA_DEST` and `XERA_REMOTE` drive every remote path; renders systemd units with the real path | `ops-selftest.sh` (grep + unit render path), manual deploy | pass (logic), deploy unrun |
+| 2 | Deploy ignored the configured destination | `XERA_DEST` and `XERA_REMOTE` drive every remote path; renders systemd units with the real path | `ops-selftest.sh`; live deploy to `/home/ubuntu/xera` | pass |
 | 3 | Deploy installed unpinned packages | `server/constraints.txt` + `pip install -e . -c`; `scripts/lock-deps.sh` regenerates | `ops-selftest.sh` dependency check; CI `-c` install | pass |
-| 4 | Deploy assumed remote tools existed | Preflight reports required (fatal) and optional (warning) tools; voice extras report unsupported instead of failing | `ops-selftest.sh` syntax; manual deploy log | unverified live |
+| 4 | Deploy assumed remote tools existed | Preflight reports required (fatal) and optional (warning) tools; voice extras report unsupported instead of failing | live deploy capability report; `/health` | pass; VM honestly lacks host recorder/screen tools |
 | 5 | Deploy could overwrite VM memory | State excluded, seed via `prepare_database`, backup before reuse | `test_db_maintenance.py::test_prepare_preserves_vm_database_and_backs_it_up` | pass |
 | 6 | Reinstall lost generated media | `install.sh` migrates DB, `images/` and `avatar/` into `xera-state` with no-clobber | `ops-selftest.sh` installer migration | pass |
 | 7 | Installed `.env` kept the owner's absolute voice paths | Installer rewrites `HERA_TTS_VOICE`, `HERA_XENO_TTS_VOICE`, `HERA_GEMINI_KEY_FILE` | `ops-selftest.sh` `.env` rewrite | pass |
-| 8 | Clean checkout built Tauri before the sidecar existed | `package.sh` creates the venv, builds UI, assembles the sidecar, then runs Tauri | `ops-selftest.sh` build-order invariant | pass (ordering), full package build unrun |
+| 8 | Clean checkout built Tauri before the sidecar existed | `package.sh` creates the venv, builds UI, assembles the sidecar, then runs Tauri | `ops-selftest.sh`; full package build and reinstall | pass |
 | 9 | No scheduled backup or retention | `scripts/backup-db.sh`, `xera-backup.service`/`.timer`, deploy enables the timer | `ops-selftest.sh` retention (keep=2) | pass |
 | 10 | Restore was undocumented and untested | `scripts/restore-db.sh` verifies, snapshots current DB, refuses while live; drill documented | `ops-selftest.sh` restore round-trip | pass (script), VM drill pending |
 | 11 | Voice/embedding deps were undeclared | `pyproject.toml` `voice` extra: `piper-tts`, `fastembed`, `numpy`, `faster-whisper`; constraints pin them | `ops-selftest.sh` dependency check | pass |
@@ -49,7 +49,7 @@ cd app && npm run build
 | 33 | Document follow-ups lacked identity/title | Retrieval context includes document id, title, filename and chunk | `test_documents.py::test_document_context_is_labelled_untrusted` | pass |
 | 34 | Owner could not export/delete/compact memory | Audited export, fact/message/chat deletion and protected journal compaction | `test_inspect.py`; `test_memory.py` | pass |
 | 35 | Journal retention was manual only | Nightly scheduler applies bounded 30-day compaction after extraction | `test_scheduler.py::test_compact_journal_applies_configured_retention` | pass |
-| 36 | Desktop chat switch kept stale timeline/history | Timeline resets by session; server transcript replaces cache while preserving live entries | web build; manual smoke | pass (build), live pending |
+| 36 | Desktop chat switch kept stale timeline/history | Timeline resets by session; server transcript replaces cache while preserving live entries | web build; installed desktop browser smoke | pass |
 | 37 | Desktop Stop did not cover resumed approvals | Resume uses the same abort/cancel path and registers server turn id | `test_resume.py`; web build | pass |
 | 38 | Pending approval appeared in the wrong desktop chat | Approval API includes session/agent; recovery filters by session | `test_inspect.py::test_approvals_list_and_resolve` | pass |
 | 39 | Android denied approvals could resume | Deny and approve are separate; deny never opens the resume stream | Flutter analyze/test | pass |
@@ -64,20 +64,20 @@ cd app && npm run build
 | 48 | Avatar readiness checked the wrong package root | Health resolves source, VM and installed sidecar layouts | `test_health.py` | pass |
 | 49 | CI did not lint backend | Backend job runs Ruff before pytest | `.github/workflows/ci.yml`; local Ruff | pass |
 | 50 | Shared Groq worker setting replaced Lens's vision model | Lens has an independent vision lane; only Xeno/Forge/Sage share Groq | `test_lanes.py`; live synthetic-image request | pass |
+| 51 | VM deploy flattened `app/dist` and public UI returned 404 | UI is copied to the server's real `app/dist` path; regression assertion added | live `/` and VRM requests | pass |
 
 ## Validation snapshot
 
 The integrated tree passes backend pytest and Ruff, web production build,
 Flutter tests (`flutter analyze --no-fatal-infos` reports only existing framework
 deprecation/style infos), `cargo check --locked`, documentation checks and the
-ops self-test. Live deployment, phone/desktop smoke tests and the VM restore
-drill are recorded separately in `docs/18-operations.md`.
+ops self-test. Live VM deploy, public UI/VRM, vision, chat, selfie approval,
+image history, backup/restore, desktop reinstall and Android install/launch were
+also exercised; details and measurements are in `docs/18-operations.md`.
 
 ## Remaining owner-only actions
 
-1. Run `scripts/deploy-oracle.sh` and read its capability report.
-2. Run the VM restore drill and fill the drill log.
-3. Set provider spend caps and choose an off-box encrypted backup destination.
-4. Generate and store the Android upload keystore; wire release signing.
-5. Measure first-token latency and ASR accuracy on the VM and phone.
-6. Run gitleaks on the full history once and rotate anything it finds.
+1. Set provider spend caps and choose an off-box encrypted backup destination.
+2. Generate and store the Android upload keystore; wire release signing.
+3. Measure phone first-token latency and ASR accuracy with an owner speech sample.
+4. Run gitleaks on the full history once and rotate anything it finds.

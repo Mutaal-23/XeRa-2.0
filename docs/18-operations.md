@@ -153,14 +153,15 @@ The RTO has not been measured on the VM yet.
 
 | Date | Host | Snapshot | Result | Notes |
 | --- | --- | --- | --- | --- |
-| — | Oracle VM | — | **not yet run** | owner action; see `docs/07-open-questions.md` |
+| 2026-11-29 | Oracle VM | `hera-20261129T144850.544Z.db` | pass | API stopped, snapshot restored, `/health` returned `ok`, journal read returned 11 entries; backup timer active |
 
 ## Production signing
 
 ### Android
 
-The Flutter app currently builds debug APKs only. A release build needs an
-owner-held upload keystore; do not generate one inside the repository.
+Debug and release APKs build locally, but the release still uses the debug
+certificate because no owner-held upload keystore is configured. Do not generate
+one inside the repository.
 
 Owner steps when ready:
 
@@ -201,13 +202,14 @@ run on the target host and the result recorded.
 | Rust shell | `cargo check --manifest-path app/src-tauri/Cargo.toml` | pass locally |
 | Scripts and docs | `scripts/check-docs.sh && scripts/ops-selftest.sh` | pass locally |
 | Secret history | CI gitleaks job | configured, not yet run on this checkout |
-| Deploy health | `curl $PUBLIC/health` after deploy | pass on last deploy; re-check each time |
-| Backup freshness | newest `hera-*.db` younger than 26h | timer configured; not yet observed |
-| Restore drill | restore a real snapshot and read the journal | **not yet run** |
+| Deploy health | `curl $PUBLIC/health` after deploy | pass; public UI and VRM also return 200 |
+| Backup freshness | newest `hera-*.db` younger than 26h | observed 2026-11-29; daily timer active |
+| Restore drill | restore a real snapshot and read the journal | pass 2026-11-29; see drill log |
 | First-token latency (local) | work turn to first token | 3.4s measured (D-036) |
-| First-token latency (VM/phone) | same, over Tailscale | unmeasured |
+| First-token latency (VM) | work turn from Linux client over Tailscale | 1.832s measured 2026-11-29; full turn 1.858s |
+| First-token latency (phone) | same, over Tailscale | unmeasured |
 | ASR accuracy | owner speech sample | unmeasured |
-| Disk headroom | `df -h` on the VM | unmeasured |
+| Disk headroom | `df -h` on the VM | 24G free of 45G (48% used), observed 2026-11-29 |
 
 Do not promise a number that is not in this table.
 
