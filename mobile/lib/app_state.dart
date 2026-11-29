@@ -554,8 +554,22 @@ class AppState extends ChangeNotifier {
       case 'bot':
       case 'hera':
       case 'xeno':
-        if (content.isEmpty) return null;
-        return ChatItem(id: _nid(), role: 'assistant', text: content);
+        final mediaId = raw['media_id']?.toString();
+        final mediaPath = raw['media_url']?.toString() ??
+            (mediaId != null && mediaId.isNotEmpty
+                ? '/api/v1/media/$mediaId'
+                : null);
+        if (content.isEmpty && mediaPath == null) return null;
+        return ChatItem(
+          id: _nid(),
+          role: 'assistant',
+          text: content,
+          imageId: mediaId,
+          imageUrl: mediaPath == null
+              ? null
+              : Uri.parse(baseUrl).resolve(mediaPath).toString(),
+          imageAlt: raw['media_alt']?.toString() ?? 'Generated image',
+        );
       case 'tool':
         final name = raw['tool'] ?? raw['name'] ?? 'tool';
         return ChatItem(

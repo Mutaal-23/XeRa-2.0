@@ -9,7 +9,7 @@ import json
 
 from fastapi.testclient import TestClient
 
-from hera.api.turns import TurnRequest, _run
+from hera.api.turns import TurnRequest, _is_approval, _pending_approval_for_session, _run
 from hera.llm import Completion
 from hera.main import app
 from hera.memory import MemoryStore
@@ -220,6 +220,20 @@ def test_scratch_agent_does_not_run_personal_recall(monkeypatch) -> None:
     memory = _memory_with_user()
     asyncio.run(_run(body, Mode.NORMAL, "low", memory, load_persona(), "turn_s", Recorder().publish))
     assert memory.conn.execute("SELECT recall_count FROM journal").fetchone()[0] == 0
+
+
+def test_natural_approval_matches_only_a_real_pending_turn() -> None:
+    memory = MemoryStore(":memory:")
+    memory.message_add("ses_approval", "user", "user", "generate a selfie")
+    memory.message_add("ses_approval", "hera", "assistant", "I need your approval to run avatar.selfie.")
+    approval_id = memory.approval_request("avatar.selfie", "outfit=blue")
+    memory.meta_set(
+        f"pending_turn:{approval_id}",
+        '{"session_id":"ses_approval","agent":"hera"}',
+    )
+    assert _is_approval("approved")
+    assert _pending_approval_for_session(memory, "ses_approval", "hera") == approval_id
+    assert _pending_approval_for_session(memory, "other", "hera") is None
 
 
 def test_turn_stream_starts_with_thinking_status(monkeypatch) -> None:

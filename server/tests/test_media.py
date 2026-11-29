@@ -29,6 +29,7 @@ def test_media_endpoint_serves_only_recorded_images(monkeypatch, tmp_path) -> No
         artifact["id"],
         agent="hera",
         prompt="portrait",
+        alt="Hera",
         path=artifact["path"],
         mime_type=artifact["media_type"],
         bytes_count=artifact["bytes"],
@@ -43,6 +44,10 @@ def test_media_endpoint_serves_only_recorded_images(monkeypatch, tmp_path) -> No
     listing = client.get("/api/v1/media").json()["media"]
     assert listing[0]["id"] == artifact["id"]
     assert "path" not in listing[0]
+    memory.message_add("ses_media", "hera", "assistant", "Here you go.", media_id=artifact["id"])
+    stored = memory.conversation("ses_media")[0]
+    assert stored["media_id"] == artifact["id"]
+    assert stored["media_alt"] == "Hera"
     assert client.get("/api/v1/media/not-an-id").status_code == 404
     assert client.get("/api/v1/media/" + "a" * 32).status_code == 404
 
@@ -56,6 +61,7 @@ def test_media_endpoint_rejects_paths_outside_image_directory(monkeypatch, tmp_p
         "a" * 32,
         agent="hera",
         prompt="bad",
+        alt="bad",
         path=str(outside),
         mime_type="text/plain",
         bytes_count=6,

@@ -15,6 +15,7 @@ def test_reset_backs_up_and_clears_runtime_state(tmp_path) -> None:
         "a" * 32,
         agent="hera",
         prompt="portrait",
+        alt="Hera",
         path=str(tmp_path / "images" / "a.png"),
         mime_type="image/png",
         bytes_count=3,

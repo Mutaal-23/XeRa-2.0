@@ -325,6 +325,7 @@ async def run_turn(
     max_tool_rounds: int = 1,
     turn_id: str | None = None,
     cancel_event: threading.Event | None = None,
+    media_id: str | None = None,
 ) -> str:
     """Stream a planned turn, optionally executing one tool call along the way.
 
@@ -345,6 +346,7 @@ async def run_turn(
     answer = ""
     ok = True
     cancelled = False
+    assistant_media_id = media_id
     try:
         rounds = 0
         while rounds <= max_tool_rounds:
@@ -430,6 +432,7 @@ async def run_turn(
                 break
             media = result.get("media")
             if media:
+                assistant_media_id = str(media.get("id", "")) or assistant_media_id
                 await emit(
                     EventType.IMAGE_GENERATED,
                     {
@@ -459,7 +462,9 @@ async def run_turn(
                 await emit(EventType.EMOTION_CHANGED, {"emotion": mood, "mood": mood, "source": "affect"})
             except Exception:
                 log.debug("mood event failed", exc_info=True)
-        memory.message_add(session_id, plan.agent, "assistant", answer)
+        memory.message_add(
+            session_id, plan.agent, "assistant", answer, media_id=assistant_media_id
+        )
         memory.outbound_record(
             lane=lane,
             agent=plan.agent,

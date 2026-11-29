@@ -154,6 +154,16 @@ def test_previous_session_context_is_dated_and_excludes_current_and_future() -> 
     assert "later chat" not in context
 
 
+def test_conversation_returns_newest_messages_when_limited() -> None:
+    m = store()
+    for index in range(405):
+        m.message_add("long", "user", "user", f"msg-{index}")
+    rows = m.conversation("long", limit=400)
+    assert len(rows) == 400
+    assert rows[0]["content"] == "msg-5"
+    assert rows[-1]["content"] == "msg-404"
+
+
 def test_recall_candidates_and_mark_recalled() -> None:
     m = store()
     journal_id = m.journal_add("alpha memory", importance=0.9)

@@ -80,6 +80,7 @@ def requested_selfie_outfit(text: str) -> str | None:
         phrase in low
         for phrase in (
             "selfie", "pic of u", "picture of u", "photo of u", "image of u",
+            "pic of urself", "picture of urself", "photo of urself", "image of urself",
             "pic of yourself", "picture of yourself", "photo of yourself", "image of yourself",
         )
     ):

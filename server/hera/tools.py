@@ -200,6 +200,7 @@ async def run_tool(
             str(media["id"]),
             agent=str(media.get("agent", args.get("agent", "hera"))),
             prompt=str(media.get("prompt", ""))[:2000],
+            alt=str(media.get("alt", ""))[:500],
             path=str(media["path"]),
             mime_type=str(media["media_type"]),
             bytes_count=int(media.get("bytes", 0)),

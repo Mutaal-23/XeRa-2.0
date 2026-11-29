@@ -5,12 +5,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from hera.images import generate_horde, generate_with_fallback
+from hera.images import GenerationError, generate, generate_horde, generate_with_fallback
 from hera.settings import settings
 
 HERA_IDENTITY = (
     "Hera, the female AI companion from XeRa, a friendly expressive young-adult woman "
-    "with a polished semi-realistic 3D/anime portrait style, warm eyes and a subtle natural smile"
+    "with a heart-shaped face, fair skin, bright blue eyes, a small straight nose, "
+    "soft smile and chin-length blonde bob hair, in a polished semi-realistic "
+    "3D/anime portrait style"
 )
 EXTRA_OUTFITS = {"green-dress": "green dress"}
 
@@ -36,12 +38,17 @@ def generate_portrait(prompt: str) -> bytes:
         "Preserve Hera's face shape, blonde hair, eye shape and skin tone; "
         "change only the outfit, pose, scene and rendering style."
     )
-    return generate_horde(
-        conditioned,
-        source_image=reference.read_bytes(),
-        denoising_strength=0.55,
-        timeout=settings.image_fallback_timeout,
-    )
+    try:
+        return generate_horde(
+            conditioned,
+            source_image=reference.read_bytes(),
+            denoising_strength=0.55,
+            timeout=settings.image_fallback_timeout,
+        )
+    except GenerationError:
+        # The anonymous img2img queue can be busy. A detailed identity prompt is
+        # better than no image, while the reference-conditioned path remains first.
+        return generate(conditioned)
 
 
 def normalize(value: str, limit: int = 200) -> str:

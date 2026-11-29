@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS messages (
     agent TEXT NOT NULL,
     role TEXT NOT NULL,
     content TEXT NOT NULL,
+    media_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -131,6 +132,7 @@ CREATE TABLE IF NOT EXISTS media (
     id TEXT PRIMARY KEY,
     agent TEXT NOT NULL,
     prompt TEXT NOT NULL,
+    alt TEXT NOT NULL DEFAULT '',
     path TEXT NOT NULL,
     mime_type TEXT NOT NULL,
     bytes INTEGER NOT NULL,
@@ -228,6 +230,12 @@ class MemoryStore:
             conn.execute("ALTER TABLE journal ADD COLUMN importance REAL NOT NULL DEFAULT 0.5")
         if "recall_count" not in columns:
             conn.execute("ALTER TABLE journal ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0")
+        message_columns = {row["name"] for row in conn.execute("PRAGMA table_info(messages)")}
+        if "media_id" not in message_columns:
+            conn.execute("ALTER TABLE messages ADD COLUMN media_id TEXT")
+        media_columns = {row["name"] for row in conn.execute("PRAGMA table_info(media)")}
+        if "alt" not in media_columns:
+            conn.execute("ALTER TABLE media ADD COLUMN alt TEXT NOT NULL DEFAULT ''")
         conn.execute(
             "UPDATE journal SET importance = 1.0 "
             "WHERE importance = 0.5 AND entry LIKE 'explicit memory:%'"
@@ -412,20 +420,21 @@ class MemoryStore:
         *,
         agent: str,
         prompt: str,
+        alt: str,
         path: str,
         mime_type: str,
         bytes_count: int,
     ) -> None:
         self.conn.execute(
             "INSERT OR REPLACE INTO media "
-            "(id, agent, prompt, path, mime_type, bytes) VALUES (?, ?, ?, ?, ?, ?)",
-            (media_id, agent, prompt, path, mime_type, bytes_count),
+            "(id, agent, prompt, alt, path, mime_type, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (media_id, agent, prompt, alt, path, mime_type, bytes_count),
         )
         self.conn.commit()
 
     def media_get(self, media_id: str) -> dict | None:
         row = self.conn.execute(
-            "SELECT id, agent, prompt, path, mime_type, bytes, created_at "
+            "SELECT id, agent, prompt, alt, path, mime_type, bytes, created_at "
             "FROM media WHERE id = ?",
             (media_id,),
         ).fetchone()
@@ -433,7 +442,7 @@ class MemoryStore:
 
     def media_list(self, limit: int = 20, agent: str | None = None) -> list[dict]:
         sql = (
-            "SELECT id, agent, prompt, mime_type, bytes, created_at FROM media "
+            "SELECT id, agent, prompt, alt, mime_type, bytes, created_at FROM media "
             "WHERE (? IS NULL OR agent = ?) ORDER BY id DESC LIMIT ?"
         )
         rows = self.conn.execute(sql, (agent, agent, limit)).fetchall()
@@ -783,10 +792,18 @@ class MemoryStore:
 
     # -- conversation history -------------------------------------------------
 
-    def message_add(self, session_id: str, agent: str, role: str, content: str) -> int:
+    def message_add(
+        self,
+        session_id: str,
+        agent: str,
+        role: str,
+        content: str,
+        media_id: str | None = None,
+    ) -> int:
         cur = self.conn.execute(
-            "INSERT INTO messages (session_id, agent, role, content) VALUES (?, ?, ?, ?)",
-            (session_id, agent, role, content),
+            "INSERT INTO messages (session_id, agent, role, content, media_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (session_id, agent, role, content, media_id),
         )
         self.conn.commit()
         return cur.lastrowid
@@ -817,11 +834,19 @@ class MemoryStore:
         return kept
 
     def conversation(self, session_id: str, limit: int = 400) -> list[dict[str, object]]:
-        """Full stored transcript for one session, oldest first."""
+        """Newest ``limit`` messages, returned oldest first, with generated media."""
         rows = self.conn.execute(
             """
-            SELECT id, agent, role, content, created_at FROM messages
-            WHERE session_id = ? ORDER BY id ASC LIMIT ?
+            SELECT * FROM (
+                SELECT m.id, m.agent, m.role, m.content, m.created_at,
+                       media.id AS media_id, media.mime_type AS media_type,
+                       media.alt AS media_alt
+                FROM messages m
+                LEFT JOIN media ON media.id = m.media_id
+                WHERE m.session_id = ?
+                ORDER BY m.id DESC LIMIT ?
+            )
+            ORDER BY id ASC
             """,
             (session_id, limit),
         ).fetchall()

@@ -11,6 +11,7 @@ The caller consumes either this stream or the shared
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import threading
 import time
@@ -124,6 +125,29 @@ def _document_context(memory, text: str, agent: str) -> list[str]:
     ]
 
 
+def _is_approval(text: str) -> bool:
+    return text.strip().lower().strip(".!?") in {
+        "yes", "yep", "approve", "approved", "ok", "okay", "go ahead", "do it"
+    }
+
+
+def _pending_approval_for_session(memory, session_id: str, agent: str) -> int | None:
+    for pending in memory.approvals_pending(limit=50):
+        raw = memory.meta_get(f"pending_turn:{pending['id']}")
+        if not raw:
+            continue
+        try:
+            turn = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if turn.get("session_id") != session_id:
+            continue
+        recent = memory.recent_messages(session_id, limit=2, agent=agent)
+        if recent and recent[-1][0] == "assistant" and "approval" in recent[-1][1].lower():
+            return pending["id"]
+    return None
+
+
 @router.post("", status_code=status.HTTP_200_OK)
 async def create_turn(body: TurnRequest) -> StreamingResponse:
     if not bus.has_session(body.session_id):
@@ -138,6 +162,18 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
         raise HTTPException(status_code=422, detail=f"unknown route: {body.route}")
 
     memory = get_memory()
+    pending_approval = _pending_approval_for_session(memory, body.session_id, body.agent)
+    if pending_approval is not None and _is_approval(body.text):
+        status = memory.approval_resolve(pending_approval, "approve")
+        if status == "approved":
+            memory.audit_append("user", "approval.resolve", f"{pending_approval}=approved")
+            await bus.broadcast(
+                EventType.APPROVAL_RESOLVED,
+                {"approval_id": str(pending_approval), "decision": "approved"},
+            )
+            from hera.api.tools import resume_approval_endpoint
+
+            return await resume_approval_endpoint(pending_approval)
     persona = get_persona()
     turn_id = new_turn_id()
     cancel_event = threading.Event()

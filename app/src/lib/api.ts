@@ -124,6 +124,9 @@ export interface StoredMessage {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  media_id?: string | null;
+  media_type?: string | null;
+  media_alt?: string | null;
 }
 
 export function listSessions(): Promise<{ sessions: ChatSummary[] }> {

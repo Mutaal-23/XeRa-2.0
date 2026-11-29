@@ -137,12 +137,20 @@ export function ChatPanel({
         setMessages((prev) => {
           if (prev.length) return prev;
           return messages
-            .filter((message) => message.content.trim())
+            .filter((message) => message.content.trim() || message.media_id)
             .map((message) => ({
               id: `m-${message.id}`,
               role: message.role,
               text: message.content,
               done: true,
+              image: message.media_id
+                ? {
+                    id: message.media_id,
+                    url: `/api/v1/media/${message.media_id}`,
+                    alt: message.media_alt || "Generated image",
+                    media_type: message.media_type || undefined,
+                  }
+                : undefined,
             }));
         });
       })

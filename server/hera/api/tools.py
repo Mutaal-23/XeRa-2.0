@@ -222,6 +222,7 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
                 lane=lane,
                 persist_user=False,
                 turn_id=turn_id,
+                media_id=str(media["id"]) if media else None,
             )
             await publish(EventType.TURN_ENDED, {"degraded": False})
         except Exception as exc:

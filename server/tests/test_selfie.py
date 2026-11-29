@@ -1,4 +1,5 @@
 from hera import selfie
+from hera.images import GenerationError
 from hera.selfie import build_prompt
 
 
@@ -37,7 +38,20 @@ def test_portrait_uses_reference_conditioned_generation(monkeypatch, tmp_path) -
     assert "exact identity reference" in seen["prompt"]
 
 
-def test_portrait_falls_back_only_without_reference(monkeypatch) -> None:
+def test_portrait_falls_back_to_detailed_text_generation_when_queue_fails(monkeypatch, tmp_path) -> None:
+    reference = tmp_path / "hera.png"
+    reference.write_bytes(b"face")
+    monkeypatch.setattr(selfie, "reference_image", lambda: reference)
+
+    def fail(*args, **kwargs):
+        raise GenerationError("queue busy")
+
+    monkeypatch.setattr(selfie, "generate_horde", fail)
+    monkeypatch.setattr(selfie, "generate", lambda prompt: b"fallback")
+    assert selfie.generate_portrait("Hera") == b"fallback"
+
+
+def test_portrait_uses_provider_fallback_without_reference(monkeypatch) -> None:
     monkeypatch.setattr(selfie, "reference_image", lambda: None)
     monkeypatch.setattr(selfie, "generate_with_fallback", lambda prompt: b"fallback")
     assert selfie.generate_portrait("Hera") == b"fallback"
