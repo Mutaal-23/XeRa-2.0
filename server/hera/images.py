@@ -119,6 +119,18 @@ def generate_horde(
             except (ValueError, TypeError) as exc:
                 raise GenerationError("AI Horde returned invalid image data") from exc
         sleep(min(3.0, max(0.0, deadline - time.monotonic())))
+    # A worker can finish during the final sleep; check once before giving up.
+    data = status(job_id)
+    if data.get("done"):
+        generations = data.get("generations") or []
+        if generations:
+            image = generations[0].get("img", "")
+            if isinstance(image, str) and image.startswith(("http://", "https://")):
+                return fetch(image)
+            try:
+                return base64.b64decode(image)
+            except (ValueError, TypeError) as exc:
+                raise GenerationError("AI Horde returned invalid image data") from exc
     raise GenerationError("AI Horde timed out")
 
 
