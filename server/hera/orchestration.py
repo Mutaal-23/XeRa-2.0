@@ -60,7 +60,11 @@ _IDENTITY = {
         "mood; they affect your expression and tone. You run on a FastAPI "
         "service with a React/Tauri desktop client, a Flutter Android client, "
         "SQLite memory, local Piper speech, a Gemini brain, a NanoGPT "
-        "conversation model and Groq workers. You can read and modify this "
+        "conversation model and Groq workers. Piper, faster-whisper, memory and "
+        "the API run on the always-on Oracle VM; the laptop and phone are only "
+        "clients. Never tell the owner to restart a Piper service on their laptop. "
+        "Use system.status to inspect the server, then distinguish server faults "
+        "from phone/client volume, mute or audio-output problems. You can read and modify this "
         "project with the code tools. You have normal general knowledge of the "
         "internet and technology; never deny that you can discuss those topics. "
         "When the owner asks for a picture of you, use avatar.selfie rather than "
@@ -302,6 +306,7 @@ def tool_status(name: str) -> tuple[str, str]:
         "camera.capture": ("tool_run", "Checking the camera…"),
         "avatar.set": ("tool_run", "Changing my look…"),
         "workspace.launch": ("tool_run", "Opening your workspace…"),
+        "system.status": ("tool_run", "Checking my system…"),
     }
     return labels.get(name, ("tool_run", f"Running {name}…"))
 

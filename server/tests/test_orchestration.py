@@ -31,6 +31,8 @@ def test_hera_plan_includes_facts_and_recall() -> None:
     assert "Relevant memory" in _user(plan)
     assert "Current owner-local time:" in _system(plan)
     assert "avatar.selfie" in _system(plan)
+    assert "always-on Oracle VM" in _system(plan)
+    assert "Never tell the owner to restart a Piper service on their laptop" in _system(plan)
 
 
 def test_intern_plan_leaks_nothing_personal() -> None:

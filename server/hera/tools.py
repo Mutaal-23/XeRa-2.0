@@ -222,6 +222,37 @@ def register_builtin() -> None:
         text = await asyncio.to_thread(read_screen, args.get("region"))
         return {"text": text}
 
+    async def system_status(args: dict) -> dict:
+        from hera import asr
+        from hera.recorder import recorder
+
+        try:
+            asr_ready = asr.available()
+        except Exception:  # noqa: BLE001 - status must never break a turn
+            asr_ready = False
+        tts_ready = bool(settings.tts_voice)
+        voice_name = Path(settings.tts_voice).name if settings.tts_voice else "none"
+        status = {
+            "service": "xera-api",
+            "topology": "always-on Oracle VM; laptop and phone are clients",
+            "tts": "ready" if tts_ready else "unavailable",
+            "voice_file": voice_name,
+            "asr": "ready" if asr_ready else "unavailable",
+            "asr_model": settings.asr_model,
+            "recording": recorder.recording,
+            "brain_model": settings.llm_model,
+            "voice_model": settings.voice_model,
+            "timezone": settings.timezone,
+        }
+        status["text"] = (
+            "Server status: "
+            f"TTS {status['tts']} ({voice_name}); ASR {status['asr']}; "
+            f"brain {settings.llm_model or 'not configured'}. "
+            "If the server is ready but the client is silent, check the client's "
+            "mute, media volume and selected audio output."
+        )
+        return status
+
     async def camera_capture(args: dict) -> dict:
         png = await asyncio.to_thread(capture_frame, args.get("device"))
         path = save_bytes(png, "captures", "png")
@@ -288,6 +319,13 @@ def register_builtin() -> None:
             return {"error": str(exc)}
         return {**result, "text": f"Opened workspace: {result['name']}"}
 
+    register(Tool(
+        "system.status",
+        "Check the always-on server's brain, Piper TTS and faster-whisper status. Does not control client volume or mute.",
+        frozenset({"read"}),
+        requires_approval=False,
+        run=system_status,
+    ))
     register(Tool(
         "screen.read",
         "Read the screen as text (local OCR).",

@@ -42,6 +42,8 @@ _TOOL_HINTS = [
     "read this link", "open this url", "latest news", "latest version",
     "current price", "weather", "who won", "http://", "https://",
     "workspace", "launch my", "open my workspace",
+    "not hearing", "can't hear", "cant hear", "voice service", "piper service",
+    "server status", "check status", "audio engine",
 ]
 
 _COMPLEX = [

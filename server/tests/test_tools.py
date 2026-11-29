@@ -183,10 +183,19 @@ def test_list_tools_endpoint() -> None:
     r = client.get("/api/v1/tools")
     assert r.status_code == 200
     names = {t["name"] for t in r.json()["tools"]}
-    assert {"screen.read", "camera.capture", "image.generate", "avatar.selfie", "web.search", "web.fetch"} <= names
+    assert {"screen.read", "camera.capture", "image.generate", "avatar.selfie", "system.status", "web.search", "web.fetch"} <= names
     web_tools = {t["name"]: t for t in r.json()["tools"] if t["name"].startswith("web.")}
     assert web_tools["web.search"]["permissions"] == ["network"]
     assert web_tools["web.fetch"]["requires_approval"] is False
+
+
+def test_system_status_reports_server_topology_without_paths_or_keys() -> None:
+    result = asyncio.run(run_tool("system.status", {}, MemoryStore(":memory:")))
+    assert result["status"] == "ok"
+    assert result["topology"] == "always-on Oracle VM; laptop and phone are clients"
+    assert "path" not in result
+    assert "api_key" not in result
+    assert "/home/" not in str(result)
 
 
 def test_run_no_approval_tool_endpoint(monkeypatch) -> None:
