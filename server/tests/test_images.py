@@ -55,3 +55,23 @@ def test_horde_accepts_base64_image_data() -> None:
         sleep=lambda seconds: None,
     )
     assert result == b"image"
+
+
+def test_horde_img2img_passes_identity_reference() -> None:
+    seen = {}
+
+    def submit(prompt, *, source_image, denoising_strength):
+        seen.update(prompt=prompt, source_image=source_image, denoising_strength=denoising_strength)
+        return "job-1"
+
+    result = generate_horde(
+        "portrait",
+        submit=submit,
+        status=lambda job: {"done": True, "generations": [{"img": base64.b64encode(b"image").decode()}]},
+        sleep=lambda seconds: None,
+        source_image=b"reference",
+        denoising_strength=0.55,
+    )
+    assert result == b"image"
+    assert base64.b64decode(seen["source_image"]) == b"reference"
+    assert seen["denoising_strength"] == 0.55

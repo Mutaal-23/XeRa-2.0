@@ -28,6 +28,9 @@ rsync -az --delete \
 rsync -az --delete "$ROOT/config" "$ROOT/persona" "$REMOTE:$DEST/"
 rsync -az --delete "$ROOT/app/dist" "$REMOTE:$DEST/app/"
 rsync -az --delete "$ROOT/server/data/voices" "$REMOTE:$DEST/server/data/"
+if [[ -d "$ROOT/server/data/avatar" ]]; then
+  rsync -az --delete "$ROOT/server/data/avatar" "$REMOTE:$DEST/server/data/"
+fi
 if [[ -d "$ROOT/server/data/models" ]]; then
   rsync -az --delete "$ROOT/server/data/models" "$REMOTE:$DEST/server/data/"
 fi

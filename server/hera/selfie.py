@@ -3,12 +3,45 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
+
+from hera.images import generate_horde, generate_with_fallback
+from hera.settings import settings
 
 HERA_IDENTITY = (
     "Hera, the female AI companion from XeRa, a friendly expressive young-adult woman "
     "with a polished semi-realistic 3D/anime portrait style, warm eyes and a subtle natural smile"
 )
 EXTRA_OUTFITS = {"green-dress": "green dress"}
+
+
+def reference_image() -> Path | None:
+    """Locate the owner's canonical Hera face reference across install layouts."""
+    root = Path(__file__).resolve().parents[2]
+    candidates = (
+        Path(settings.data_dir) / "avatar" / "hera-reference.png",
+        root / "data" / "avatar" / "hera-reference.png",
+        root / "server" / "data" / "avatar" / "hera-reference.png",
+    )
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def generate_portrait(prompt: str) -> bytes:
+    """Use img2img identity conditioning whenever a canonical reference exists."""
+    reference = reference_image()
+    if reference is None:
+        return generate_with_fallback(prompt)
+    conditioned = (
+        f"{prompt} Use the source image as the exact identity reference. "
+        "Preserve Hera's face shape, blonde hair, eye shape and skin tone; "
+        "change only the outfit, pose, scene and rendering style."
+    )
+    return generate_horde(
+        conditioned,
+        source_image=reference.read_bytes(),
+        denoising_strength=0.55,
+        timeout=settings.image_fallback_timeout,
+    )
 
 
 def normalize(value: str, limit: int = 200) -> str:

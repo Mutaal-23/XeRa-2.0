@@ -215,6 +215,7 @@ def register_builtin() -> None:
     from hera.images import generate_with_fallback
     from hera.media import save_bytes, save_image
     from hera.perception import read_screen
+    from hera.selfie import EXTRA_OUTFITS, build_prompt, generate_portrait, normalize
     from hera.web import fetch_page, search_web
     from hera.workspaces import WorkspaceError, launch_workspace
 
@@ -279,7 +280,6 @@ def register_builtin() -> None:
 
     async def avatar_selfie(args: dict) -> dict:
         from hera import wardrobe
-        from hera.selfie import EXTRA_OUTFITS, build_prompt, normalize
         from hera.state import get_memory
 
         agent = str(args.get("agent", "hera"))
@@ -301,7 +301,7 @@ def register_builtin() -> None:
             pose=str(args.get("pose", "relaxed natural pose")),
             scene=str(args.get("scene", "soft cinematic light and a simple flattering background")),
         )
-        image = await asyncio.to_thread(generate_with_fallback, prompt)
+        image = await asyncio.to_thread(generate_portrait, prompt)
         artifact = save_image(image)
         alt = f"Hera wearing {outfit}"
         return {
@@ -457,7 +457,7 @@ def register_builtin() -> None:
     ))
     register(Tool(
         "avatar.selfie",
-        "Generate a tasteful portrait of Hera in her current outfit or any requested outfit, including a green dress, Naruto suit or other custom look. The generated portrait does not replace her VRM avatar.",
+        "Generate a tasteful portrait of Hera using her canonical face reference, in her current outfit or any requested outfit, including a green dress, Naruto suit or other custom look. The generated portrait does not replace her VRM avatar.",
         frozenset({"network", "change"}),
         requires_approval=True,
         args_schema={

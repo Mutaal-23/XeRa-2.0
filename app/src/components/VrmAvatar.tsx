@@ -311,6 +311,16 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
           const gesture = talking ? Math.sin(t * 5.5) * 0.06 : 0;
           if (leftArm) leftArm.rotation.z = -1.18 + Math.sin(t * 1.2) * 0.03 + gesture * 0.5;
           if (rightArm) rightArm.rotation.z = 1.18 - Math.sin(t * 1.2 + 0.6) * 0.03 - gesture;
+          // Pose offsets are per-frame additions, so reset non-base axes first.
+          // Otherwise think/shy subtract rotation every frame and the arm spins.
+          if (leftArm) {
+            leftArm.rotation.x = 0;
+            leftArm.rotation.y = 0;
+          }
+          if (rightArm) {
+            rightArm.rotation.x = 0;
+            rightArm.rotation.y = 0;
+          }
 
           // Listening: lean in a touch and tilt the head, like she is paying
           // attention. Thinking: a slower tilt upward.

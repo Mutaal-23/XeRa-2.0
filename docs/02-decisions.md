@@ -364,6 +364,14 @@ back to local storage. Installed desktop state moves to `~/.local/share/xera-sta
 so reinstalling cannot delete conversations; the old in-package database is
 migrated once when the backend is stopped.
 
+**D-059 — Selfies use the VRM face as an identity reference.** A canonical
+Hera face crop captured from her authoritative VRM is stored as local media and
+shipped with desktop/VM deployments. `avatar.selfie` uses AI Horde img2img at
+moderate denoising strength so face shape, blonde hair, eyes and skin tone are
+preserved while outfit and scene change. Text-only generation remains only the
+fallback when no reference exists. Pose offsets reset each animation frame so
+think/shy gestures cannot accumulate arm rotation and spin.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

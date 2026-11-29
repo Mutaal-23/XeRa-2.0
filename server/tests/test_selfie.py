@@ -1,3 +1,4 @@
+from hera import selfie
 from hera.selfie import build_prompt
 
 
@@ -15,3 +16,28 @@ def test_selfie_prompt_truncates_untrusted_fields() -> None:
     prompt = build_prompt("x" * 500, pose="y" * 500, scene="z" * 500)
     assert len(prompt) < 900
     assert "x" * 201 not in prompt
+
+
+def test_portrait_uses_reference_conditioned_generation(monkeypatch, tmp_path) -> None:
+    reference = tmp_path / "hera.png"
+    reference.write_bytes(b"face")
+    seen = {}
+
+    def generate(prompt, **kwargs):
+        seen.update(prompt=prompt, **kwargs)
+        return b"portrait"
+
+    monkeypatch.setattr(selfie, "reference_image", lambda: reference)
+    monkeypatch.setattr(selfie, "generate_horde", generate)
+    monkeypatch.setattr(selfie, "generate_with_fallback", lambda prompt: b"wrong-face")
+
+    assert selfie.generate_portrait("Hera in black") == b"portrait"
+    assert seen["source_image"] == b"face"
+    assert seen["denoising_strength"] == 0.55
+    assert "exact identity reference" in seen["prompt"]
+
+
+def test_portrait_falls_back_only_without_reference(monkeypatch) -> None:
+    monkeypatch.setattr(selfie, "reference_image", lambda: None)
+    monkeypatch.setattr(selfie, "generate_with_fallback", lambda prompt: b"fallback")
+    assert selfie.generate_portrait("Hera") == b"fallback"

@@ -56,6 +56,9 @@ rsync -a "$ROOT/app/dist" "$TREE/app/"
 if [[ -d "$ROOT/server/data/voices" ]]; then
   rsync -a "$ROOT/server/data/voices" "$TREE/data/"
 fi
+if [[ -d "$ROOT/server/data/avatar" ]]; then
+  rsync -a "$ROOT/server/data/avatar" "$TREE/data/"
+fi
 
 # Configuration ships as .env.example only. The installer copies the owner's
 # protected ~/.config/xera/xera.env into the installed tree, so the archive
