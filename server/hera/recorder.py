@@ -12,10 +12,10 @@ Only one recording can be live at a time. Starting again replaces the old one.
 from __future__ import annotations
 
 import os
+import queue
 import shutil
 import subprocess
 import tempfile
-import queue
 import threading
 import time
 import wave
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from hera.settings import settings
 
-__all__ = ["LiveListener", "RecordingError", "Recorder", "live"]
+__all__ = ["LiveListener", "Recorder", "RecordingError", "live"]
 
 SAMPLE_RATE = 16_000
 CHANNELS = 1
@@ -52,6 +52,7 @@ def _input_source() -> str | None:
         out = subprocess.run(
             [pactl, "list", "short", "sources"],
             capture_output=True,
+            check=False,
             text=True,
             timeout=5,
         )
@@ -225,7 +226,7 @@ class Recorder:
         if proc.stdout is not None:
             try:
                 proc.stdout.close()
-            except Exception:  # noqa: BLE001 - closing a closed pipe is fine
+            except Exception:  # noqa: BLE001, S110 - closing a closed pipe is fine
                 pass
 
 
@@ -321,7 +322,7 @@ class LiveListener:
             if proc.stdout is not None:
                 try:
                     proc.stdout.close()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110
                     pass
         self._pending.put(None)
         for thread in (self._reader, self._worker):

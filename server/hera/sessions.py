@@ -8,18 +8,18 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 @dataclass
 class Session:
     session_id: str
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     client: str = "unknown"
     runtime: str = "none"
 
     @classmethod
-    def create(cls, client: str = "unknown", runtime: str = "none") -> "Session":
+    def create(cls, client: str = "unknown", runtime: str = "none") -> Session:
         return cls(session_id=f"ses_{uuid.uuid4().hex[:16]}", client=client, runtime=runtime)
 
     def public(self) -> dict[str, object]:

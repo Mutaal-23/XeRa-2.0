@@ -1,6 +1,7 @@
 """Daily provider fallback: quota latches for today, resets tomorrow."""
 
 import asyncio
+import threading
 
 from hera.fallback import DailyFallback, quota_error
 from hera.llm import Completion
@@ -68,3 +69,15 @@ def test_stream_falls_back_before_any_token(tmp_path) -> None:
         return [d async for d in wrapper.astream([])]
 
     assert asyncio.run(scenario()) == ["ok"]
+
+
+def test_cancelled_stream_does_not_call_fallback(tmp_path) -> None:
+    async def scenario():
+        primary = FakeProvider(fail=True)
+        fallback = FakeProvider()
+        wrapper = DailyFallback(primary, fallback, tmp_path / "state.json")
+        cancel = threading.Event()
+        cancel.set()
+        return [d async for d in wrapper.astream([], cancel_event=cancel)]
+
+    assert asyncio.run(scenario()) == []

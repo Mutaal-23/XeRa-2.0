@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AvatarState, GeneratedImage, HeraEvent, Turn } from "./events";
 
 export interface Activity {
@@ -20,6 +20,7 @@ export interface Timeline {
   pendingApproval: { id: number; tool: string } | null;
   gesture: { name: string; seq: number; duration_ms?: number } | null;
   cancelledTurns: string[];
+  lastError: string | null;
 }
 
 const EMPTY: Timeline = {
@@ -36,6 +37,7 @@ const EMPTY: Timeline = {
   pendingApproval: null,
   gesture: null,
   cancelledTurns: [],
+  lastError: null,
 };
 
 function reduce(timeline: Timeline, event: HeraEvent): Timeline {
@@ -72,11 +74,20 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
     }
     case "turn.started": {
       if (!event.turn_id) break;
-      next.turns = [
-        ...timeline.turns,
-        { id: event.turn_id, text: "", done: false },
-      ];
+      // The session timeline and the turn stream can both deliver this event;
+      // never render the same turn twice.
+      if (!timeline.turns.some((turn) => turn.id === event.turn_id)) {
+        next.turns = [
+          ...timeline.turns,
+          { id: event.turn_id, text: "", done: false },
+        ];
+      }
+      // A resumed turn reuses its id, so it is live again.
+      if (next.cancelledTurns.includes(event.turn_id)) {
+        next.cancelledTurns = next.cancelledTurns.filter((id) => id !== event.turn_id);
+      }
       next.activity = { stage: "thinking", label: "Thinking…" };
+      next.lastError = null;
       break;
     }
     case "turn.status": {
@@ -112,8 +123,9 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
     case "turn.cleared": {
       if (!event.turn_id) break;
       next.turns = timeline.turns.map((turn) =>
-        turn.id === event.turn_id ? { ...turn, text: "" } : turn,
+        turn.id === event.turn_id ? { ...turn, text: "", done: false } : turn,
       );
+      next.cancelledTurns = next.cancelledTurns.filter((id) => id !== event.turn_id);
       break;
     }
     case "speech.interrupted": {
@@ -184,6 +196,28 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
       }
       break;
     }
+    case "error": {
+      // An error ends the turn it belongs to; a turn that never finishes
+      // leaves the composer stuck in a generating state.
+      const message = String(
+        event.payload.message ?? event.payload.detail ?? "The turn failed",
+      );
+      const turnId = event.turn_id ?? timeline.turns.find((turn) => !turn.done)?.id ?? null;
+      if (turnId) {
+        next.turns = timeline.turns.map((turn) =>
+          turn.id === turnId ? { ...turn, done: true } : turn,
+        );
+      }
+      next.activity = null;
+      next.stage = null;
+      next.state = "error";
+      next.lastError = message;
+      break;
+    }
+    case "session.ended": {
+      next.connected = false;
+      break;
+    }
     default:
       break;
   }
@@ -193,23 +227,34 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
 
 export function useTimeline(sessionId: string | null): Timeline & { ingest: (event: HeraEvent) => void } {
   const [timeline, setTimeline] = useState<Timeline>(EMPTY);
-  const sourceRef = useRef<EventSource | null>(null);
+  const sessionRef = useRef<string | null>(sessionId);
+  sessionRef.current = sessionId;
+
+  // Events from the turn stream are fed through here too, so the same guard
+  // applies to both sources.
+  const ingest = useCallback((event: HeraEvent) => {
+    const active = sessionRef.current;
+    if (!active || event.session_id !== active) return;
+    setTimeline((current) => reduce(current, event));
+  }, []);
 
   useEffect(() => {
-    if (!sessionId) {
-      setTimeline(EMPTY);
-      return;
-    }
+    // Switching chats must start from a clean transcript: stale turns, a
+    // high lastSeq or a cancelled-turn list from the old chat would otherwise
+    // leak into the new one.
+    setTimeline(sessionId ? { ...EMPTY } : EMPTY);
+    if (!sessionId) return;
 
     const source = new EventSource(
       `/api/v1/sessions/${sessionId}/events`,
     );
-    sourceRef.current = source;
 
     const handle = (message: Event) => {
       const data = (message as MessageEvent<string>).data;
       try {
         const event = JSON.parse(data) as HeraEvent;
+        // A frame from a previous chat (or a late connection) is stale.
+        if (event.session_id && event.session_id !== sessionId) return;
         setTimeline((current) => reduce(current, event));
       } catch {
         // A malformed frame is a bug; ignore it rather than crash the timeline.
@@ -220,6 +265,7 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
 
     const types: HeraEvent["type"][] = [
       "session.started",
+      "session.ended",
       "turn.started",
       "turn.stage",
       "turn.status",
@@ -249,9 +295,8 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
 
     return () => {
       source.close();
-      sourceRef.current = null;
     };
   }, [sessionId]);
 
-  return { ...timeline, ingest: (event) => setTimeline((current) => reduce(current, event)) };
+  return { ...timeline, ingest };
 }

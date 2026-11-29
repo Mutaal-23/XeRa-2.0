@@ -1,0 +1,20 @@
+# Pinned direct dependencies for repeatable installs.
+#
+# Used by scripts/deploy-oracle.sh and CI:
+#   pip install -e ".[voice,dev]" -c server/constraints.txt
+#
+# Only declared dependencies are pinned; pip still resolves their transitive
+# dependencies. Regenerate on a clean machine with scripts/lock-deps.sh.
+# Do not hand-edit: change pyproject.toml, then regenerate.
+fastapi==0.165.0
+fastembed==0.9.1
+faster-whisper==1.2.1
+httpx==0.28.1
+numpy==2.5.5
+piper-tts==1.8.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+pytest==9.2.0
+PyYAML==6.0.4
+ruff==0.17.6
+uvicorn==0.54.0

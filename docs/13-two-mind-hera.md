@@ -3,62 +3,62 @@
 One agent, two lanes, one identity. Hera reasons with one model and feels with
 another.
 
-| Lane | Provider | Model | Sees | Duty |
+| Lane | Provider | Default model | Sees | Duty |
 | --- | --- | --- | --- | --- |
-| `hera` (voice) | Infermatic | `TheDrummer/Cydonia-24B-v4.3` | persona + 6 category-balanced few-shot examples + facts + recall + 20 msgs | tone, feelings, the reply you read/hear |
-| `hera-brain` | OpenCode Go | `deepseek-v4.1-flash` | neutral prompt + facts + recall + 6 msgs | reasoning, decisions, task work, memory extraction |
+| `hera` (voice) | NanoGPT | `gemma-4-12b-it-starry-ocean` | persona + category-balanced few-shot + facts + recall + recent messages | tone, feelings, the reply read and heard |
+| `hera-brain` | Gemini | `gemini-3.5-flash-lite` | neutral prompt + facts + recall + shorter history | reasoning, decisions, task work, memory extraction |
+| `hera-brain-fallback` | NanoGPT | `deepseek/deepseek-v4.1-flash` | same as brain | after Gemini quota/rate exhaustion, latched for the local day |
 
-The rule: **the brain never speaks, and the voice never decides facts.** The
-voice renders a *brief* the brain produced; it is told not to contradict it,
-not to add facts, and to reproduce code verbatim.
+The rule: **the brain never speaks, and the voice never decides facts.** On a
+consult turn the voice renders a *brief* the brain produced; it is told not to
+contradict it, not to add facts, and to reproduce code verbatim.
 
 ## Routing
 
 `POST /api/v1/turns` accepts `route: auto | voice | brain`.
 
-- `auto` (default): `gentle|normal|simple → voice only` (one call);
-  `work|complex → brain brief → voice` (two calls).
+- `auto`:
+  - `work` → brain only, streaming the brain's own answer (D-036);
+  - high-reasoning or complex → brain brief, then the voice renders it;
+  - `gentle`/`normal` → voice only (one call).
 - `voice`: the voice lane only.
 - `brain`: the brain lane only (neutral, no persona).
 
-The decision is `hera.orchestration.resolve_routing`, unit-tested.
+The decision is `hera.orchestration.resolve_routing`, unit-tested in
+`server/tests/test_orchestration.py`.
 
 ## Fallbacks (no dead air)
 
 | Lane state | Result | `turn.ended.degraded` |
 | --- | --- | --- |
 | both ready | normal | `false` |
-| brain missing on a consult turn | voice only | `true` |
+| brain missing on a consult/work turn | voice only | `true` |
 | voice missing | brain only | `true` |
 | neither ready | `503` | — |
+
+The brain fallback is not a second identity: it is the same neutral brief lane
+on another provider, used only after Gemini reports quota or rate exhaustion.
+The latch resets on the next owner-local day.
 
 ## Events
 
 `turn.stage` (`thinking` → `speaking`) lets the frontend show activity while the
 brain works, so the delay reads as her thinking rather than a stall.
+`turn.status` adds the human label.
 
 ## Bookkeeping
 
-- The user's message is recorded once, before any lane runs.
-- The spoken reply is the only thing persisted to `messages` and the journal.
-- The brief is recorded in the outbound ledger (`lane=hera-brain`) and audit
-  trail, never in messages or the journal — the journal feeds nightly
-  extraction, and a brief is not a conversation fact.
-- Nightly extraction and the scheduler are pinned to `hera-brain`; the
-  uncensored voice model is never asked to produce JSON facts.
+- The brief is never journalled. Nightly fact extraction runs on the brain lane,
+  so the uncensored voice model never touches memory.
+- The outbound ledger records lane, model, answer size and latency for every
+  call. It does not record provider token counts (`docs/05-cost-model.md`).
+- Voice input and output stay local: faster-whisper in, Piper out (D-032,
+  D-035). Only text reaches the intelligence lanes.
 
-## Configuration
+## Why not one model
 
-`server/.env`:
-
-```
-HERA_NANOGPT_API_KEY=…
-HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
-HERA_VOICE_MODEL=<voice model id>
-HERA_LLM_MODEL=<brain model id>
-```
-
-The brain shares the NanoGPT key and defaults to `HERA_NANOGPT_BASE_URL`;
-`HERA_LLM_BASE_URL` / `HERA_LLM_API_KEY` override it. Verify the base URL and
-exact served model ids with the provider, then run
-`scripts/verify_lanes.py` — it checks every configured lane and prints no keys.
+Measured on the same prompt (D-033, D-036): the warm roleplay finetune is good
+at tone and unreliable at JSON/reasoning, while the reasoning model is the
+opposite. Splitting the jobs lets the voice stay inexpensive on input and the
+brain stay cheap on output, without one model pretending to do both. Re-measure
+before changing either lane.

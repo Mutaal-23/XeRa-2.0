@@ -14,6 +14,17 @@ def test_health_reports_version_and_capabilities() -> None:
     caps = body["capabilities"]
     assert caps["runtime_configured"] is False
     assert "llm_key_present" in caps
+    assert caps["avatar"] == "configured"
+
+
+def test_ready_reports_unavailable_without_a_conversation_lane(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "hera.api.health._capabilities",
+        lambda: {"brain_ready": False, "voice": "not_configured"},
+    )
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["ready"] is False
 
 
 def test_ready_does_not_leak_secrets() -> None:

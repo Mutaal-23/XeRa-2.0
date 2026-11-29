@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily XeRa memory backup
+Documentation=file://@XERA_HOME@/docs/18-operations.md
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=xera-backup.service
+
+[Install]
+WantedBy=timers.target

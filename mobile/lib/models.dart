@@ -14,7 +14,7 @@ class SessionSummary {
   final String? updatedAt;
 }
 
-enum ApprovalStatus { pending, approved, denied, failed }
+enum ApprovalStatus { pending, approved, denied, expired, failed }
 
 class Approval {
   Approval({
@@ -22,14 +22,19 @@ class Approval {
     required this.tool,
     this.args,
     this.status = ApprovalStatus.pending,
+    this.expiresAt,
   });
 
   final String id;
   final String tool;
   final Map<String, dynamic>? args;
+  final DateTime? expiresAt;
   ApprovalStatus status;
 
-  bool get isPending => status == ApprovalStatus.pending;
+  bool get isExpired =>
+      status == ApprovalStatus.expired ||
+      (expiresAt != null && !expiresAt!.isAfter(DateTime.now()));
+  bool get isPending => status == ApprovalStatus.pending && !isExpired;
 }
 
 class ChatItem {

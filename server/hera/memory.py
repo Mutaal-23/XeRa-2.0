@@ -17,11 +17,40 @@ import re
 import sqlite3
 import threading
 import uuid
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 GENESIS = hashlib.sha256(b"xera-genesis").hexdigest()
+
+# Journal rows are scratchpad, not the durable record. Retention defaults keep
+# recent rows, rows the extractor has not mined yet, and anything explicit.
+JOURNAL_KEEP_RECENT = 200
+JOURNAL_COMPACT_LIMIT = 500
+DURABLE_SQL = "(importance >= 1.0 OR entry LIKE 'explicit memory:%')"
+
+SCHEMA_VERSION = 1
+EXTRACT_CURSOR_KEY = "extract_cursor"
+
+
+@lru_cache(maxsize=1)
+def scratch_agent_ids() -> frozenset[str]:
+    """Agents whose journal rows are never personal memory.
+
+    Interns run with ``privacy_scope: scratch``; whatever they happen to write
+    must not become durable facts, an embedding, or part of an export.
+    """
+    try:
+        from hera.agents import load
+
+        return frozenset(
+            name for name, agent in load().items() if agent.privacy_scope == "scratch"
+        )
+    except Exception:  # noqa: BLE001 - a missing roster must not leak scratch rows
+        return frozenset({"forge", "sage", "lens"})
 
 _WORDS = re.compile(r"[a-zA-Z0-9]+")
 _STOPWORDS = {
@@ -142,6 +171,7 @@ CREATE TABLE IF NOT EXISTS media (
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     filename TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
     agent TEXT NOT NULL DEFAULT 'hera',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -225,23 +255,84 @@ class MemoryStore:
         conn = sqlite3.connect(self._path, check_same_thread=False, timeout=10)
         conn.row_factory = sqlite3.Row
         conn.executescript(_SCHEMA)
-        columns = {row["name"] for row in conn.execute("PRAGMA table_info(journal)")}
-        if "importance" not in columns:
-            conn.execute("ALTER TABLE journal ADD COLUMN importance REAL NOT NULL DEFAULT 0.5")
-        if "recall_count" not in columns:
-            conn.execute("ALTER TABLE journal ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0")
-        message_columns = {row["name"] for row in conn.execute("PRAGMA table_info(messages)")}
-        if "media_id" not in message_columns:
-            conn.execute("ALTER TABLE messages ADD COLUMN media_id TEXT")
-        media_columns = {row["name"] for row in conn.execute("PRAGMA table_info(media)")}
-        if "alt" not in media_columns:
-            conn.execute("ALTER TABLE media ADD COLUMN alt TEXT NOT NULL DEFAULT ''")
-        conn.execute(
-            "UPDATE journal SET importance = 1.0 "
-            "WHERE importance = 0.5 AND entry LIKE 'explicit memory:%'"
-        )
-        conn.commit()
+        self._migrate(conn)
         return conn
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        """Idempotent upgrade of a database created by an older build.
+
+        Every step checks the live schema, so running this on an up-to-date
+        database is a no-op. The transaction is immediate so two threads (or a
+        second process) cannot race the ALTER/backfill.
+        """
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        try:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(journal)")}
+            if "importance" not in columns:
+                conn.execute(
+                    "ALTER TABLE journal ADD COLUMN importance REAL NOT NULL DEFAULT 0.5"
+                )
+            if "recall_count" not in columns:
+                conn.execute(
+                    "ALTER TABLE journal ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0"
+                )
+            message_columns = {row["name"] for row in conn.execute("PRAGMA table_info(messages)")}
+            if "media_id" not in message_columns:
+                conn.execute("ALTER TABLE messages ADD COLUMN media_id TEXT")
+            media_columns = {row["name"] for row in conn.execute("PRAGMA table_info(media)")}
+            if "alt" not in media_columns:
+                conn.execute("ALTER TABLE media ADD COLUMN alt TEXT NOT NULL DEFAULT ''")
+            document_columns = {row["name"] for row in conn.execute("PRAGMA table_info(documents)")}
+            if "title" not in document_columns:
+                conn.execute("ALTER TABLE documents ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                "UPDATE journal SET importance = 1.0 "
+                "WHERE importance = 0.5 AND entry LIKE 'explicit memory:%'"
+            )
+            rows = conn.execute(
+                "SELECT id, filename FROM documents WHERE title = ''"
+            ).fetchall()
+            for row in rows:
+                conn.execute(
+                    "UPDATE documents SET title = ? WHERE id = ?",
+                    (MemoryStore._title_for(row["filename"], None), row["id"]),
+                )
+            version = conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_version'"
+            ).fetchone()
+            if version is None or int(version["value"] or "0") < SCHEMA_VERSION:
+                # Older builds wrote journal rows without an FTS entry, so
+                # keyword recall silently missed everything already stored.
+                conn.execute(
+                    "INSERT INTO journal_fts (rowid, entry) "
+                    "SELECT j.id, j.entry FROM journal j "
+                    "LEFT JOIN journal_fts f ON f.rowid = j.id "
+                    "WHERE f.rowid IS NULL"
+                )
+                conn.execute(
+                    "DELETE FROM journal_fts WHERE rowid NOT IN (SELECT id FROM journal)"
+                )
+                conn.execute(
+                    "INSERT INTO document_chunks_fts (rowid, text) "
+                    "SELECT c.id, c.text FROM document_chunks c "
+                    "LEFT JOIN document_chunks_fts f ON f.rowid = c.id "
+                    "WHERE f.rowid IS NULL"
+                )
+                conn.execute(
+                    "DELETE FROM document_chunks_fts "
+                    "WHERE rowid NOT IN (SELECT id FROM document_chunks)"
+                )
+                conn.execute(
+                    "INSERT INTO meta (key, value) VALUES ('schema_version', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (str(SCHEMA_VERSION),),
+                )
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -261,6 +352,29 @@ class MemoryStore:
         if conn is not None:
             conn.close()
             self._local.conn = None
+
+    @contextmanager
+    def _write(self) -> Iterator[sqlite3.Connection]:
+        """Serialise one read-modify-write against every other writer.
+
+        The in-process RLock covers threads sharing the store; ``BEGIN
+        IMMEDIATE`` takes SQLite's write lock so a second process cannot
+        interleave (for example between the audit chain's read of the last
+        hash and its insert).
+        """
+        with self._lock:
+            conn = self.conn
+            if conn.in_transaction:
+                yield conn
+                return
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.rollback()
+                raise
+            else:
+                conn.commit()
 
     # -- entities and aliases -------------------------------------------------
 
@@ -319,20 +433,39 @@ class MemoryStore:
 
     def retire_fact(self, fact_id: int) -> None:
         """A fact is superseded by setting valid_to; it is never deleted."""
-        self.conn.execute(
-            "UPDATE facts SET valid_to = datetime('now') WHERE id = ?", (fact_id,)
-        )
-        self.conn.commit()
+        with self._write() as conn:
+            conn.execute(
+                "UPDATE facts SET valid_to = datetime('now') WHERE id = ?", (fact_id,)
+            )
 
     def correct_fact(self, fact_id: int, new_value: str, source: str = "correction") -> int:
-        """Retire the old fact and write the corrected one."""
-        old = self.conn.execute(
-            "SELECT entity_id, attribute FROM facts WHERE id = ?", (fact_id,)
-        ).fetchone()
-        if old is None:
-            raise KeyError(fact_id)
-        self.retire_fact(fact_id)
-        return self.add_fact(old["entity_id"], old["attribute"], new_value, source=source)
+        """Retire the old fact and write the corrected one in one transaction."""
+        value = new_value.strip()
+        if not value:
+            raise ValueError("value is required")
+        with self._write() as conn:
+            old = conn.execute(
+                "SELECT entity_id, attribute FROM facts WHERE id = ?", (fact_id,)
+            ).fetchone()
+            if old is None:
+                raise KeyError(fact_id)
+            conn.execute(
+                "UPDATE facts SET valid_to = datetime('now') WHERE id = ?", (fact_id,)
+            )
+            cur = conn.execute(
+                """
+                INSERT INTO facts (entity_id, attribute, value, source, confidence)
+                VALUES (?, ?, ?, ?, 1.0)
+                """,
+                (old["entity_id"], old["attribute"], value, source),
+            )
+            return cur.lastrowid
+
+    def delete_fact(self, fact_id: int) -> bool:
+        """Forget one fact outright (owner request), history included."""
+        with self._write() as conn:
+            cur = conn.execute("DELETE FROM facts WHERE id = ?", (fact_id,))
+            return cur.rowcount > 0
 
     def current_facts(self, entity_id: int) -> list[Fact]:
         rows = self.conn.execute(
@@ -368,25 +501,45 @@ class MemoryStore:
         source: str = "explicit",
         confidence: float = 1.0,
     ) -> tuple[int, bool]:
-        """Write one current value for an attribute, retiring conflicts."""
+        """Write one current value for an attribute, retiring weaker conflicts.
+
+        A stronger current fact (higher confidence) is never retired by a
+        weaker incoming one: a nightly guess at 0.7 cannot overwrite what the
+        owner said explicitly, or a correction.
+        """
         attribute = re.sub(r"\s+", " ", attribute.strip().lower())
         value = value.strip()
         if not attribute or not value:
             raise ValueError("attribute and value are required")
-        rows = self.conn.execute(
-            """
-            SELECT id, value FROM facts
-            WHERE entity_id = ? AND lower(attribute) = ? AND valid_to IS NULL
-            ORDER BY id
-            """,
-            (entity_id, attribute),
-        ).fetchall()
-        for row in rows:
-            if row["value"] == value:
-                return row["id"], False
-        for row in rows:
-            self.retire_fact(row["id"])
-        return self.add_fact(entity_id, attribute, value, source, confidence), True
+        confidence = max(0.0, min(1.0, float(confidence)))
+        with self._write() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, value, source, confidence FROM facts
+                WHERE entity_id = ? AND lower(attribute) = ? AND valid_to IS NULL
+                ORDER BY id
+                """,
+                (entity_id, attribute),
+            ).fetchall()
+            for row in rows:
+                if row["value"] == value:
+                    return row["id"], False
+            stronger = [row for row in rows if row["confidence"] > confidence]
+            if stronger:
+                return stronger[0]["id"], False
+            for row in rows:
+                conn.execute(
+                    "UPDATE facts SET valid_to = datetime('now') WHERE id = ?",
+                    (row["id"],),
+                )
+            cur = conn.execute(
+                """
+                INSERT INTO facts (entity_id, attribute, value, source, confidence)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (entity_id, attribute, value, source, confidence),
+            )
+            return cur.lastrowid, True
 
     def ensure_entity(self, name: str, kind: str = "person") -> int:
         """Return the canonical id for a name, creating the entity if absent."""
@@ -450,23 +603,64 @@ class MemoryStore:
 
     # -- documents and chunk retrieval ----------------------------------------
 
-    def document_add(self, filename: str, agent: str = "hera") -> str:
+    @staticmethod
+    def _title_for(filename: str, title: str | None) -> str:
+        if title is not None:
+            cleaned = " ".join(title.split())[:200]
+            if cleaned:
+                return cleaned
+        stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip()
+        return (" ".join(stem.split()) or filename)[:200]
+
+    def document_add(self, filename: str, agent: str = "hera", title: str | None = None) -> str:
         document_id = uuid.uuid4().hex
-        self.conn.execute(
-            "INSERT INTO documents (id, filename, agent) VALUES (?, ?, ?)",
-            (document_id, filename, agent),
-        )
-        self.conn.commit()
+        with self._write() as conn:
+            conn.execute(
+                "INSERT INTO documents (id, filename, title, agent) VALUES (?, ?, ?, ?)",
+                (document_id, filename, self._title_for(filename, title), agent),
+            )
+        return document_id
+
+    def document_create(
+        self,
+        filename: str,
+        chunks: list[str],
+        *,
+        agent: str = "hera",
+        title: str | None = None,
+    ) -> str:
+        """Create a document and index its chunks as one atomic unit.
+
+        A failure part-way through leaves no half-indexed document behind.
+        """
+        if not chunks:
+            raise ValueError("chunks are required")
+        document_id = uuid.uuid4().hex
+        with self._write() as conn:
+            conn.execute(
+                "INSERT INTO documents (id, filename, title, agent) VALUES (?, ?, ?, ?)",
+                (document_id, filename, self._title_for(filename, title), agent),
+            )
+            for index, text in enumerate(chunks):
+                cur = conn.execute(
+                    "INSERT INTO document_chunks (document_id, chunk_index, text) "
+                    "VALUES (?, ?, ?)",
+                    (document_id, index, text),
+                )
+                conn.execute(
+                    "INSERT INTO document_chunks_fts (rowid, text) VALUES (?, ?)",
+                    (cur.lastrowid, text),
+                )
         return document_id
 
     def document_add_chunks(self, document_id: str, chunks: list[str]) -> int:
-        with self.conn:
+        with self._write() as conn:
             for index, text in enumerate(chunks):
-                cur = self.conn.execute(
+                cur = conn.execute(
                     "INSERT INTO document_chunks (document_id, chunk_index, text) VALUES (?, ?, ?)",
                     (document_id, index, text),
                 )
-                self.conn.execute(
+                conn.execute(
                     "INSERT INTO document_chunks_fts (rowid, text) VALUES (?, ?)",
                     (cur.lastrowid, text),
                 )
@@ -484,7 +678,7 @@ class MemoryStore:
             return []
         query = " OR ".join(f'"{token}"' for token in tokens)
         sql = """
-            SELECT c.id, c.document_id, c.chunk_index, c.text, d.filename, d.agent,
+            SELECT c.id, c.document_id, c.chunk_index, c.text, d.filename, d.title, d.agent,
                    bm25(document_chunks_fts) AS score
             FROM document_chunks_fts
             JOIN document_chunks c ON c.id = document_chunks_fts.rowid
@@ -505,7 +699,8 @@ class MemoryStore:
 
     def document_list(self, limit: int = 50, agent: str | None = None) -> list[dict]:
         sql = (
-            "SELECT d.id, d.filename, d.agent, d.created_at, COUNT(c.id) AS chunks "
+            "SELECT d.id, d.filename, d.title, d.agent, d.created_at, "
+            "COUNT(c.id) AS chunks "
             "FROM documents d LEFT JOIN document_chunks c ON c.document_id = d.id "
             "WHERE (? IS NULL OR d.agent = ?) GROUP BY d.id ORDER BY d.rowid DESC LIMIT ?"
         )
@@ -514,23 +709,39 @@ class MemoryStore:
 
     def document_get(self, document_id: str) -> dict | None:
         row = self.conn.execute(
-            "SELECT id, filename, agent, created_at FROM documents WHERE id = ?",
+            "SELECT d.id, d.filename, d.title, d.agent, d.created_at, "
+            "COUNT(c.id) AS chunks "
+            "FROM documents d LEFT JOIN document_chunks c ON c.document_id = d.id "
+            "WHERE d.id = ? GROUP BY d.id",
             (document_id,),
         ).fetchone()
         return dict(row) if row else None
 
-    def document_delete(self, document_id: str) -> bool:
-        if self.document_get(document_id) is None:
-            return False
+    def document_text(self, document_id: str, *, max_chars: int = 20_000) -> str | None:
+        """The stored chunks of one document, for a follow-up question."""
         rows = self.conn.execute(
-            "SELECT id FROM document_chunks WHERE document_id = ?", (document_id,)
+            "SELECT text FROM document_chunks WHERE document_id = ? ORDER BY chunk_index",
+            (document_id,),
         ).fetchall()
-        with self.conn:
+        if not rows:
+            return None
+        return "\n\n".join(row["text"] for row in rows)[: max(1, max_chars)]
+
+    def document_delete(self, document_id: str) -> bool:
+        with self._write() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM documents WHERE id = ?", (document_id,)
+            ).fetchone()
+            if exists is None:
+                return False
+            rows = conn.execute(
+                "SELECT id FROM document_chunks WHERE document_id = ?", (document_id,)
+            ).fetchall()
             for row in rows:
-                self.conn.execute("DELETE FROM document_chunks_fts WHERE rowid = ?", (row["id"],))
-            self.conn.execute("DELETE FROM document_chunks WHERE document_id = ?", (document_id,))
-            self.conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
-        return True
+                conn.execute("DELETE FROM document_chunks_fts WHERE rowid = ?", (row["id"],))
+            conn.execute("DELETE FROM document_chunks WHERE document_id = ?", (document_id,))
+            conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+            return True
 
     # -- commitments (memory of the future) -----------------------------------
 
@@ -589,32 +800,188 @@ class MemoryStore:
             return []
         return self.current_facts(entity_id)
 
+    def export_owner(
+        self,
+        *,
+        journal_limit: int = 1000,
+        include_chats: bool = False,
+        chat_limit: int = 400,
+    ) -> dict:
+        """Everything the owner's memory holds, as portable JSON data.
+
+        Scratch-agent journal rows are omitted: they are working notes, not
+        personal memory. Facts include retired history so an export is a full
+        record rather than just the current view.
+        """
+        journal_limit = max(1, min(int(journal_limit), 5000))
+        chat_limit = max(1, min(int(chat_limit), 2000))
+        scratch = tuple(scratch_agent_ids())
+        placeholders = ",".join("?" for _ in scratch) or "''"
+        facts = self.conn.execute(
+            """
+            SELECT f.id, e.name AS entity, f.attribute, f.value, f.source,
+                   f.confidence, f.valid_from, f.valid_to
+            FROM facts f JOIN entities e ON e.id = f.entity_id
+            ORDER BY f.id
+            """
+        ).fetchall()
+        aliases = self.conn.execute(
+            """
+            SELECT e.name AS entity, a.alias FROM aliases a
+            JOIN entities e ON e.id = a.entity_id ORDER BY a.id
+            """
+        ).fetchall()
+        journal = self.conn.execute(
+            f"""
+            SELECT id, agent_id, entry, importance, recall_count, created_at
+            FROM journal WHERE agent_id NOT IN ({placeholders})
+            ORDER BY id DESC LIMIT ?
+            """,
+            [*scratch, journal_limit],
+        ).fetchall()
+        commitments = self.conn.execute(
+            "SELECT id, text, due_at, recurrence, status, created_at "
+            "FROM commitments ORDER BY id"
+        ).fetchall()
+        media = self.conn.execute(
+            "SELECT id, agent, prompt, alt, mime_type, bytes, created_at "
+            "FROM media ORDER BY id"
+        ).fetchall()
+        data: dict = {
+            "exported_at": datetime.now(UTC).isoformat(),
+            "facts": [dict(row) for row in facts],
+            "aliases": [dict(row) for row in aliases],
+            "journal": [dict(row) for row in reversed(journal)],
+            "documents": self.document_list(limit=500),
+            "commitments": [dict(row) for row in commitments],
+            "media": [dict(row) for row in media],
+            "scratch_agents_excluded": sorted(scratch),
+        }
+        if include_chats:
+            chats = []
+            for session in self.sessions(limit=chat_limit):
+                chats.append(
+                    {
+                        "session_id": session["session_id"],
+                        "title": session["title"],
+                        "messages": self.conversation(
+                            str(session["session_id"]), limit=chat_limit
+                        ),
+                    }
+                )
+            data["chats"] = chats
+        return data
+
     # -- journal and recall ----------------------------------------------------
 
     def journal_add(self, entry: str, agent_id: str = "hera", *, importance: float = 0.5) -> int:
         importance = max(0.0, min(1.0, float(importance)))
-        cur = self.conn.execute(
-            "INSERT INTO journal (agent_id, entry, importance) VALUES (?, ?, ?)",
-            (agent_id, entry, importance),
-        )
-        # Keep the FTS index in step with the single write path.
-        self.conn.execute("INSERT INTO journal_fts (entry) VALUES (?)", (entry,))
-        self.conn.commit()
-        return cur.lastrowid
+        with self._write() as conn:
+            cur = conn.execute(
+                "INSERT INTO journal (agent_id, entry, importance) VALUES (?, ?, ?)",
+                (agent_id, entry, importance),
+            )
+            # Keep the FTS index in step with the single write path.
+            conn.execute(
+                "INSERT INTO journal_fts (rowid, entry) VALUES (?, ?)",
+                (cur.lastrowid, entry),
+            )
+            return cur.lastrowid
 
     def journal_since(self, cursor: int, limit: int = 50) -> list[dict]:
         rows = self.conn.execute(
-            "SELECT id, entry FROM journal WHERE id > ? ORDER BY id LIMIT ?",
+            "SELECT id, agent_id, entry FROM journal WHERE id > ? ORDER BY id LIMIT ?",
             (cursor, limit),
         ).fetchall()
-        return [{"id": r["id"], "entry": r["entry"]} for r in rows]
+        return [
+            {"id": r["id"], "agent_id": r["agent_id"], "entry": r["entry"]} for r in rows
+        ]
 
     def journal_recent(self, limit: int = 20) -> list[dict]:
         rows = self.conn.execute(
-            "SELECT id, agent_id, entry, created_at FROM journal ORDER BY id DESC LIMIT ?",
+            "SELECT id, agent_id, entry, importance, recall_count, created_at "
+            "FROM journal ORDER BY id DESC LIMIT ?",
             (limit,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def journal_delete(self, journal_id: int) -> bool:
+        """Forget one journal row, its keyword index entry and its vector."""
+        with self._write() as conn:
+            cur = conn.execute("DELETE FROM journal WHERE id = ?", (journal_id,))
+            if cur.rowcount == 0:
+                return False
+            conn.execute("DELETE FROM journal_fts WHERE rowid = ?", (journal_id,))
+            conn.execute(
+                "DELETE FROM journal_embeddings WHERE journal_id = ?", (journal_id,)
+            )
+            return True
+
+    def journal_compact(
+        self,
+        *,
+        keep_days: int | None = None,
+        keep_recent: int = JOURNAL_KEEP_RECENT,
+        agent_ids: Collection[str] | None = None,
+        limit: int = JOURNAL_COMPACT_LIMIT,
+        dry_run: bool = True,
+    ) -> dict:
+        """Drop low-value journal rows that the durable record does not need.
+
+        Retention never touches explicit memories, high-importance rows, the
+        newest ``keep_recent`` rows, or anything the fact extractor has not
+        mined yet (``id > extract_cursor``). Facts, messages, documents and
+        media are untouched; only scratchpad rows, and their derived FTS and
+        vector entries, are removed.
+        """
+        keep_recent = max(0, int(keep_recent))
+        limit = max(1, int(limit))
+        cursor_row = self.conn.execute(
+            "SELECT value FROM meta WHERE key = ?", (EXTRACT_CURSOR_KEY,)
+        ).fetchone()
+        try:
+            extract_cursor = int(cursor_row["value"]) if cursor_row else 0
+        except (TypeError, ValueError):
+            extract_cursor = 0
+        clauses = [
+            "id <= ?",
+            f"NOT {DURABLE_SQL}",
+            "id NOT IN (SELECT id FROM journal ORDER BY id DESC LIMIT ?)",
+        ]
+        params: list[object] = [extract_cursor, keep_recent]
+        if keep_days is not None and keep_days > 0:
+            clauses.append("created_at < datetime('now', ?)")
+            params.append(f"-{int(keep_days)} days")
+        if agent_ids:
+            placeholders = ",".join("?" for _ in agent_ids)
+            clauses.append(f"agent_id IN ({placeholders})")
+            params.extend(agent_ids)
+        where = " AND ".join(clauses)
+        rows = self.conn.execute(
+            f"SELECT id, agent_id, entry FROM journal WHERE {where} ORDER BY id LIMIT ?",
+            [*params, limit],
+        ).fetchall()
+        result = {
+            "candidates": len(rows),
+            "deleted": 0,
+            "dry_run": dry_run,
+            "keep_days": keep_days,
+            "keep_recent": keep_recent,
+            "agent_ids": sorted(agent_ids) if agent_ids else None,
+            "extract_cursor": extract_cursor,
+        }
+        if dry_run or not rows:
+            return result
+        ids = [row["id"] for row in rows]
+        placeholders = ",".join("?" for _ in ids)
+        with self._write() as conn:
+            conn.execute(f"DELETE FROM journal_fts WHERE rowid IN ({placeholders})", ids)
+            conn.execute(
+                f"DELETE FROM journal_embeddings WHERE journal_id IN ({placeholders})", ids
+            )
+            conn.execute(f"DELETE FROM journal WHERE id IN ({placeholders})", ids)
+        result["deleted"] = len(ids)
+        return result
 
     @staticmethod
     def format_recall(candidate: RecallCandidate) -> str:
@@ -628,6 +995,7 @@ class MemoryStore:
         question: str,
         *,
         agent_id: str | None = None,
+        exclude_agents: Collection[str] | None = None,
         limit: int = 50,
     ) -> list[RecallCandidate]:
         tokens = [t for t in _WORDS.findall(question.lower()) if t not in _STOPWORDS]
@@ -645,6 +1013,10 @@ class MemoryStore:
         if agent_id:
             sql += " AND j.agent_id = ?"
             params.append(agent_id)
+        if exclude_agents:
+            placeholders = ",".join("?" for _ in exclude_agents)
+            sql += f" AND j.agent_id NOT IN ({placeholders})"
+            params.extend(exclude_agents)
         sql += " ORDER BY fts_score ASC, j.id DESC LIMIT ?"
         params.append(limit)
         try:
@@ -681,17 +1053,23 @@ class MemoryStore:
         )
         self.conn.commit()
 
-    def journal_unembedded(self, model: str, limit: int = 50) -> list[dict]:
-        rows = self.conn.execute(
-            """
+    def journal_unembedded(
+        self, model: str, limit: int = 50, *, exclude_agents: Collection[str] | None = None
+    ) -> list[dict]:
+        sql = """
             SELECT j.id, j.entry FROM journal j
             LEFT JOIN journal_embeddings e
               ON e.journal_id = j.id AND e.model = ?
             WHERE e.journal_id IS NULL
-            ORDER BY j.id LIMIT ?
-            """,
-            (model, limit),
-        ).fetchall()
+        """
+        params: list[object] = [model]
+        if exclude_agents:
+            placeholders = ",".join("?" for _ in exclude_agents)
+            sql += f" AND j.agent_id NOT IN ({placeholders})"
+            params.extend(exclude_agents)
+        sql += " ORDER BY j.id LIMIT ?"
+        params.append(limit)
+        rows = self.conn.execute(sql, params).fetchall()
         return [{"id": r["id"], "entry": r["entry"]} for r in rows]
 
     def embedding_candidates(
@@ -702,6 +1080,7 @@ class MemoryStore:
         k: int = 50,
         min_score: float = 0.25,
         agent_id: str | None = None,
+        exclude_agents: Collection[str] | None = None,
     ) -> list[RecallCandidate]:
         if not vector or not all(math.isfinite(value) for value in vector):
             return []
@@ -714,6 +1093,10 @@ class MemoryStore:
         if agent_id:
             sql += " AND j.agent_id = ?"
             params.append(agent_id)
+        if exclude_agents:
+            placeholders = ",".join("?" for _ in exclude_agents)
+            sql += f" AND j.agent_id NOT IN ({placeholders})"
+            params.extend(exclude_agents)
         rows = self.conn.execute(sql, params).fetchall()
         query_norm = math.sqrt(sum(value * value for value in vector)) or 1.0
         scored: list[RecallCandidate] = []
@@ -851,6 +1234,18 @@ class MemoryStore:
             (session_id, limit),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def delete_chat(self, session_id: str) -> int:
+        """Delete one conversation. Durable facts and documents are kept."""
+        with self._write() as conn:
+            cur = conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+            return cur.rowcount
+
+    def delete_message(self, message_id: int) -> bool:
+        """Delete one message row; its media file is left to the media API."""
+        with self._write() as conn:
+            cur = conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+            return cur.rowcount > 0
 
     def sessions(self, limit: int = 60) -> list[dict[str, object]]:
         """Sessions ordered by activity, with a title and a message count.
@@ -1039,15 +1434,23 @@ class MemoryStore:
         return row["hash"] if row else GENESIS
 
     def audit_append(self, actor: str, action: str, subject: str) -> str:
-        prev = self._last_hash()
-        ts = self.conn.execute("SELECT datetime('now') AS t").fetchone()["t"]
-        digest = hashlib.sha256(f"{prev}{ts}{actor}{action}{subject}".encode()).hexdigest()
-        self.conn.execute(
-            "INSERT INTO audit (ts, actor, action, subject, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?)",
-            (ts, actor, action, subject, prev, digest),
-        )
-        self.conn.commit()
-        return digest
+        """Append one hash-chained record, atomically.
+
+        The previous hash is read and the new link written under the same
+        write lock, so two concurrent writers cannot fork the chain.
+        """
+        with self._write() as conn:
+            prev = self._last_hash()
+            ts = conn.execute("SELECT datetime('now') AS t").fetchone()["t"]
+            digest = hashlib.sha256(
+                f"{prev}{ts}{actor}{action}{subject}".encode()
+            ).hexdigest()
+            conn.execute(
+                "INSERT INTO audit (ts, actor, action, subject, prev_hash, hash) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (ts, actor, action, subject, prev, digest),
+            )
+            return digest
 
     def verify_audit_chain(self) -> bool:
         rows = self.conn.execute("SELECT * FROM audit ORDER BY id").fetchall()

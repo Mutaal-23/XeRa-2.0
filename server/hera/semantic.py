@@ -7,17 +7,26 @@ import re
 from datetime import UTC, datetime
 
 from hera.embeddings import LocalEmbedder
-from hera.memory import MemoryStore, RecallCandidate
+from hera.memory import MemoryStore, RecallCandidate, scratch_agent_ids
 
 __all__ = ["hybrid_recall", "index_pending", "recall"]
 
 
 def index_pending(memory: MemoryStore, embedder: LocalEmbedder, limit: int = 50) -> int:
-    """Embed journal entries that have no vector yet. Returns how many."""
-    rows = memory.journal_unembedded(embedder.model, limit)
+    """Embed journal entries that have no vector yet. Returns how many.
+
+    Scratch-agent rows are skipped: they are short-lived working notes, and
+    embedding them would put intern content into the personal recall pool.
+    """
+    rows = memory.journal_unembedded(
+        embedder.model, limit, exclude_agents=scratch_agent_ids()
+    )
     if not rows:
         return 0
     vectors = embedder.embed([row["entry"] for row in rows])
+    if len(vectors) != len(rows):
+        # A misbehaving embedder must not misalign ids and vectors.
+        return 0
     for row, vector in zip(rows, vectors, strict=True):
         memory.embedding_put(row["id"], embedder.model, vector)
     return len(rows)
@@ -70,7 +79,10 @@ def hybrid_recall(
     if not text or k <= 0:
         return []
     pool = min(100, max(20, k * 8))
-    fts = memory.fts_candidates(text, agent_id=agent_id, limit=pool)
+    excluded = () if agent_id else scratch_agent_ids()
+    fts = memory.fts_candidates(
+        text, agent_id=agent_id, exclude_agents=excluded, limit=pool
+    )
     vectors: list[RecallCandidate] = []
     if embedder is not None:
         try:
@@ -81,6 +93,7 @@ def hybrid_recall(
                 k=pool,
                 min_score=min_score,
                 agent_id=agent_id,
+                exclude_agents=excluded,
             )
         except Exception:  # noqa: BLE001 - FTS-only recall is the fallback
             vectors = []

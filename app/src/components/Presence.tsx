@@ -59,6 +59,11 @@ export function Presence({
   const pokeBusy = useRef(false);
   const [vrmFailed, setVrmFailed] = useState(false);
 
+  // A new outfit or agent is a new URL; give the renderer another chance.
+  useEffect(() => {
+    setVrmFailed(false);
+  }, [vrmUrl]);
+
   // Touching her gets her own answer, with a canned line only as a fallback.
   async function react(region: string) {
     if (pokeBusy.current) return;
@@ -104,7 +109,9 @@ export function Presence({
     if (bridge) {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
-        await invoke("open_avatar_window");
+        // Bind the floating window to this chat, otherwise it restores the
+        // last session and the wrong companion.
+        await invoke("open_avatar_window", { sessionId, agent });
         return;
       } catch {
         // Fall through to the in-window view.

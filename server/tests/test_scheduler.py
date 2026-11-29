@@ -64,3 +64,20 @@ def test_run_nightly_broadcasts_result() -> None:
     assert written == 0  # fake provider returns no facts
     assert fake.events[0][0].value == "nightly.extracted"
     assert fake.events[0][1] == {"scanned": 1, "written": 0}
+
+
+def test_compact_journal_applies_configured_retention() -> None:
+    import asyncio
+
+    class FakeMemory:
+        def __init__(self) -> None:
+            self.kwargs = None
+
+        def journal_compact(self, **kwargs):
+            self.kwargs = kwargs
+            return {"deleted": 2}
+
+    memory = FakeMemory()
+    result = asyncio.run(Scheduler().compact_journal(memory=memory))
+    assert result == {"deleted": 2}
+    assert memory.kwargs == {"keep_days": 30, "dry_run": False}

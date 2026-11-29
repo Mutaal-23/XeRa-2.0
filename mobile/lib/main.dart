@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
@@ -18,17 +20,29 @@ class XeRaApp extends StatefulWidget {
   State<XeRaApp> createState() => _XeRaAppState();
 }
 
-class _XeRaAppState extends State<XeRaApp> {
+class _XeRaAppState extends State<XeRaApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.state.bootstrap();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.state.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Android may keep the process alive in the background; neither the mic
+    // nor the speaker should keep running there.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(widget.state.handleLifecycleStop());
+    }
   }
 
   @override

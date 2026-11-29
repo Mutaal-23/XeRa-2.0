@@ -244,6 +244,35 @@ select {
   font-weight: 600;
 }
 
+.chats-head-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.chats-close,
+.chats-backdrop,
+.chats-toggle {
+  display: none;
+}
+
+.chats-toggle {
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chats-toggle:hover {
+  color: var(--text);
+  border-color: var(--off);
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -569,6 +598,14 @@ select {
   padding: 8px 24px;
   color: var(--accent);
   font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-error span {
+  flex: 1;
+  min-width: 0;
 }
 
 .composer {
@@ -1182,8 +1219,38 @@ select {
     grid-column: 1;
     grid-row: 1;
   }
+  /* The history list becomes an overlay drawer instead of disappearing. */
   .chats {
-    display: none;
+    display: flex;
+    position: fixed;
+    top: 14px;
+    bottom: 14px;
+    left: 90px;
+    width: min(320px, calc(100vw - 110px));
+    z-index: 70;
+    transform: translateX(calc(-100% - 120px));
+    visibility: hidden;
+    transition: transform 200ms ease, visibility 200ms ease;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  }
+  .chats.chats-open {
+    transform: translateX(0);
+    visibility: visible;
+  }
+  .chats-close {
+    display: inline-flex;
+  }
+  .chats-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    border: 0;
+    background: rgba(4, 4, 8, 0.55);
+    cursor: pointer;
+  }
+  .chats-toggle {
+    display: inline-flex;
   }
   .chat {
     grid-column: 2;
@@ -1209,6 +1276,10 @@ select {
   }
   .rail-btn {
     height: 42px;
+  }
+  .chats {
+    left: 78px;
+    width: min(320px, calc(100vw - 92px));
   }
   .presence-panel {
     grid-column: 2;

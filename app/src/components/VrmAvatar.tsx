@@ -77,11 +77,20 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
     let vrm: VRM | null = null;
     const clock = new THREE.Clock();
 
-    const renderer = new THREE.WebGLRenderer({
-      alpha: true,
-      antialias: true,
-      preserveDrawingBuffer: true,
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      });
+    } catch (cause) {
+      // No WebGL (software rasteriser, blocked context): show the portrait
+      // instead of letting the whole view crash.
+      console.warn("WebGL renderer unavailable", cause);
+      onErrorRef.current?.();
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setSize(host.clientWidth, host.clientHeight);

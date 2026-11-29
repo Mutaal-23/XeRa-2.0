@@ -12,7 +12,7 @@ import asyncio
 import base64
 import logging
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from hera.events import EventType, bus

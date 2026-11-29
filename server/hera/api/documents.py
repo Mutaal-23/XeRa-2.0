@@ -8,12 +8,26 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
-from hera.documents import DocumentError, chunk_text, extract_document
+from hera.agents import get as get_agent
+from hera.documents import DocumentError, extract_document, plan_chunks
 from hera.settings import settings
 from hera.state import get_memory
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 _SAFE_NAME = re.compile(r"^[^/\\\\]{1,180}$")
+_SAFE_AGENT = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
+
+
+def _validated_agent(raw: str | None) -> str:
+    """The uploader must be a real roster agent, not an arbitrary header value."""
+    agent = (raw or "hera").strip().lower()
+    if not _SAFE_AGENT.fullmatch(agent):
+        raise HTTPException(status_code=422, detail="invalid agent")
+    try:
+        get_agent(agent)
+    except KeyError:
+        raise HTTPException(status_code=422, detail="unknown agent") from None
+    return agent
 
 
 @router.get("")
@@ -22,12 +36,27 @@ def list_documents(limit: int = 50, agent: str | None = None) -> dict:
     return {"documents": get_memory().document_list(limit=limit, agent=agent)}
 
 
+@router.get("/{document_id}")
+def get_document(document_id: str, include_text: bool = False) -> dict:
+    memory = get_memory()
+    document = memory.document_get(document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="unknown document")
+    if include_text:
+        text = memory.document_text(
+            document_id, max_chars=settings.document_max_extracted_chars
+        )
+        if text is not None:
+            document["text"] = text
+    return document
+
+
 @router.post("", status_code=201)
 async def upload_document(request: Request) -> dict:
     filename = Path(request.headers.get("x-filename", "document.txt")).name
     if not _SAFE_NAME.fullmatch(filename):
         raise HTTPException(status_code=422, detail="invalid filename")
-    agent = request.headers.get("x-agent", "hera")[:32] or "hera"
+    agent = _validated_agent(request.headers.get("x-agent"))
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
@@ -37,19 +66,26 @@ async def upload_document(request: Request) -> dict:
         text = await asyncio.to_thread(extract_document, filename, bytes(data))
     except DocumentError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    chunks = await asyncio.to_thread(chunk_text, text)
-    if not chunks:
+    plan = await asyncio.to_thread(plan_chunks, text)
+    if not plan.chunks:
         raise HTTPException(status_code=422, detail="no readable chunks")
     memory = get_memory()
-    document_id = memory.document_add(filename, agent)
-    count = memory.document_add_chunks(document_id, chunks)
-    memory.audit_append("user", "document.add", f"{document_id}:{filename}:{count}")
+    document_id = memory.document_create(filename, plan.chunks, agent=agent)
+    memory.audit_append(
+        "user",
+        "document.add",
+        f"{document_id}:{filename}:{len(plan.chunks)}"
+        f"{':truncated' if plan.truncated else ''}",
+    )
     return {
         "id": document_id,
         "filename": filename,
+        "title": memory.document_get(document_id)["title"],
         "agent": agent,
-        "chunks": count,
+        "chunks": len(plan.chunks),
         "characters": len(text),
+        "indexed_characters": plan.indexed_chars,
+        "truncated": plan.truncated,
     }
 
 

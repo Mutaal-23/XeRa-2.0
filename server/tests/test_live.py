@@ -89,7 +89,7 @@ def test_errors_are_reported_not_raised() -> None:
     def boom(path):
         raise RuntimeError("model unavailable")
 
-    import hera.asr as asr
+    from hera import asr
 
     original = asr.transcribe
     asr.transcribe = boom

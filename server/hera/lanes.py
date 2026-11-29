@@ -117,7 +117,7 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
                 max_tokens=worker.max_tokens,
                 fallback=worker_fallback,
             )
-            for name in ("xeno", "forge", "sage", "lens")
+            for name in ("xeno", "forge", "sage")
         }
     else:
         workers = {
@@ -142,14 +142,15 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
                 extra_headers=OPENROUTER_HEADERS,
                 reasoning_disable=True,
             ),
-            "lens": Lane(
-                "lens",
-                lens_base,
-                config.lens_model,
-                lens_key,
-                extra_headers=OPENROUTER_HEADERS if lens_base == config.openrouter_base_url else {},
-            ),
         }
+
+    lens = Lane(
+        "lens",
+        lens_base,
+        config.lens_model,
+        lens_key,
+        extra_headers=OPENROUTER_HEADERS if lens_base == config.openrouter_base_url else {},
+    )
 
     return {
         "hera": Lane(
@@ -161,6 +162,7 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
         ),
         "hera-brain": brain,
         **workers,
+        "lens": lens,
     }
 
 

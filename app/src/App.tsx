@@ -52,6 +52,8 @@ const REQUESTED_SESSION = new URLSearchParams(window.location.search).get("sessi
 const REQUESTED_AGENT = new URLSearchParams(window.location.search).get("agent") === "xeno" ? "xeno" : "hera";
 const CLIENT = AVATAR_WINDOW ? "avatar" : "web";
 
+const PLACEHOLDER_TITLES = new Set(["Current Chat", "New Chat", "Untitled chat"]);
+
 const TITLES: Record<Exclude<Section, "chat">, string> = {
   memory: "Memory",
   thinking: "Thinking & routing",
@@ -77,6 +79,7 @@ export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [chats, setChats] = useState<ChatSession[]>([]);
   const [search, setSearch] = useState("");
+  const [chatsOpen, setChatsOpen] = useState(false);
   const [open, setOpen] = useState<Exclude<Section, "chat"> | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [error, setError] = useState<string | null>(null);
@@ -290,6 +293,7 @@ export function App() {
       setSession(created);
       setChats((prev) => [{ id: created.session_id, title: "New Chat" }, ...prev]);
       setOpen(null);
+      setChatsOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create a chat");
     }
@@ -298,9 +302,46 @@ export function App() {
   function retitle(title: string) {
     if (!session) return;
     setChats((prev) =>
-      prev.map((chat) => (chat.id === session.session_id ? { ...chat, title } : chat)),
+      prev.map((chat) =>
+        chat.id === session.session_id
+          // A chat keeps the title it earned from its first message; later
+          // messages must not rename the entry in the list.
+          ? { ...chat, title: PLACEHOLDER_TITLES.has(chat.title) ? title : chat.title }
+          : chat,
+      ),
     );
   }
+
+  /** Pull the server's list so new chats appear and titles stay current. */
+  async function syncChats() {
+    try {
+      const { sessions } = await listSessions();
+      setChats((prev) => {
+        const known = new Map(prev.map((chat) => [chat.id, chat] as const));
+        const merged = sessions.map((entry) => {
+          const existing = known.get(entry.session_id);
+          known.delete(entry.session_id);
+          const keepLocal =
+            existing && existing.title && !PLACEHOLDER_TITLES.has(existing.title);
+          return {
+            id: entry.session_id,
+            title: keepLocal ? existing.title : entry.title,
+          };
+        });
+        return [...merged, ...known.values()];
+      });
+    } catch {
+      // Refreshing the list is best effort; the open chat keeps working.
+    }
+  }
+
+  const completedTurns = timeline.turns.filter((turn) => turn.done).length;
+  useEffect(() => {
+    if (completedTurns === 0) return;
+    const timer = window.setTimeout(() => void syncChats(), 600);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [completedTurns]);
 
   function refreshHealth() {
     void getHealth().then(setHealth);
@@ -321,6 +362,7 @@ export function App() {
             health={health}
             voices={voices}
             selected={selectedVoices}
+            muted={muted}
             onSelect={(next) => setSelectedVoices((current) => ({ ...current, ...next }))}
           />
         );
@@ -339,7 +381,7 @@ export function App() {
           />
         );
     }
-  }, [open, health, session, theme, timeline.stage, timeline.state, voices, selectedVoices]);
+  }, [open, health, session, theme, timeline.stage, timeline.state, voices, selectedVoices, muted]);
 
   if (AVATAR_WINDOW) {
     return (
@@ -380,15 +422,37 @@ export function App() {
       ) : null}
 
       {!avatarOnly ? (
-        <aside className="chats" aria-label="Chats">
-          <div className="chats-head">
-            <h2>Chats</h2>
-            <button type="button" className="icon-btn" onClick={newChat} aria-label="New chat" title="New Chat">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            </button>
-          </div>
+        <>
+          {chatsOpen ? (
+            <button
+              type="button"
+              className="chats-backdrop"
+              aria-label="Close chat history"
+              onClick={() => setChatsOpen(false)}
+            />
+          ) : null}
+          <aside className={`chats${chatsOpen ? " chats-open" : ""}`} aria-label="Chats">
+            <div className="chats-head">
+              <h2>Chats</h2>
+              <div className="chats-head-actions">
+                <button type="button" className="icon-btn" onClick={newChat} aria-label="New chat" title="New Chat">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn chats-close"
+                  onClick={() => setChatsOpen(false)}
+                  aria-label="Close chat history"
+                  title="Close"
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+            </div>
           <label className="search">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
               <circle cx="11" cy="11" r="6.5" />
@@ -415,6 +479,7 @@ export function App() {
                         : { session_id: chat.id, created_at: "", client: "web", runtime: "none" },
                     );
                     setOpen(null);
+                    setChatsOpen(false);
                   }}
                 >
                   <svg className="chat-bubble" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -431,6 +496,7 @@ export function App() {
             <span aria-hidden="true">+</span> New Chat
           </button>
         </aside>
+        </>
       ) : null}
 
       {!avatarOnly ? (
@@ -439,6 +505,7 @@ export function App() {
           session={session}
           agent={agent}
           onAgent={switchAgent}
+          onChats={() => setChatsOpen((value) => !value)}
           turns={timeline.turns}
           activity={timeline.activity}
           ready={ready}

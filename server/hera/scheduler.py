@@ -50,12 +50,21 @@ class Scheduler:
     async def run_nightly(self, memory=None, provider=None, _bus=bus) -> int:
         memory = memory if memory is not None else get_memory()
         provider = provider if provider is not None else build("hera-brain")
-        result = extract_facts(memory, provider)
+        result = await asyncio.to_thread(extract_facts, memory, provider)
         await _bus.broadcast(
             EventType.NIGHTLY_EXTRACTED,
             {"scanned": result.scanned, "written": result.written},
         )
         return result.written
+
+    async def compact_journal(self, memory=None) -> dict:
+        """Apply bounded journal retention after nightly extraction."""
+        memory = memory if memory is not None else get_memory()
+        return await asyncio.to_thread(
+            memory.journal_compact,
+            keep_days=settings.journal_compact_keep_days,
+            dry_run=False,
+        )
 
     async def index_embeddings(self, memory=None) -> int:
         """Embed new journal entries for semantic recall. No-op when disabled."""
@@ -70,18 +79,36 @@ class Scheduler:
 
     async def loop(self) -> None:
         while True:
-            try:
-                now = owner_now()
-                if self._should_run_nightly(now):
+            now = owner_now()
+            if self._should_run_nightly(now):
+                try:
                     written = await self.run_nightly()
                     self._last_nightly_date = now.date()
                     log.info("nightly extraction wrote %s facts", written)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception("nightly extraction failed; other scheduler tasks continue")
+                try:
+                    compacted = await self.compact_journal()
+                    if compacted["deleted"]:
+                        log.info("compacted %s journal rows", compacted["deleted"])
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception("journal compaction failed; other scheduler tasks continue")
+            try:
                 await self.check_reminders()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("reminder check failed")
+            try:
                 indexed = await self.index_embeddings()
                 if indexed:
                     log.info("embedded %s journal entries", indexed)
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.exception("scheduler tick failed")
+                log.exception("journal embedding failed")
             await asyncio.sleep(self.interval)

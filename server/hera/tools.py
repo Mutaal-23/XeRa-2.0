@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import platform
+import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -176,6 +178,7 @@ async def run_tool(
 
         status = memory.approval_status(approval_id)
         if status is None:
+            memory.meta_delete(f"pending_turn:{approval_id}")
             return {
                 "status": "pending",
                 "approval_id": approval_id,
@@ -183,9 +186,30 @@ async def run_tool(
                 "detail": "unknown approval",
             }
         if status != "approved":
+            memory.meta_delete(f"pending_turn:{approval_id}")
             memory.audit_append("tool", "approval.blocked", f"{name}:{approval_id}:{status}")
             return {"status": status, "approval_id": approval_id, "tool": tool.name}
-
+        approval = memory.approval_get(approval_id) or {}
+        if approval.get("tool") != name or approval.get("subject") != _subject(args):
+            memory.meta_delete(f"pending_turn:{approval_id}")
+            memory.audit_append("tool", "approval.mismatch", f"{name}:{approval_id}")
+            return {
+                "status": "denied",
+                "approval_id": approval_id,
+                "tool": tool.name,
+                "detail": "approval does not match this tool and arguments",
+            }
+        # Consume before execution so one approval cannot authorize repeated or
+        # substituted tool calls, including concurrent replays.
+        consumed = memory.conn.execute(
+            "UPDATE approvals SET status = 'consumed', resolved_at = datetime('now') "
+            "WHERE id = ? AND status = 'approved'",
+            (approval_id,),
+        )
+        memory.conn.commit()
+        if consumed.rowcount != 1:
+            return {"status": "consumed", "approval_id": approval_id, "tool": tool.name}
+        memory.audit_append("tool", "approval.consumed", f"{name}:{approval_id}")
     if tool.run is None:
         raise RuntimeError(f"tool {tool.name} has no run function")
 
@@ -234,15 +258,23 @@ def register_builtin() -> None:
         except Exception:  # noqa: BLE001 - status must never break a turn
             asr_ready = False
         brain = configured().get("hera-brain")
-        brain_model = brain.model if brain else (settings.llm_model or None)
-        tts_ready = bool(settings.tts_voice)
+        brain_model = brain.model if brain else None
+        tts_ready = bool(settings.tts_voice and Path(settings.tts_voice).expanduser().is_file())
         voice_name = Path(settings.tts_voice).name if settings.tts_voice else "none"
+        recorder_ready = any(shutil.which(name) for name in ("pw-record", "parecord", "arecord"))
+        host = platform.node().lower()
+        topology = (
+            "always-on Oracle VM; laptop and phone are clients"
+            if host.startswith("instance") or "/home/ubuntu/" in str(Path(settings.data_dir).resolve())
+            else "local XeRa server; desktop and phone may be connected to different servers"
+        )
         status = {
             "service": "xera-api",
-            "topology": "always-on Oracle VM; laptop and phone are clients",
+            "topology": topology,
             "tts": "ready" if tts_ready else "unavailable",
             "voice_file": voice_name,
             "asr": "ready" if asr_ready else "unavailable",
+            "recorder": "ready" if recorder_ready else "unavailable",
             "asr_model": settings.asr_model,
             "recording": recorder.recording,
             "brain_model": brain_model,
@@ -252,7 +284,7 @@ def register_builtin() -> None:
         status["text"] = (
             "Server status: "
             f"TTS {status['tts']} ({voice_name}); ASR {status['asr']}; "
-            f"brain {brain_model or 'not configured'}. "
+            f"recorder {status['recorder']}; brain {brain_model or 'not configured'}. "
             "If the server is ready but the client is silent, check the client's "
             "mute, media volume and selected audio output."
         )

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from hera import asr
 from hera.api import speech as speech_api
 from hera.main import app
-from hera.recorder import RecordingError, Recorder
+from hera.recorder import Recorder, RecordingError
 
 client = TestClient(app)
 

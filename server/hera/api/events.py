@@ -43,12 +43,16 @@ async def stream_events(session_id: str, request: Request) -> StreamingResponse:
     async def generator() -> AsyncIterator[str]:
         try:
             yield ": connected\n\n"
+            last_header = request.headers.get("last-event-id")
+            last_event_id = int(last_header) if last_header and last_header.isdigit() else None
+            for event in bus.replay(session_id, last_event_id):
+                yield _format(event)
             while True:
                 if await request.is_disconnected():
                     break
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=KEEPALIVE_SECONDS)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield ": keepalive\n\n"
                     continue
                 yield _format(event)
@@ -87,4 +91,4 @@ def event_schema() -> dict[str, Any]:
     return {"types": [t.value for t in EventType]}
 
 
-__all__ = ["router", "json"]
+__all__ = ["json", "router"]

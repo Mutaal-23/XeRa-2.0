@@ -256,3 +256,83 @@ def test_turn_stream_starts_with_thinking_status(monkeypatch) -> None:
     assert events[1]["type"] == "avatar.state"
     assert events[2]["type"] == "turn.status"
     assert events[2]["payload"] == {"stage": "thinking", "label": "Thinking…"}
+
+
+def test_current_user_message_is_not_duplicated_in_model_history(monkeypatch) -> None:
+    voice = FakeLane("voice")
+    memory = _memory_with_user()
+    memory.message_add("ses_history", "user", "user", "earlier question")
+    memory.message_add("ses_history", "hera", "assistant", "earlier answer")
+    monkeypatch.setattr("hera.api.turns._lane_ready", lambda agent: voice)
+    body = TurnRequest(session_id="ses_history", text="current question", agent="hera")
+
+    asyncio.run(_run(body, Mode.NORMAL, "low", memory, load_persona(), "turn_h", Recorder().publish))
+
+    assert sum(message.content == "current question" for message in voice.messages[0]) == 1
+    assert memory.recent_messages("ses_history", agent="hera")[-2:] == [
+        ("user", "current question"),
+        ("assistant", "Hello world"),
+    ]
+
+
+def test_explicit_selfie_forces_voice_tool_route_even_when_brain_requested(monkeypatch) -> None:
+    brain = FakeLane("brain")
+    voice = FakeLane("voice")
+    captured = {}
+
+    async def fake_run_turn(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("hera.api.turns._lane_ready", lambda agent: brain if agent == "hera-brain" else voice)
+    monkeypatch.setattr("hera.api.turns.run_turn", fake_run_turn)
+    body = TurnRequest(
+        session_id="ses_selfie",
+        text="pic of urself in a blue hoodie",
+        agent="hera",
+        route="brain",
+    )
+    rec = Recorder()
+    asyncio.run(_run(body, Mode.NORMAL, "low", _memory_with_user(), load_persona(), "turn_s", rec.publish))
+
+    assert captured["forced_tool_call"] == {
+        "tool": "avatar.selfie",
+        "args": {"outfit": "a blue hoodie"},
+    }
+    assert [payload for event, payload in rec.events if event == "turn.stage"] == [
+        {"stage": "speaking", "model": "voice"}
+    ]
+    assert brain.complete_calls == []
+
+
+def test_turn_stream_emits_terminal_error_and_end(monkeypatch) -> None:
+    async def fail(*args, **kwargs):
+        raise RuntimeError("provider failed")
+
+    monkeypatch.setattr("hera.api.turns._run", fail)
+    client = TestClient(app)
+    session_id = client.post("/api/v1/sessions", json={}).json()["session_id"]
+    events = []
+    with client.stream(
+        "POST",
+        "/api/v1/turns",
+        json={"session_id": session_id, "text": "hello", "route": "voice"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data:"):
+                events.append(json.loads(line[5:]))
+    assert any(event["type"] == "error" for event in events[:-1])
+    assert events[-1]["type"] == "turn.ended"
+    assert events[-1]["payload"]["degraded"] is True
+    client.delete(f"/api/v1/sessions/{session_id}")
+
+
+def test_turn_rate_limit_returns_429(monkeypatch) -> None:
+    monkeypatch.setattr("hera.api.turns.turn_limiter.allow", lambda *args: False)
+    client = TestClient(app)
+    session_id = client.post("/api/v1/sessions", json={}).json()["session_id"]
+    response = client.post(
+        "/api/v1/turns",
+        json={"session_id": session_id, "text": "hello", "route": "voice"},
+    )
+    assert response.status_code == 429
+    client.delete(f"/api/v1/sessions/{session_id}")

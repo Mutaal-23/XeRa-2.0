@@ -128,7 +128,10 @@ def test_workers_use_groq_with_gemini_fallback() -> None:
         "worker_model": "openai/gpt-oss-test",
     })
     lanes = configured(config)
-    for name in ("xeno", "forge", "sage", "lens"):
+    for name in ("xeno", "forge", "sage"):
         assert lanes[name].model == "openai/gpt-oss-test"
         assert lanes[name].fallback is not None
         assert lanes[name].fallback.model == "gemini-3.5-flash-lite"
+    assert lanes["lens"].model == CONFIG.lens_model
+    assert lanes["lens"].base_url == CONFIG.openrouter_base_url
+    assert lanes["lens"].fallback is None

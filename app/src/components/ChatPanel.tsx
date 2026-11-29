@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   cancelListening,
   cancelTurn,
+  getApprovals,
   getHistory,
   liveEventsUrl,
   muteLive,
@@ -74,10 +75,33 @@ const COMPANIONS: Array<{ id: Companion; name: string; note: string }> = [
 const IN_TAURI =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+const CACHE_LIMIT = 200;
+
+function messagesKey(sessionId: string): string {
+  return `xera-messages:${sessionId}`;
+}
+
+function draftKey(sessionId: string): string {
+  return `xera-draft:${sessionId}`;
+}
+
+function readMessages(sessionId: string): Msg[] {
+  try {
+    const raw = localStorage.getItem(messagesKey(sessionId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Msg[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((message) => message && typeof message.id === "string");
+  } catch {
+    return [];
+  }
+}
+
 interface Props {
   session: SessionInfo | null;
   agent: Companion;
   onAgent: (agent: Companion) => void;
+  onChats: () => void;
   turns: Turn[];
   activity: Activity | null;
   ready: boolean;
@@ -93,6 +117,7 @@ export function ChatPanel({
   session,
   agent,
   onAgent,
+  onChats,
   turns,
   activity,
   ready,
@@ -108,51 +133,116 @@ export function ChatPanel({
   const [attachment, setAttachment] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryText, setRetryText] = useState<string | null>(null);
+  const [recoveredApproval, setRecoveredApproval] = useState<{ id: number; tool: string } | null>(null);
   const [listening, setListening] = useState(false);
   const [live, setLive] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [approvalBusy, setApprovalBusy] = useState(false);
+  const [stoppedTurns, setStoppedTurns] = useState<Set<string>>(() => new Set());
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const listeningRef = useRef(false);
   const sessionId = session?.session_id ?? null;
-  const generating = turns.some((turn) => !turn.done);
+  // A turn that was stopped locally must not keep the composer in generating
+  // state while the server's end-of-turn event catches up (or never arrives).
+  const generating = turns.some((turn) => !turn.done && !stoppedTurns.has(turn.id));
   const liveSource = useRef<EventSource | null>(null);
   const liveQueue = useRef<string[]>([]);
   const queueRunning = useRef(false);
   const turnController = useRef<AbortController | null>(null);
   const activeTurn = useRef<string | null>(null);
+  const lastAgent = useRef(agent);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const mediaStream = useRef<MediaStream | null>(null);
   const mediaChunks = useRef<Blob[]>([]);
 
-  // Restore the stored transcript so a reload or an old chat is not empty.
+  // Restore the stored transcript so a reload or an old chat is not empty, and
+  // fall back to the local cache when the service is unreachable.
   useEffect(() => {
     if (!sessionId) return;
     let cancelled = false;
+    const cached = readMessages(sessionId);
+    setMessages(cached);
+    setRecoveredApproval(null);
+    try {
+      setText(localStorage.getItem(draftKey(sessionId)) ?? "");
+    } catch {
+      // Storage can be disabled; the composer still works.
+      setText("");
+    }
     void getHistory(sessionId, "web")
       .then(({ messages }) => {
         if (cancelled) return;
+        const restored = messages
+          .filter((message) => message.content.trim() || message.media_id)
+          .map((message) => ({
+            id: `m-${message.id}`,
+            role: message.role,
+            text: message.content,
+            done: true,
+            image: message.media_id
+              ? {
+                  id: message.media_id,
+                  url: `/api/v1/media/${message.media_id}`,
+                  alt: message.media_alt || "Generated image",
+                  media_type: message.media_type || undefined,
+                }
+              : undefined,
+          }));
         setMessages((prev) => {
-          if (prev.length) return prev;
-          return messages
-            .filter((message) => message.content.trim() || message.media_id)
-            .map((message) => ({
-              id: `m-${message.id}`,
-              role: message.role,
-              text: message.content,
-              done: true,
-              image: message.media_id
-                ? {
-                    id: message.media_id,
-                    url: `/api/v1/media/${message.media_id}`,
-                    alt: message.media_alt || "Generated image",
-                    media_type: message.media_type || undefined,
-                  }
-                : undefined,
-            }));
+          const restoredIds = new Set(restored.map((message) => message.id));
+          // Keep only optimistic/live entries that the server has not already
+          // persisted. Completed cached turn bubbles are replaced by the
+          // authoritative stored transcript.
+          const pending = prev.filter((message) => {
+            if (restoredIds.has(message.id)) return false;
+            if (!message.done) return true;
+            if (!message.id.startsWith("u-") || message.role !== "user") return false;
+            return !restored.some(
+              (stored) => stored.role === "user" && stored.text === message.text,
+            );
+          });
+          return [...restored, ...pending];
         });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
+  // A local copy means a reload while the service is down still shows the
+  // conversation that just happened.
+  useEffect(() => {
+    if (!sessionId || messages.length === 0) return;
+    try {
+      const compact = messages.slice(-CACHE_LIMIT).map((message) => ({
+        ...message,
+        text: message.text.slice(0, 8000),
+      }));
+      localStorage.setItem(messagesKey(sessionId), JSON.stringify(compact));
+    } catch {
+      // Quota or private mode: caching is best effort.
+    }
+  }, [messages, sessionId]);
+
+  // Pending approvals survive a reload on the server; reconstruct the prompt
+  // so it can still be decided from the chat.
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    void getApprovals()
+      .then(({ approvals }) => {
+        if (cancelled) return;
+        const pending = approvals.filter(
+          (approval) =>
+            approval.status === "pending" &&
+            approval.session_id === sessionId &&
+            (!approval.expires_at || new Date(approval.expires_at).getTime() > Date.now()),
+        );
+        if (pending.length) setRecoveredApproval({ id: pending[0].id, tool: pending[0].tool });
       })
       .catch(() => undefined);
     return () => {
@@ -197,9 +287,15 @@ export function ChatPanel({
     };
   }, [live]);
 
-  // Leaving the panel must never leave the microphone running.
+  // Leaving the panel must never leave the microphone or a turn running.
   useEffect(
     () => () => {
+      const turnId = activeTurn.current;
+      const controller = turnController.current;
+      turnController.current = null;
+      activeTurn.current = null;
+      controller?.abort();
+      if (turnId) void cancelTurn(turnId).catch(() => undefined);
       if (listeningRef.current) void cancelListening().catch(() => undefined);
       if (liveSource.current) {
         liveSource.current.close();
@@ -213,45 +309,110 @@ export function ChatPanel({
     [],
   );
 
-  async function dispatch(value: string) {
-    if (!value.trim() || !session || !ready) return;
+  // Switching companion mid-answer abandons the old turn instead of letting
+  // it finish under the other agent's name.
+  useEffect(() => {
+    if (lastAgent.current === agent) return;
+    lastAgent.current = agent;
+    abortTurn();
+  }, [agent]);
+
+  /** Feed a turn-stream event into the shared timeline and track its id. */
+  function trackEvent(event: HeraEvent) {
+    if (event.turn_id && (event.type === "turn.started" || event.type === "turn.cleared")) {
+      const turnId = event.turn_id;
+      activeTurn.current = turnId;
+      // A resumed turn reuses its id; it is live again.
+      setStoppedTurns((prev) => {
+        if (!prev.has(turnId)) return prev;
+        const next = new Set(prev);
+        next.delete(turnId);
+        return next;
+      });
+    }
+    if (event.type === "turn.ended") activeTurn.current = null;
+    onEvent(event);
+  }
+
+  function markTurnStopped(turnId: string | null) {
+    if (!turnId) return;
+    setStoppedTurns((prev) => {
+      if (prev.has(turnId)) return prev;
+      const next = new Set(prev);
+      next.add(turnId);
+      return next;
+    });
+  }
+
+  async function dispatch(value: string, echo = true) {
+    const body = value.trim();
+    if (!body || !session || !ready) return;
+    // One turn at a time: a second send while a stream is open would
+    // interleave two answers and give Stop an ambiguous target.
+    if (turnController.current) return;
 
     stopSpeech();
     setError(null);
-    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: value }]);
-    onTitle(value.slice(0, 48));
+    setRetryText(null);
+    if (echo) {
+      setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: body }]);
+      onTitle(body.slice(0, 48));
+    }
+    if (sessionId) {
+      try {
+        localStorage.removeItem(draftKey(sessionId));
+      } catch {
+        // Storage can be unavailable.
+      }
+    }
     const controller = new AbortController();
     turnController.current = controller;
+    let lastTurnId: string | null = null;
+    let ended = false;
 
     try {
       await sendTurn(
         session.session_id,
-        value,
+        body,
         { agent },
         (event) => {
-          if (event.type === "turn.started" && event.turn_id) activeTurn.current = event.turn_id;
-          if (event.type === "turn.ended") activeTurn.current = null;
-          onEvent(event);
+          if (event.type === "turn.started" && event.turn_id) lastTurnId = event.turn_id;
+          if (event.type === "turn.ended") ended = true;
+          trackEvent(event);
         },
         controller.signal,
       );
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) {
         setError(cause instanceof Error ? cause.message : "Send failed");
+        setRetryText(body);
       }
     } finally {
       if (turnController.current === controller) {
+        // A stream that ended without a terminal event must not leave the
+        // composer generating forever.
+        if (!ended) markTurnStopped(lastTurnId);
         turnController.current = null;
         activeTurn.current = null;
       }
     }
   }
 
+  function abortTurn() {
+    const turnId = activeTurn.current;
+    const controller = turnController.current;
+    turnController.current = null;
+    activeTurn.current = null;
+    controller?.abort();
+    if (turnId) {
+      markTurnStopped(turnId);
+      void cancelTurn(turnId).catch(() => undefined);
+    }
+  }
+
   function interruptTurn() {
     stopSpeech();
-    const turnId = activeTurn.current;
-    turnController.current?.abort();
-    if (turnId) void cancelTurn(turnId).catch(() => undefined);
+    abortTurn();
   }
 
   /** Live segments are answered one at a time, in the order spoken. */
@@ -312,12 +473,23 @@ export function ChatPanel({
   }
 
   async function decideApproval(decision: "approve" | "deny") {
-    if (!pendingApproval || approvalBusy) return;
+    const target = pendingApproval ?? recoveredApproval;
+    if (!target || approvalBusy) return;
+    if (turnController.current) {
+      setError("Wait for the current reply to finish first.");
+      return;
+    }
     setApprovalBusy(true);
     setError(null);
     try {
-      await resolveApproval(pendingApproval.id, decision);
-      if (decision === "approve") await resumeApproval(pendingApproval.id, onEvent);
+      const result = await resolveApproval(target.id, decision);
+      setRecoveredApproval(null);
+      if (result.status === "expired") {
+        setError("That approval has expired.");
+      } else if (decision === "approve") {
+        // Denying only records the decision; resuming is an approval action.
+        await resumeTurn(target.id);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Approval failed");
     } finally {
@@ -325,10 +497,40 @@ export function ChatPanel({
     }
   }
 
+  async function resumeTurn(id: number) {
+    const controller = new AbortController();
+    turnController.current = controller;
+    let lastTurnId: string | null = null;
+    let ended = false;
+    try {
+      await resumeApproval(
+        id,
+        (event) => {
+          if (event.turn_id && (event.type === "turn.started" || event.type === "turn.cleared")) {
+            lastTurnId = event.turn_id;
+          }
+          if (event.type === "turn.ended") ended = true;
+          trackEvent(event);
+        },
+        controller.signal,
+      );
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+        setError(cause instanceof Error ? cause.message : "Approval failed");
+      }
+    } finally {
+      if (turnController.current === controller) {
+        if (!ended) markTurnStopped(lastTurnId);
+        turnController.current = null;
+        activeTurn.current = null;
+      }
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const value = text.trim();
-    if ((!value && !attachment) || !ready || uploading) return;
+    if ((!value && !attachment) || !ready || uploading || generating || turnController.current) return;
     setText("");
     let filename = "the document";
     if (attachment) {
@@ -477,12 +679,28 @@ export function ChatPanel({
         <div ref={bottomRef} />
       </div>
 
-      {error ? <p className="chat-error">{error}</p> : null}
+      {error ? (
+        <p className="chat-error">
+          <span>{error}</span>
+          {retryText ? (
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={() => {
+                setError(null);
+                void dispatch(retryText, false);
+              }}
+            >
+              Retry
+            </button>
+          ) : null}
+        </p>
+      ) : null}
 
-      {pendingApproval ? (
+      {pendingApproval ?? recoveredApproval ? (
         <div className="inline-approval">
           <span>
-            Allow <strong>{pendingApproval.tool}</strong>?
+            Allow <strong>{(pendingApproval ?? recoveredApproval)!.tool}</strong>?
           </span>
           <button
             type="button"
@@ -503,6 +721,18 @@ export function ChatPanel({
       ) : null}
 
       <div className="composer-top">
+        <button
+          type="button"
+          className="chats-toggle"
+          onClick={onChats}
+          aria-label="Chat history"
+          title="Chat history"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+          Chats
+        </button>
         <div className="agent-picker">
           <button
             type="button"
@@ -625,7 +855,17 @@ export function ChatPanel({
         <input
           type="text"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setText(value);
+            if (!sessionId) return;
+            try {
+              if (value) localStorage.setItem(draftKey(sessionId), value);
+              else localStorage.removeItem(draftKey(sessionId));
+            } catch {
+              // Storage can be unavailable.
+            }
+          }}
           placeholder={
             live
               ? "Listening… just talk"
@@ -647,7 +887,7 @@ export function ChatPanel({
             </svg>
           </button>
         ) : null}
-        <button type="submit" className="send" disabled={!ready || uploading || (!text.trim() && !attachment)} aria-label="Send">
+        <button type="submit" className="send" disabled={!ready || uploading || generating || (!text.trim() && !attachment)} aria-label="Send">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 19V5M6 11l6-6 6 6" />
           </svg>

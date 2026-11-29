@@ -1,103 +1,72 @@
 # Roadmap
 
-Gated phases. A gate must pass before the next phase starts. No stack lock until
-Phase 0 is complete.
+The original plan gated each phase on a proof. This page records which gates
+were met, which were replaced by a decision, and what is actually left.
 
-## Phase 0 — Repository and hardware audit
+## Where the phases stand
 
-- Inspect Hermes and Persona Engine: language, licence, dependencies,
-  maintenance, extension points, platform requirements.
-- Record the target machine: OS, CPU, RAM, GPU, audio devices.
-- Produce a requirements traceability checklist.
-- Create the privacy, permission and audit skeleton.
+| Phase | Original gate | State |
+| --- | --- | --- |
+| 0 — repository and hardware audit | stack locked after audit | Done. Target is this laptop (Arch, Intel Iris Xe) plus the Oracle ARM VM |
+| 1 — runtime proof of concept | cancellation and per-tool permissions verified in code | Done without an external runtime: the service is the orchestrator (D-008, D-016) |
+| 2 — voice latency prototype | conversational on real hardware | Done with host capture + local ASR + Piper (D-011, D-032, D-035); barge-in is still half-duplex (D-057) |
+| 3 — avatar prototype | renderer driven only by the event contract | Done with VRM (D-034); Live2D stays optional |
+| 4 — Hera UI | usable desktop prototype | Done: web, Tauri window, section rail, restored chat |
+| 5 — integration and continuity | end-to-end alpha | Done: identity, memory, events, approvals, scheduling, documents, workspaces |
+| 6 — security and reliability | proven restore, failure handling | Partial: permission gate and audit done; backup/restore is now scripted and needs an executed drill; offline/outage drills are thin |
+| 7 — Android and multi-device | multi-device without duplicated state | Partial: Flutter client ships (D-041); approved-state sync and pairing are not built |
+| 8 — controlled self-improvement | safe reviewable learning loop | Partial: approval/resume (D-040) and the persona commit trail exist; sandboxed skill proposals do not |
 
-**Deliverable:** comparison report plus hardware capability report.
-**Gate:** stack locked only after this.
+## Done and measured
 
-## Phase 1 — Assistant runtime proof of concept
+- Two-mind Hera with routing, fallbacks and `turn.ended.degraded` (D-027, D-036).
+- Streaming work answers from the brain: 3.4s to first token on this machine
+  (D-036). Voice first token was measured at 5.8s median for the selected voice
+  model (D-033). These are local measurements, not VM or phone guarantees.
+- Immediate memory writes, dated recall, agent-scoped journals (D-049).
+- Hybrid recall with RRF and MMR, keyword fallback (D-031, D-054).
+- Local OCR, Lens, camera, web search/fetch, document RAG, workspaces
+  (D-028, D-048, D-055, D-056).
+- Selfies with a VRM face reference and an AI Horde fallback (D-050, D-051, D-059).
+- Server-authoritative chat restoration and external desktop state (D-058).
+- Portable install and an always-on VM deployment (D-037, D-044).
+- Daily SQLite backup timer with retention, restore script and documented drill
+  (`docs/18-operations.md`).
 
-- Run Hermes against the paid intelligence API.
-- Connect a minimal external client.
-- Stream text and tool status.
-- Cancel an active response; prove no stale output continues.
-- Run a small approved tool workflow.
-- Persist a fact, retrieve it in a new session, export and delete it.
+## Not done
 
-**Deliverable:** selected runtime and the reasons.
-**Gate:** cancellation and per-action permissions verified in code.
+- **True barge-in.** Continuous voice mode mutes while speaking. Echo
+  cancellation is unproven, so the system refuses to pretend otherwise (D-057).
+- **Multi-device state sync.** Each client restores a server-held session, but
+  there is no pairing, conflict resolution or approved-state replication.
+- **Self-improvement proposals.** Skills cannot be drafted, sandboxed and
+  versioned from the UI; only tool approvals resume a turn.
+- **Production signing.** Android release builds and a signed desktop release
+  pipeline are not configured.
+- **Off-box encrypted backups.** Backups live beside the database; there is no
+  encrypted copy on independent storage.
+- **Token-level cost accounting.** The outbound ledger records lane, model,
+  answer size, outcome and latency, not provider token usage (D-030).
+- **Acceptance numbers on the VM and phone.** Latency has not been re-measured
+  on the ARM VM or over Tailscale.
 
-## Phase 2 — Voice latency prototype
+## Next milestones
 
-- Microphone capture and WebRTC processing.
-- Silero VAD, sherpa-onnx streaming ASR.
-- Streaming model response.
-- Kokoro chunked TTS.
-- Immediate playback cancellation and barge-in.
+1. **Restore drill on the VM.** Run `scripts/restore-db.sh` against a real
+   snapshot, confirm `/health` and journal contents, and record the result.
+2. **Encrypted off-box backup.** Send the daily snapshot to owner-controlled
+   storage and test a restore from it.
+3. **Barge-in measurement.** Record echo-cancellation behaviour on the target
+   mic/speaker pair before enabling always-open input.
+4. **Signed releases.** Android release keystore and a signed desktop artifact,
+   documented in `docs/18-operations.md`.
+5. **Acceptance pass.** Measure first-token latency, ASR word error rate and
+   backup restore time on the VM and the phone, and replace the local numbers
+   above with those measurements.
+6. **Multi-device pairing.** One approved identity, server-authoritative
+   sessions, no duplicated stores.
 
-**Deliverable:** measurable voice prototype with a latency and resource report.
-**Gate:** it feels conversational on the actual hardware.
+## Standing rule
 
-## Phase 3 — Avatar prototype
-
-- Run Persona Engine, inspect internal boundaries.
-- Isolate Live2D rendering and drive it from an external event simulator.
-- Synchronise mouth movement with a known audio clip.
-- Verify model and SDK licensing.
-
-**Deliverable:** independently controllable animated avatar.
-**Gate:** renderer driven entirely by the event contract; licence confirmed.
-
-## Phase 4 — Hera UI
-
-- Companion home, conversation, live captions, state display.
-- Avatar panel, voice controls, interruption feedback.
-- Task and activity view, approvals.
-- Responsive layouts, then Tauri packaging.
-
-**Deliverable:** usable desktop web prototype.
-
-## Phase 5 — Integration and continuity
-
-- Connect UI, voice, avatar and runtime.
-- Identity, settings, memory viewer, export.
-- Task status, approvals, cancellation.
-- Scheduling and selected MCP integrations.
-
-**Deliverable:** end-to-end alpha.
-
-## Phase 6 — Security and reliability
-
-- Permission and sandbox tests.
-- Backup and restore, proven restore.
-- Offline and failure handling, device changes, recovery.
-- Rate-limit and outage handling.
-- Long-session and repeated-interruption tests.
-
-**Deliverable:** reliable private beta.
-
-## Phase 7 — Android and multi-device
-
-- Responsive PWA first; measure browser limits.
-- Native wrapper only when a limit is demonstrated.
-- Secure pairing and approved-state sync.
-
-**Deliverable:** multi-device without duplicated state.
-
-## Phase 8 — Controlled self-improvement
-
-- Skill proposals, draft and version history.
-- Sandboxed evaluation, approval and rollback.
-- Usage and failure feedback.
-
-**Deliverable:** safe, reviewable learning loop.
-
-## Today
-
-Past the prototypes: the service, the UI, the avatar, voice in both directions
-and a portable install all work. What is left is depth, not scaffolding.
-
-- Chat history is stored and restored server-side (D-035 follows).
-- Work turns answer straight from the brain, 3.4s to first token (D-036).
-- Packaging is a portable tree with `install.sh` (D-037).
-- Open: which runtime wins (D-016), Android vs native (D-019), and whether the
-  self-improvement loop needs more than the persona commit trail (D-020).
+A gate is met when a test, a script or a recorded measurement proves it. A demo
+that looked good is not a gate.

@@ -78,3 +78,44 @@ def test_build_plan_merges_extra_recall() -> None:
     )
     user = plan.messages[-1].content
     assert "semantic: the coffee grinder broke" in user
+
+
+def test_scratch_rows_are_not_embedded() -> None:
+    memory = MemoryStore(":memory:")
+    memory.journal_add("Hera likes the blue dress", agent_id="hera")
+    memory.journal_add("forge scratch notes about the blue dress", agent_id="forge")
+    embedder = FakeEmbedder()
+
+    assert index_pending(memory, embedder) == 1
+    count = memory.conn.execute("SELECT COUNT(*) AS n FROM journal_embeddings").fetchone()["n"]
+    assert count == 1
+    # A second pass still has nothing to do: the scratch row stays unindexed.
+    assert index_pending(memory, embedder) == 0
+
+
+def test_unscoped_recall_never_returns_scratch_rows() -> None:
+    memory = MemoryStore(":memory:")
+    memory.journal_add("the blue dress is in the wardrobe", agent_id="hera")
+    memory.journal_add("forge scratch build about the blue dress", agent_id="forge")
+    embedder = FakeEmbedder()
+    index_pending(memory, embedder)
+
+    hits = recall(memory, embedder, "blue dress", min_score=0.0)
+    assert hits
+    assert all("scratch build" not in hit for hit in hits)
+
+
+def test_index_pending_ignores_mismatched_embedder_output() -> None:
+    class ShortEmbedder:
+        model = "short"
+
+        def embed(self, texts):
+            return [[1.0, 0.0]]
+
+    memory = MemoryStore(":memory:")
+    memory.journal_add("one")
+    memory.journal_add("two")
+
+    assert index_pending(memory, ShortEmbedder()) == 0
+    count = memory.conn.execute("SELECT COUNT(*) AS n FROM journal_embeddings").fetchone()["n"]
+    assert count == 0

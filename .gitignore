@@ -37,6 +37,11 @@ assets/voice/
 .idea/
 .vscode/
 
+# Signing material (never commit)
+*.jks
+*.keystore
+mobile/android/key.properties
+
 # Tauri build output
 app/src-tauri/target/
 app/src-tauri/gen/

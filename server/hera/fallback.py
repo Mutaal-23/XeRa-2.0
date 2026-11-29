@@ -84,10 +84,13 @@ class DailyFallback:
         messages: list[Message],
         *,
         reasoning_effort: str | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> AsyncIterator[str]:
+        if cancel_event is not None and cancel_event.is_set():
+            return
         if self._exhausted_today():
             async for delta in self.fallback.astream(
-                messages, reasoning_effort=reasoning_effort
+                messages, reasoning_effort=reasoning_effort, cancel_event=cancel_event
             ):
                 yield delta
             return
@@ -95,18 +98,20 @@ class DailyFallback:
         emitted = False
         try:
             async for delta in self.primary.astream(
-                messages, reasoning_effort=reasoning_effort
+                messages, reasoning_effort=reasoning_effort, cancel_event=cancel_event
             ):
                 emitted = True
                 yield delta
         except Exception as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                return
             # Once tokens were emitted, switching providers would duplicate or
             # corrupt the answer. Quota failures normally happen before tokens.
             if emitted or not quota_error(exc):
                 raise
             self._use_fallback()
             async for delta in self.fallback.astream(
-                messages, reasoning_effort=reasoning_effort
+                messages, reasoning_effort=reasoning_effort, cancel_event=cancel_event
             ):
                 yield delta
 

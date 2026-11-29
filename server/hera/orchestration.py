@@ -166,8 +166,6 @@ def build_plan(
             system = f"{system}\n\n{_VOICE_BRIEF_NOTE}{brief}"
         if outfit:
             system = f"{system}\n\nYou are wearing {outfit} right now."
-        if needs_tool_context(question):
-            system = f"{system}\n\n{tool_system_block()}"
         system = f"{system}\n\n{_IDENTITY.get(agent, _IDENTITY['hera'])}"
         selfie_outfit = requested_selfie_outfit(question)
         if agent == "hera" and selfie_outfit is not None:
@@ -177,6 +175,9 @@ def build_plan(
                 "Your entire response must be only this JSON tool call, with no "
                 f"dialogue or markdown: {json.dumps({'tool': 'avatar.selfie', 'args': args})}"
             )
+
+    if needs_tool_context(question):
+        system = f"{system}\n\n{tool_system_block()}"
 
     if agent in {"hera", "xeno"}:
         system = f"{system}\n\n{prompt_context()}"
@@ -422,6 +423,15 @@ async def run_turn(
                         "status": "pending",
                         "approval_id": approval_id,
                         "args": args,
+                    },
+                )
+                approval = memory.approval_get(approval_id) or {}
+                await emit(
+                    EventType.APPROVAL_REQUESTED,
+                    {
+                        "approval_id": str(approval_id),
+                        "action": name,
+                        "expires_at": approval.get("expires_at"),
                     },
                 )
                 answer = (

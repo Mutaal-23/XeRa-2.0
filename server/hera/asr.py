@@ -28,7 +28,7 @@ _load_error: str | None = None
 
 def _import_faster_whisper() -> object | None:
     try:
-        import faster_whisper  # noqa: F401
+        import faster_whisper
     except Exception:  # noqa: BLE001 - a missing optional dep is not fatal
         return None
     return faster_whisper
@@ -55,7 +55,7 @@ def _load() -> object:
                 download_root=settings.asr_cache_dir or None,
             )
             _load_error = None
-        except Exception as exc:  # noqa: BLE001 - download/CPU errors are reported
+        except Exception as exc:
             _load_error = str(exc)[:200]
             raise AsrUnavailable(f"could not load {settings.asr_model}: {_load_error}") from exc
         return _model
@@ -83,7 +83,7 @@ def transcribe(path: Path) -> str:
             condition_on_previous_text=False,
         )
         text = " ".join(segment.text.strip() for segment in segments).strip()
-    except Exception as exc:  # noqa: BLE001 - report, never crash the server
+    except Exception as exc:
         raise AsrUnavailable(f"transcription failed: {str(exc)[:160]}") from exc
     return " ".join(text.split())
 
@@ -97,8 +97,9 @@ def _decode(path: Path) -> object | None:
     engine open the file itself".
     """
     try:
-        import numpy as np
         import wave
+
+        import numpy as np
 
         with wave.open(str(path), "rb") as handle:
             rate = handle.getframerate()
@@ -107,7 +108,7 @@ def _decode(path: Path) -> object | None:
             frames = handle.readframes(handle.getnframes())
         if width == 2 and channels == 1 and rate == 16_000:
             return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-    except Exception:  # noqa: BLE001 - not a plain WAV; try ffmpeg below
+    except Exception:  # noqa: BLE001, S110 - not a plain WAV; try ffmpeg below
         pass
 
     ffmpeg = shutil.which("ffmpeg")
@@ -131,6 +132,7 @@ def _decode(path: Path) -> object | None:
                 "-",
             ],
             capture_output=True,
+            check=False,
             timeout=60,
         )
         if proc.returncode != 0 or not proc.stdout:

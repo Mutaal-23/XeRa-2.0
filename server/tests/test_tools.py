@@ -189,7 +189,8 @@ def test_list_tools_endpoint() -> None:
     assert web_tools["web.fetch"]["requires_approval"] is False
 
 
-def test_system_status_reports_server_topology_without_paths_or_keys() -> None:
+def test_system_status_reports_server_topology_without_paths_or_keys(monkeypatch) -> None:
+    monkeypatch.setattr("hera.tools.platform.node", lambda: "instance-test")
     result = asyncio.run(run_tool("system.status", {}, MemoryStore(":memory:")))
     assert result["status"] == "ok"
     assert result["topology"] == "always-on Oracle VM; laptop and phone are clients"

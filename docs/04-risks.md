@@ -2,22 +2,25 @@
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| Runtime cannot cancel a stream cleanly | Stale speech plays after interruption | Phase 1 cancellation test is a hard gate |
-| Runtime tool permissions are advisory | Model acts without approval | Verify enforcement in code; wrap with the adapter if needed |
-| Persona Engine cannot be separated | Avatar drags a whole voice/LLM stack in | Resolved: rejected (D-017) |
-| Live2D / Cubism licensing | Cannot distribute | Check SDK and model terms before distribution |
-| Persona Engine needs an NVIDIA GPU | Renderer unavailable on target hardware | Resolved: rejected (D-017) |
-| Voice latency not reached on target hardware | Companion feels slow | Baseline first, then optimise one stage at a time |
-| Echo triggers false interruptions | She keeps cutting herself off | WebRTC AEC plus a confirmation window before barge-in |
-| ASR accuracy on code-switched Urdu/English | Voice unusable for real speech | Measure early; fall back to English or a larger model |
-| Mixed hardware and OS support | Desktop build works on one machine only | Tauri packaging gated after audio and avatar tests |
-| Adapter grows into a second runtime | Duplicate state and policy | Hard ownership boundary; review each addition |
-| Free dependency disappears or paywalls | Core feature breaks | Replaceable contracts; every provider has a fake |
-| Memory duplication between runtime and Hera DB | Conflicting facts | One owner per data class, documented in the schema |
-| Prompt injection from pages, docs or mail | Unwanted tool action | Untrusted data is labelled; approval required for side effects |
-| Backup exists but restore is broken | Total loss | Restore is tested every release |
-| Latency measured under load or with a toy prompt | Wrong optimisation target | Measure realistic turns from the client |
-| Owner-only blockers (network, device, licence) | Phase stalls | Raised in `docs/07-open-questions.md` on day one |
+| Provider quota or outage | Turn degrades or stalls | Daily fallback latch, `turn.ended.degraded`, `/health` lane report |
+| Provider price change | Cost rule violated silently | Prices recorded in D-033/D-038/D-039; re-measure before switching |
+| No token-level cost accounting | Spend surprises | Provider consoles are the source of truth; ledger records lane/model/latency |
+| No authentication | Anyone on the LAN/tailnet can use her | Bind localhost by default; Tailscale Serve only; never expose port 8787 publicly |
+| Backup lives on the same disk | Host loss loses memory | Daily timer, integrity check, `restore-db.sh`; off-box copy still open |
+| Restore script never drilled on the VM | Backup exists but restore fails | Documented drill in `docs/18-operations.md`; run it next |
+| Reinstall deletes conversations | Total memory loss | State lives in `xera-state`; installer migrates DB, images and avatar reference |
+| Deploy overwrites VM memory | Total memory loss | Deploy excludes `data/`, `.env`, `*.key`, `*.db`; seeds only when absent; backs up before reuse |
+| Unpinned dependency drift | Build or runtime breaks later | `server/constraints.txt`, `scripts/lock-deps.sh`, CI installs with `-c` |
+| Free image provider fails | Selfie delay or no image | AI Horde fallback, bounded timeout, no prompt in logs |
+| Local model lacks an ARM wheel | Voice/recall silently off on the VM | Deploy reports unsupported extras; `/health` shows ASR and voice state |
+| Echo triggers false interruption | She cuts herself off | Live mode stays half-duplex/muted while speaking (D-057) |
+| WebKitGTK audio crash | Desktop window dies | `gst-plugins-good` and `gst-libav` are documented runtime requirements (D-042) |
+| Prompt injection from pages/docs | Unwanted tool action | Web content marked untrusted; side-effect tools need approval |
+| Memory duplication between clients | Conflicting facts | Server is authoritative; clients restore its session, never own memory |
+| VRM/Live2D licence | Cannot distribute | Personal use only until terms are checked; no third-party assets committed |
+| Android release unsigned | Cannot update a release build | Debug-only today; production signing is an open owner action |
+| SQLite single writer under load | Busy errors | One service process, WAL mode, short transactions; measure before changing |
+| Owner-only blockers (keys, devices, licence) | Work stalls | Listed in `docs/07-open-questions.md` |
 
 ## Standing rule
 

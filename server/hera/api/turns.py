@@ -27,6 +27,7 @@ from hera.classify import detect_mode, detect_reasoning, requested_selfie_outfit
 from hera.events import Event, EventType, bus
 from hera.explicit_memory import remember_explicit
 from hera.lanes import build as build_lane
+from hera.limits import turn_limiter
 from hera.memory import RecallCandidate
 from hera.orchestration import (
     build_plan,
@@ -49,7 +50,7 @@ router = APIRouter(prefix="/api/v1/turns", tags=["turns"])
 
 class TurnRequest(BaseModel):
     session_id: str = Field(min_length=1)
-    text: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=settings.max_turn_chars)
     agent: str = "hera"
     mode: str | None = None
     reasoning_effort: str | None = None
@@ -58,6 +59,7 @@ class TurnRequest(BaseModel):
 
 _ROUTES = {"auto", "voice", "brain"}
 _ACTIVE_TURNS: dict[str, tuple[str, str, threading.Event]] = {}
+_TURN_SLOTS = asyncio.Semaphore(settings.max_concurrent_turns)
 
 
 def _mode(raw: str) -> Mode:
@@ -120,7 +122,8 @@ def _document_context(memory, text: str, agent: str) -> list[str]:
         return []
     rows = memory.document_search(text, limit=3, agent=agent)
     return [
-        f"{row['filename']} [chunk {row['chunk_index'] + 1}]: {row['text'][:1800]}"
+        f"Document {row['document_id']}: {row['title']} ({row['filename']}) "
+        f"[chunk {row['chunk_index'] + 1}]: {row['text'][:1800]}"
         for row in rows
     ]
 
@@ -162,6 +165,8 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
         raise HTTPException(status_code=422, detail=f"unknown route: {body.route}")
 
     memory = get_memory()
+    if not turn_limiter.allow(body.session_id, settings.turn_rate_limit):
+        raise HTTPException(status_code=429, detail="too many turns; slow down")
     pending_approval = _pending_approval_for_session(memory, body.session_id, body.agent)
     if pending_approval is not None and _is_approval(body.text):
         status = memory.approval_resolve(pending_approval, "approve")
@@ -177,7 +182,6 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
     persona = get_persona()
     turn_id = new_turn_id()
     cancel_event = threading.Event()
-    _ACTIVE_TURNS[turn_id] = (body.session_id, body.agent, cancel_event)
 
     mode = _mode(body.mode) if body.mode else detect_mode(body.text)
     reasoning = body.reasoning_effort if body.reasoning_effort else detect_reasoning(body.text)
@@ -198,29 +202,45 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
             await frames.put(_format(derived))
 
     async def stream() -> AsyncIterator[str]:
-        await publish(EventType.TURN_STARTED, {})
-        await publish(EventType.TURN_STATUS, {"stage": "thinking", "label": "Thinking…"})
+        _ACTIVE_TURNS[turn_id] = (body.session_id, body.agent, cancel_event)
+        task: asyncio.Task[None] | None = None
+        try:
+            async with _TURN_SLOTS:
+                await publish(EventType.TURN_STARTED, {})
+                await publish(EventType.TURN_STATUS, {"stage": "thinking", "label": "Thinking…"})
 
-        async def run() -> None:
-            try:
-                await _run(
-                    body, mode, reasoning, memory, persona, turn_id, publish,
-                    cancel_event=cancel_event,
-                )
-            except Exception as exc:
-                log.exception("turn %s failed", turn_id)
-                await publish(EventType.ERROR, {"message": f"{type(exc).__name__}"})
-            finally:
-                _ACTIVE_TURNS.pop(turn_id, None)
-                await frames.put(None)
+                async def run() -> None:
+                    try:
+                        await _run(
+                            body, mode, reasoning, memory, persona, turn_id, publish,
+                            cancel_event=cancel_event,
+                        )
+                    except Exception as exc:
+                        log.exception("turn %s failed", turn_id)
+                        await publish(EventType.ERROR, {"message": f"{type(exc).__name__}"})
+                        await publish(
+                            EventType.TURN_ENDED,
+                            {"degraded": True, "cancelled": cancel_event.is_set()},
+                        )
+                    finally:
+                        await frames.put(None)
 
-        task = asyncio.create_task(run())
-        while True:
-            frame = await frames.get()
-            if frame is None:
-                break
-            yield frame
-        await task
+                task = asyncio.create_task(run())
+                while True:
+                    frame = await frames.get()
+                    if frame is None:
+                        break
+                    yield frame
+                await task
+        finally:
+            if task is not None and not task.done():
+                cancel_event.set()
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+            _ACTIVE_TURNS.pop(turn_id, None)
 
     return StreamingResponse(
         stream(),
@@ -240,6 +260,9 @@ async def _run(
     cancel_event: threading.Event | None = None,
 ) -> None:
     """Execute one turn: a single lane, or Hera's two-mind routing."""
+    # Capture history before recording the current user message so it is not
+    # duplicated in the model context.
+    history = memory.recent_messages(body.session_id, limit=40, agent=body.agent)
     # The user's message is recorded exactly once, before any lane runs.
     memory.message_add(body.session_id, "user", "user", body.text)
     if body.agent == "hera":
@@ -277,7 +300,7 @@ async def _run(
             agent=body.agent,
             mode=mode,
             reasoning_effort=reasoning,
-            history=memory.recent_messages(body.session_id, limit=40, agent=body.agent),
+            history=history,
             recalled=recalled,
             document_context=document_context,
             previous_session=previous_session,
@@ -327,8 +350,6 @@ async def _run(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="no intelligence lane configured for hera",
         )
-
-    history = memory.recent_messages(body.session_id, limit=40, agent=body.agent)
 
     if routing.action == "brain":
         await publish(EventType.TURN_STAGE, {"stage": "thinking", "model": brain.model})

@@ -1,112 +1,130 @@
-# Architecture — Rev 0.1
+# Architecture
 
-Logical architecture. Not every box is a process on day one. Start with the
-fewest moving parts that keep the boundaries clean.
+XeRa is one companion service with replaceable clients. The service owns
+behaviour, identity and memory; clients render events and capture input.
 
 ```
-              XE RA EXPERIENCE
-   React + TypeScript UI / conversation / captions
-        Desktop: Tauri 2    Mobile: PWA first
-                       |
-            Hera Experience Adapter
-   session state / events / permissions / UI API
-                       |
-     +-----------------+-------------------+
-     |                 |                   |
- Voice Runtime     Avatar Runtime      Assistant Runtime
- local capture     Persona Engine      Hermes Agent
- VAD / streaming   Live2D rendering     tools / skills
- ASR / local TTS   expressions          tasks / subagents
- interruption      lip-sync             model API
-     |                 |                   |
-     +-----------------+-------------------+
-                       |
-              Hera-owned data layer
-   identity / settings / conversation index
-   memory export / permissions / audit
-   SQLite + FTS5 first; Postgres only if justified
+        web (React/Vite)      desktop (Tauri 2)      phone (Flutter)
+                 \                  |                   /
+                  +-------- HTTP + SSE (/api/v1) --------+
+                                    |
+                        Hera integration service
+                        FastAPI, single process
+     +--------------------+---------------------+--------------------+
+     |                    |                     |                    |
+  orchestration       tools + approvals     scheduler            memory
+  routing, lanes      gate, audit           reminders, nightly   SQLite + FTS5
+     |                    |                     |                    |
+  voice / brain       web, camera, image     backups              embeddings
+  Piper / whisper     OCR, workspaces                             documents
+     |                    |                     |                    |
+     +--------------------+---------------------+--------------------+
+                                    |
+                 paid intelligence APIs (the only recurring cost)
+         NanoGPT voice · Gemini brain · Groq workers · optional OpenRouter
 ```
 
-## Ownership boundary
+## Clients
 
-Hera owns the experience, identity, permissions and continuity. Repositories
-supply replaceable capabilities.
+| Client | Where | Role |
+| --- | --- | --- |
+| Web | `app/` React + TypeScript + Vite | full UI: chat, memory, tools, voice, workspaces |
+| Desktop | `app/src-tauri` | one native window; starts/stops the local service |
+| Android | `mobile/` Flutter | chat, native audio, mic upload, approvals, avatar WebView |
 
-- Runtime handles agent execution.
-- Local voice handles speech.
-- Renderer handles expression.
-- The adapter coordinates.
-- The paid model API supplies intelligence only.
+Every client consumes the same contract. Replacing a client never changes
+behaviour, because behaviour is not in the client.
 
-## The adapter
+## Service
 
-A thin FastAPI service. It is not an agent. It:
+`server/hera/` is a thin FastAPI integration service, not a second agent
+runtime. Main modules:
 
-- owns session identity and the event timeline,
-- brokers permissions and approvals,
-- adapts the runtime's streaming interface to Hera's events,
-- persists Hera-owned state,
-- enforces the privacy gate and the outbound audit.
+| Module | Responsibility |
+| --- | --- |
+| `main.py` | app wiring, lifespan, scheduler, UI serving |
+| `api/` | HTTP and SSE endpoints |
+| `orchestration.py` | routing, streaming, prompts, outbound ledger |
+| `lanes.py`, `llm.py`, `fallback.py` | provider adapters and daily fallback |
+| `memory.py`, `semantic.py`, `embeddings.py` | SQLite store, hybrid recall, local vectors |
+| `explicit_memory.py`, `nightly.py` | facts, journal, extraction, corrections |
+| `speech.py`, `asr.py`, `recorder.py`, `voices.py` | Piper TTS, faster-whisper, host mic |
+| `tools.py`, `web.py`, `images.py`, `selfie.py`, `camera.py` | permission-gated capabilities |
+| `perception.py`, `vision.py` | local OCR and Lens image understanding |
+| `documents.py`, `workspaces.py` | document RAG and desktop presets |
+| `behavior.py`, `wardrobe.py`, `mood.py` | avatar direction and affect |
+| `scheduler.py`, `reminders.py`, `nightly.py` | due reminders and nightly work |
+| `db_maintenance.py`, `reset.py` | consistent snapshots and memory reset |
 
-It must not re-implement the agent loop, memory extraction or skill execution.
+The adapter coordinates. It does not re-implement the model loop, memory
+extraction or tool execution inside a second runtime.
 
-## Event contract
+## Event timeline
 
-Every surface — UI, avatar, voice, logs — consumes one timeline. Semantic
-events, not engine commands. The schema lives in
+One semantic timeline per session, served as SSE. The schema is
 `contracts/events.schema.json`.
 
-Core event types:
+- Every event carries `type`, `session_id`, `seq`, `ts`; turn events add
+  `turn_id`.
+- A cancelled turn's late chunks keep the stale `turn_id` and are dropped.
+- `turn.stage` reports `thinking`/`speaking`; `turn.status` adds user-facing
+  activity such as `web_search` or `image_generate`.
+- `avatar.*`, `emotion.changed` and `reminder.due` drive renderers and UI.
 
-```
-session.started      avatar.state        caption.updated
-turn.started         speech.started      speech.audio_chunk
-turn.token           speech.ended        speech.interrupted
-turn.ended           emotion.changed     gesture.requested
-task.updated         approval.requested  approval.resolved
-error
-```
-
-Rules:
-
-- Every event carries `session_id`, `seq`, `ts`.
-- Late chunks from a cancelled turn carry a stale `turn_id` and are dropped.
-- Renderers translate; they never decide.
-
-## Voice pipeline
-
-```
-mic -> WebRTC APM (AEC/NS/AGC) -> Silero VAD -> sherpa-onnx streaming ASR
-    -> turn finalisation -> adapter -> runtime (stream)
-    -> sentence buffer -> Kokoro TTS -> playback
-    -> captions + avatar events
-```
-
-Interruption is a first-class path:
-
-```
-speech during playback -> confirm not echo -> stop audio now
-    -> cancel TTS + stale stream -> keep finished context -> transcribe next turn
-```
-
-Streaming ASR, streaming tokens and chunked TTS are insufficient alone. They
-must be pipelined and cancellable as one coordinated session with turn IDs.
+Renderers translate events; they never decide.
 
 ## Model access
 
-One OpenAI-compatible adapter covers the paid intelligence API and any free
-workers. Differences are configuration, not code.
+One OpenAI-compatible adapter covers every lane. Differences are configuration,
+not code:
 
-The adapter never imports a vendor SDK or a vendor-specific response type.
+| Lane | Provider | Default model | Duty |
+| --- | --- | --- | --- |
+| `hera` (voice) | NanoGPT | `gemma-4-12b-it-starry-ocean` | tone, feelings, the reply read and heard |
+| `hera-brain` | Gemini | `gemini-3.5-flash-lite` | reasoning, decisions, work, extraction |
+| `hera-brain` fallback | NanoGPT | `deepseek/deepseek-v4.1-flash` | same-day quota fallback |
+| `xeno` | Groq | `openai/gpt-oss-120b` | long technical work |
+| `forge` / `sage` / `lens` | Groq | `openai/gpt-oss-120b` | interns, vision |
+
+Lanes are provider-agnostic. A missing lane degrades a turn and sets
+`turn.ended.degraded`; it never crashes the client. Legacy OpenRouter lanes
+remain available for explicit configs. `GET /api/v1/agents` and `/health`
+report the active mapping without secrets.
 
 ## Data
 
-- SQLite + FTS5 for settings, identity, conversation index, audit, approvals.
-- No second vector store until retrieval is measured as insufficient.
-- Backups nightly; restore is tested, not assumed.
-- Export and deletion exist from the first schema, not after the first incident.
+- SQLite + FTS5 is the single memory store: facts, aliases, journal, messages,
+  commitments, audit, approvals, media, documents and embeddings.
+- Embeddings are local (`fastembed`, ONNX, CPU). Keyword recall remains the
+  fallback when the embedder is unavailable.
+- Documents live in their own tables and FTS index, never in the journal.
+- Source checkouts keep state in `server/data/`; installed desktops keep it in
+  `${XDG_DATA_HOME:-~/.local/share}/xera-state`; the VM keeps it in
+  `<deploy>/server/data`.
+- Backups use SQLite's online backup API and are integrity-checked; restore is
+  scripted (D-058, `docs/18-operations.md`).
 
-## Deployment shape
+## Voice
 
-Desktop first. Local services bind to localhost. Remote access is an explicit
-configuration, not a default. Additional devices pair and authenticate.
+```
+host recorder (pw-record/parecord/arecord) -> faster-whisper (local)
+browser phone mic -> POST /api/v1/speech/transcribe -> faster-whisper
+
+reply text -> sentence buffer -> Piper (local ONNX) -> WAV -> client playback
+```
+
+Audio never goes to a paid service. Continuous live mode is host-only and
+half-duplex until echo cancellation is proven; browser push-to-talk uploads one
+clip per turn.
+
+## Deployment
+
+| Shape | State | Exposure |
+| --- | --- | --- |
+| Source checkout | `server/data` | localhost |
+| Portable desktop install | `xera-state` (external) | localhost |
+| Oracle VM | `<deploy>/server/data` | Tailscale Serve only |
+
+Secrets come from `server/.env`, which is gitignored, never packaged and never
+sent to the VM by the deploy script. The VM `.env` is written from the owner's
+protected `~/.config/xera/xera.env`.

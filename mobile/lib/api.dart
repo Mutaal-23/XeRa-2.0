@@ -108,6 +108,23 @@ class ApiClient {
     return _mapList(decoded, const ['sessions', 'items', 'data', 'results']);
   }
 
+  Future<bool> sessionExists(String id) async {
+    final res = await _http
+        .get(_uri('/api/v1/sessions/$id/exists'), headers: _jsonHeaders)
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode == 404) return false;
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      if (decoded is Map) return decoded['exists'] == true;
+    } catch (_) {
+      // Treat an unreadable body as "not open".
+    }
+    return false;
+  }
+
   Future<List<Map<String, dynamic>>> sessionHistory(String id) async {
     final res = await _http
         .get(_uri('/api/v1/sessions/$id/history?client=flutter'),
@@ -146,6 +163,18 @@ class ApiClient {
     return _ssePost(resumePath(approvalId), const <String, dynamic>{});
   }
 
+  Future<List<Map<String, dynamic>>> pendingApprovals() async {
+    final res = await _http
+        .get(_uri('/api/v1/approvals'), headers: _jsonHeaders)
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
+    final decoded =
+        res.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
+    return _mapList(decoded, const ['approvals', 'items', 'data']);
+  }
+
   Future<void> resolveApproval(String approvalId, bool approve) async {
     final res = await _http
         .post(
@@ -157,6 +186,33 @@ class ApiClient {
           }),
         )
         .timeout(const Duration(seconds: 20));
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
+  }
+
+  // ---------------------------------------------------------------- reminders
+
+  Future<List<Map<String, dynamic>>> dueReminders() async {
+    final res = await _http
+        .get(_uri('/api/v1/reminders/due'), headers: _jsonHeaders)
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
+    final decoded =
+        res.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
+    return _mapList(decoded, const ['reminders', 'items', 'data']);
+  }
+
+  Future<void> completeReminder(String id) async {
+    final res = await _http
+        .post(
+          _uri('/api/v1/reminders/$id/complete'),
+          headers: _jsonHeaders,
+          body: jsonEncode(<String, dynamic>{}),
+        )
+        .timeout(const Duration(seconds: 15));
     if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, _failure(res.bodyBytes));
     }

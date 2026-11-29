@@ -9,12 +9,14 @@ See ``contracts/events.schema.json`` for the published contract.
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+from hera.settings import settings
 
 
 class EventType(str, Enum):
@@ -93,27 +95,35 @@ class EventBus:
     def __init__(self) -> None:
         self._seq: dict[str, int] = defaultdict(int)
         self._subscribers: dict[str, set[asyncio.Queue[Event]]] = defaultdict(set)
+        self._history: dict[str, deque[Event]] = defaultdict(
+            lambda: deque(maxlen=settings.event_history_size)
+        )
         self._sessions: set[str] = set()
         self._lock = asyncio.Lock()
 
-    def open_session(self, session_id: str) -> int:
+    def open_session(self, session_id: str, *, reset_history: bool = False) -> int:
         if not session_id:
             raise ValueError("session_id is required")
+        if reset_history:
+            self._history.pop(session_id, None)
         self._sessions.add(session_id)
         self._seq.setdefault(session_id, 0)
         return self._seq[session_id]
 
     def close_session(self, session_id: str) -> None:
         self._sessions.discard(session_id)
+        event = Event(
+            type=EventType.SESSION_ENDED,
+            session_id=session_id,
+            seq=self._next(session_id),
+        )
+        self._history[session_id].append(event)
         for queue in self._subscribers.pop(session_id, set()):
-            queue.put_nowait(
-                Event(
-                    type=EventType.SESSION_ENDED,
-                    session_id=session_id,
-                    seq=self._next(session_id),
-                )
-            )
-        self._seq.pop(session_id, None)
+            try:
+                queue.put_nowait(event)
+            except asyncio.QueueFull:
+                queue.get_nowait()
+                queue.put_nowait(event)
 
     def has_session(self, session_id: str) -> bool:
         return session_id in self._sessions
@@ -142,8 +152,15 @@ class EventBus:
                 turn_id=turn_id,
                 payload=payload or {},
             )
+            self._history[session_id].append(event)
             for queue in list(self._subscribers[session_id]):
-                queue.put_nowait(event)
+                try:
+                    queue.put_nowait(event)
+                except asyncio.QueueFull:
+                    # A slow renderer must never terminate the producer. Drop
+                    # its oldest queued event and keep the newest timeline state.
+                    queue.get_nowait()
+                    queue.put_nowait(event)
             return event
 
     def subscribe(self, session_id: str, maxsize: int = 256) -> asyncio.Queue[Event]:
@@ -153,6 +170,12 @@ class EventBus:
 
     def unsubscribe(self, session_id: str, queue: asyncio.Queue[Event]) -> None:
         self._subscribers[session_id].discard(queue)
+
+    def replay(self, session_id: str, last_event_id: int | None = None) -> list[Event]:
+        """Return retained events after a reconnecting client's last sequence."""
+        if last_event_id is None:
+            return []
+        return [event for event in self._history[session_id] if event.seq > last_event_id]
 
     async def broadcast(self, event_type: EventType, payload: dict[str, Any] | None = None) -> int:
         """Deliver a non-turn event to every active session's subscribers."""
@@ -165,8 +188,13 @@ class EventBus:
                     seq=self._next(session_id),
                     payload=payload or {},
                 )
+                self._history[session_id].append(event)
                 for queue in list(self._subscribers[session_id]):
-                    queue.put_nowait(event)
+                    try:
+                        queue.put_nowait(event)
+                    except asyncio.QueueFull:
+                        queue.get_nowait()
+                        queue.put_nowait(event)
                 delivered += 1
             return delivered
 

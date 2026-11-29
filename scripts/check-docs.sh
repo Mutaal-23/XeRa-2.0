@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Static documentation checks used by CI and by hand.
+#
+#   scripts/check-docs.sh
+#
+# Verifies that required documents exist, decision IDs are contiguous and
+# unique, internal links resolve, referenced scripts exist, and current-state
+# docs do not name retired providers.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+fail=0
+note() { printf '%s\n' "$*"; }
+bad() { printf 'FAIL: %s\n' "$*" >&2; fail=1; }
+
+required=(
+  README.md
+  docs/00-vision.md
+  docs/01-architecture.md
+  docs/02-decisions.md
+  docs/03-roadmap.md
+  docs/04-risks.md
+  docs/05-cost-model.md
+  docs/06-sources.md
+  docs/07-open-questions.md
+  docs/08-persona-and-memory.md
+  docs/09-agents.md
+  docs/10-api.md
+  docs/11-roamies-analysis.md
+  docs/12-scheduler.md
+  docs/13-two-mind-hera.md
+  docs/14-perception.md
+  docs/15-tools.md
+  docs/16-semantic-and-voice.md
+  docs/17-avatar.md
+  docs/18-operations.md
+  docs/19-reliability-checklist.md
+)
+for file in "${required[@]}"; do
+  [[ -f "$file" ]] || bad "missing required document: $file"
+done
+
+python3 - <<'PY' || fail=1
+import re
+import sys
+from pathlib import Path
+
+root = Path(".")
+problems: list[str] = []
+
+decisions = (root / "docs/02-decisions.md").read_text(encoding="utf-8")
+main, _, tail = decisions.partition("## Decision records now closed")
+main_ids = [int(m) for m in re.findall(r"\*\*D-(\d{3})", main)]
+tail_ids = [int(m) for m in re.findall(r"\*\*D-(\d{3})", tail)]
+seen: set[int] = set()
+for value in main_ids:
+    if value in seen:
+        problems.append(f"D-{value:03d} is defined more than once")
+    seen.add(value)
+defined = seen | set(tail_ids)
+if defined:
+    expected = set(range(1, max(defined) + 1))
+    for value in sorted(expected - defined):
+        problems.append(f"D-{value:03d} is missing from docs/02-decisions.md")
+
+link = re.compile(r"\]\(([^)#]+\.md)(?:#[^)]*)?\)")
+script = re.compile(r"(?:^|[\s(`])((?:server/)?scripts/[A-Za-z0-9_.-]+\.(?:sh|py))")
+for path in [root / "README.md", *sorted((root / "docs").glob("*.md"))]:
+    body = path.read_text(encoding="utf-8")
+    base = path.parent
+    for target in set(link.findall(body)):
+        if target.startswith(("http://", "https://")):
+            continue
+        candidate = (base / target).resolve()
+        if not candidate.exists():
+            problems.append(f"{path}: link target does not exist: {target}")
+    for token in set(script.findall(body)):
+        if not (root / token).exists() and not (root / "server" / token).exists():
+            problems.append(f"{path}: referenced script does not exist: {token}")
+
+for problem in problems:
+    print(f"FAIL: {problem}", file=sys.stderr)
+raise SystemExit(1 if problems else 0)
+PY
+
+# Current-state documents must not advertise retired providers. History lives
+# in docs/02-decisions.md, which is intentionally excluded.
+current=(README.md docs/01-architecture.md docs/03-roadmap.md \
+  docs/09-agents.md docs/13-two-mind-hera.md docs/16-semantic-and-voice.md docs/17-avatar.md)
+stale='Hermes Agent is the leading|Kokoro|sherpa-onnx|Silero|Infermatic|Cydonia|OpenCode Go'
+for file in "${current[@]}"; do
+  [[ -f "$file" ]] || continue
+  if matches="$(grep -nE "$stale" "$file" || true)" && [[ -n "$matches" ]]; then
+    printf 'FAIL: %s names a retired provider:\n%s\n' "$file" "$matches" >&2
+    fail=1
+  fi
+done
+
+if ((fail)); then
+  exit 1
+fi
+note "docs ok: ${#required[@]} required files, contiguous decisions, links and scripts resolve"

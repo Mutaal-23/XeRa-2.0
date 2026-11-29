@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     scheduler_interval: int = 60  # seconds between reminder checks
     nightly_hour: int = 3  # local hour after which nightly extraction runs once
 
+    # Runtime limits and retained in-memory event replay.
+    event_history_size: int = 1000
+    max_concurrent_turns: int = 4
+    turn_rate_limit: int = 60  # per session per minute
+    max_turn_chars: int = 16000
+    journal_compact_keep_days: int = 30
+
     # Worker lanes: Xeno (Groq) and the interns (OpenRouter, one key, three models).
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"

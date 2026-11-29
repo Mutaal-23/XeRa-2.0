@@ -3,9 +3,9 @@ from datetime import datetime
 from fastapi.testclient import TestClient
 
 from hera import wardrobe
-from hera.wardrobe import resolve, sync, url
 from hera.main import app
 from hera.memory import MemoryStore
+from hera.wardrobe import resolve, sync, url
 
 client = TestClient(app)
 

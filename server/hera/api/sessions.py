@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from hera.behavior import director
-from hera.events import EventType, UnknownSession, bus
+from hera.events import EventType, bus
 from hera.sessions import Session
 from hera.state import get_memory
 
@@ -66,7 +66,7 @@ def session_history(session_id: str, limit: int = 400, client: str | None = None
     # error. Opening the session also lets restored chats continue.
     memory = get_memory()
     messages = memory.conversation(session_id, limit=limit)
-    bus.open_session(session_id)
+    bus.open_session(session_id, reset_history=not bus.has_session(session_id))
     if client:
         memory.meta_set(_last_key(client), session_id)
     return {"session_id": session_id, "messages": messages}
@@ -76,10 +76,6 @@ def session_history(session_id: str, limit: int = 400, client: str | None = None
 async def close_session(session_id: str) -> None:
     if not bus.has_session(session_id):
         raise HTTPException(status_code=404, detail="unknown session")
-    try:
-        await bus.publish(EventType.SESSION_ENDED, session_id)
-    except UnknownSession:
-        pass
     bus.close_session(session_id)
     director.forget(session_id)
 

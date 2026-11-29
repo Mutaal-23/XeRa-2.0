@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -25,10 +26,13 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _avatarCreated = false;
   bool _avatarOpen = false;
   String _webUrl = '';
+  String? _draftSession;
 
   @override
   void initState() {
     super.initState();
+    _draftSession = widget.state.sessionId;
+    _input.text = widget.state.draft;
     widget.state.addListener(_onStateChanged);
   }
 
@@ -42,6 +46,15 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _onStateChanged() {
     if (!mounted) return;
+    final session = widget.state.sessionId;
+    if (session != _draftSession) {
+      _draftSession = session;
+      final draft = widget.state.draft;
+      if (_input.text != draft) {
+        _input.text = draft;
+        _input.selection = TextSelection.collapsed(offset: draft.length);
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _autoscroll());
   }
 
@@ -61,6 +74,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = _input.text;
     if (text.trim().isEmpty) return;
     _input.clear();
+    unawaited(widget.state.clearDraft());
     FocusScope.of(context).unfocus();
     widget.state.send(text);
   }
@@ -112,6 +126,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     message: state.error!, onDismiss: state.clearError),
               _buildAvatarPanel(),
               Expanded(child: _buildMessages(state)),
+              if (state.canRetry) _RetryBar(onRetry: state.retryLast),
               _buildComposer(context, state),
             ],
           ),
@@ -128,7 +143,15 @@ class _ChatScreenState extends State<ChatScreen> {
         builder: (context) => IconButton(
           tooltip: 'Menu',
           icon: const Icon(Icons.menu_rounded),
-          onPressed: () => Scaffold.of(context).openDrawer(),
+          onPressed: () {
+            unawaited(widget.state.loadSessions());
+            final id = widget.state.sessionId;
+            if (id != null && !widget.state.busy) {
+              unawaited(
+                  widget.state.openSession(id, silent: true, force: true));
+            }
+            Scaffold.of(context).openDrawer();
+          },
         ),
       ),
       titleSpacing: 0,
@@ -377,6 +400,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 controller: _input,
                 minLines: 1,
                 maxLines: 5,
+                onChanged: state.saveDraft,
                 textInputAction: TextInputAction.newline,
                 keyboardType: TextInputType.multiline,
                 style: const TextStyle(fontSize: 15, height: 1.3),
@@ -844,6 +868,7 @@ class _ApprovalCard extends StatelessWidget {
                 switch (approval.status) {
                   ApprovalStatus.approved => 'Approved — resuming…',
                   ApprovalStatus.denied => 'Denied',
+                  ApprovalStatus.expired => 'Expired',
                   ApprovalStatus.failed => 'Could not resolve approval',
                   ApprovalStatus.pending => '',
                 },
@@ -943,6 +968,37 @@ class _SendButton extends StatelessWidget {
                   : const Icon(Icons.arrow_upward_rounded,
                       size: 20, color: Colors.white),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RetryBar extends StatelessWidget {
+  const _RetryBar({required this.onRetry});
+
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF221420),
+      child: InkWell(
+        onTap: () => onRetry(),
+        child: const Padding(
+          padding: EdgeInsets.fromLTRB(14, 9, 14, 9),
+          child: Row(
+            children: [
+              Icon(Icons.refresh_rounded, size: 16, color: Color(0xFFFF9EA3)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'The last message failed. Tap to retry.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFFFFC7CA)),
+                ),
+              ),
+            ],
           ),
         ),
       ),

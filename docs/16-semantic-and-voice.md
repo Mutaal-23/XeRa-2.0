@@ -19,7 +19,8 @@ weights adjust the result before MMR removes near-duplicates.
 Default model: `BAAI/bge-small-en-v1.5` (~130 MB, downloaded once).
 
 ```
-cd server && .venv/bin/pip install fastembed
+cd server
+.venv/bin/pip install -e ".[voice]" -c constraints.txt
 ```
 
 Without `fastembed`, or with `HERA_EMBEDDING_ENABLED=false`, recall is
@@ -33,7 +34,8 @@ keyword-only. A failure never breaks a turn.
 | endpoint | `POST /api/v1/speech/synthesize` → `audio/wav` |
 
 ```
-cd server && .venv/bin/pip install piper-tts
+cd server
+.venv/bin/pip install -e ".[voice]" -c constraints.txt
 # download a voice .onnx, then:
 HERA_TTS_VOICE=/path/to/en_US-lessac-medium.onnx
 ```
@@ -56,7 +58,8 @@ with a reason. Audio is generated per request and never stored by default.
 | endpoints | `listen/start`, `listen/stop`, `listen/cancel`, `transcribe` |
 
 ```
-cd server && .venv/bin/pip install "faster-whisper>=1.0"
+cd server
+.venv/bin/pip install -e ".[voice]" -c constraints.txt
 HERA_ASR_MODEL=base.en   # ~75 MB, downloaded once on first use
 ```
 

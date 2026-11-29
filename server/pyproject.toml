@@ -15,6 +15,14 @@ dependencies = [
 [project.optional-dependencies]
 # Local speech-to-text (voice input). CPU only, no paid service.
 asr = ["faster-whisper>=1.0"]
+# Everything that keeps speech, recall and audio on the machine: Piper renders
+# audible replies, fastembed indexes the journal locally, and both need numpy.
+voice = [
+    "piper-tts>=1.2",
+    "fastembed>=0.4",
+    "numpy>=1.26",
+    "faster-whisper>=1.0",
+]
 dev = [
     "pytest>=8.0",
     "httpx>=0.27",

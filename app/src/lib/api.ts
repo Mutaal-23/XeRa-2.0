@@ -72,6 +72,8 @@ export interface Approval {
   status: string;
   requested_at: string;
   expires_at: string | null;
+  session_id?: string | null;
+  agent?: string | null;
 }
 
 export interface AvatarInfo {
@@ -260,8 +262,9 @@ export function resolveApproval(
 export async function resumeApproval(
   id: number,
   onEvent: (event: HeraEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`${BASE}/approvals/${id}/resume`, { method: "POST" });
+  const response = await fetch(`${BASE}/approvals/${id}/resume`, { method: "POST", signal });
   if (!response.ok || !response.body) {
     const detail = await response.text().catch(() => response.statusText);
     throw new Error(`${response.status}: ${detail.slice(0, 140)}`);

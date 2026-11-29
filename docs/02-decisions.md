@@ -65,6 +65,27 @@ Draft, test in sandbox, show diff, require approval.
 
 ## Data and intelligence decisions
 
+**D-021 — Memory has one owner: Hera.**
+The Hera SQLite store is the source of truth for facts, aliases, journal,
+audit and approvals. The runtime reads and writes memory through the adapter's
+`MemoryStore` contract and never holds its own copy of personal facts.
+Reason: two memory stores means two sources of truth and conflicting facts.
+Still enforced by `server/hera/memory.py`; recall is agent-scoped.
+
+**D-022 — ~~The intelligence API is OpenCode, for now.~~ Superseded by D-030.**
+OpenCode was the first paid intelligence lane, behind the adapter and the
+privacy gate. It was a lane, not a dependency: swapping it is a configuration
+change. The key is read from `HERA_LLM_API_KEY` in `server/.env`, never
+committed and never in a prompt. The provider moved to NanoGPT/Gemini/Groq
+without changing the adapter.
+
+**D-023 — SQLite, not a hosted database.**
+Personal memory stays on owned hardware in SQLite + FTS5. Supabase and other
+hosted databases are excluded on both the privacy rule and the cost rule.
+Postgres is considered only if semantic search or multi-device sync is
+measured as a real need. Local embeddings now cover semantic recall without a
+hosted vector store (D-031), so this remains closed.
+
 **D-024 — Naming: XeRa is the project, Hera is the main agent.**
 XeRa is the product name. Hera is the chief of staff and final voice; Xeno is
 her younger brother and technical specialist; Forge, Sage and Lens are the
@@ -113,7 +134,8 @@ network tools require approval; local OCR does not. This is D-014 in code.
 See `docs/15-tools.md`.
 
 **D-030 — NanoGPT is the intelligence provider (supersedes D-022).**
-One NanoGPT key serves Hera's voice, brain, vision lane and embeddings. The
+One NanoGPT key serves Hera's voice, brain and vision lane (embeddings later
+moved local in D-031). The
 voice and the brain use different models but share the key; the voice still
 never reasons. OpenCode Go is no longer renewed. `HERA_NANOGPT_API_KEY` holds
 the shared key, `HERA_LLM_*` may override the brain, and a populated
@@ -375,9 +397,23 @@ think/shy gestures cannot accumulate arm rotation and spin.
 **D-060 — Selfie requests and image history are first-class.** Conversational
 phrases such as “pic of urself” now force the real `avatar.selfie` tool through
 deterministic orchestration instead of a verbal promise. Exact yes/approve
-messages resume only a genuine pending approval for that session. Generated media is linked to the assistant message,
-so image cards restore after reload/app restart on web and Android. History now
-returns the newest 400 messages rather than the oldest 400.
+messages resume only a genuine pending approval for that session. Generated
+media is linked to the assistant message, so image cards restore after
+reload/app restart on web and Android. History now returns the newest 400
+messages rather than the oldest 400.
+
+**D-061 — Vision is independent of the shared worker model.** Xeno, Forge and
+Sage may share the configured Groq worker lane, but Lens always uses its own
+vision-capable model, base URL and key. A text worker must never silently become
+the image lane; an unconfigured Lens reports unavailable instead of returning a
+misleading provider failure.
+
+**D-062 — Reliability fixes preserve one authoritative runtime.** Approvals are
+bound to exact tool arguments and consumed once; memory/audit writes transact;
+SSE replay is bounded and non-blocking; scheduler tasks fail independently; and
+clients treat server history as authoritative with local caches only as offline
+fallbacks. Desktop state stays outside the install tree, VM state is never
+overwritten by deploy, and backups/restores use SQLite's consistent snapshot API.
 
 ## Decision records now closed
 
@@ -386,7 +422,12 @@ service stays a thin Python/FastAPI integration layer.
 **D-017 — Avatar renderer path.** Superseded by D-034: VRM, not Cubism.
 **D-018 — Desktop shell.** Closed: Tauri 2 ships the desktop app.
 **D-020 — Semantic memory.** Closed: local `fastembed` recall ships beside FTS5.
+**D-022 — Intelligence API.** Closed by D-030: NanoGPT, Gemini and Groq replace
+the single OpenCode lane.
+**D-023 — Hosted database.** Closed: SQLite + FTS5 remains the only store.
+
+**D-019 — Android PWA vs native.** Closed by D-041: the Flutter client ships.
 
 ## Still open
 
-**D-019 — Android PWA vs native.** Pending browser capability tests.
+No decision records are open. Owner actions live in `docs/07-open-questions.md`.

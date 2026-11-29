@@ -124,20 +124,63 @@ fn spawn_backend(root: &Path, installed: bool) -> Option<Child> {
 /// A borderless, transparent window that is only the avatar: no chat, no
 /// panels, nothing behind her. It is a normal window, so the window manager
 /// can move it to any desktop or workspace.
+fn encode_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+fn avatar_url(session_id: Option<&str>, agent: &str) -> String {
+    let mut url = String::from("http://127.0.0.1:8787/?avatar=1");
+    if let Some(id) = session_id.map(str::trim).filter(|id| !id.is_empty()) {
+        url.push_str("&session_id=");
+        url.push_str(&encode_component(id));
+    }
+    url.push_str("&agent=");
+    url.push_str(if agent == "xeno" { "xeno" } else { "hera" });
+    url
+}
+
 #[tauri::command]
-fn open_avatar_window(app: tauri::AppHandle) -> Result<(), String> {
+fn open_avatar_window(
+    app: tauri::AppHandle,
+    session_id: Option<String>,
+    agent: Option<String>,
+) -> Result<(), String> {
+    let agent = match agent.as_deref() {
+        Some("xeno") => "xeno",
+        _ => "hera",
+    };
+    let title = if agent == "xeno" { "Xeno" } else { "Hera" };
+    let url = avatar_url(session_id.as_deref(), agent)
+        .parse::<tauri::Url>()
+        .map_err(|error| error.to_string())?;
+
     if let Some(existing) = app.get_webview_window("avatar") {
+        let _ = existing.set_title(title);
+        // The floating window follows the chat and companion it was opened
+        // from; reload only when the target actually changed.
+        if existing
+            .url()
+            .map(|current| current.as_str() != url.as_str())
+            .unwrap_or(false)
+        {
+            let _ = existing.navigate(url);
+        }
         let _ = existing.show();
         let _ = existing.set_focus();
         return Ok(());
     }
 
-    let url = "http://127.0.0.1:8787/?avatar=1"
-        .parse::<tauri::Url>()
-        .map_err(|error| error.to_string())?;
-
     WebviewWindowBuilder::new(&app, "avatar", WebviewUrl::External(url))
-        .title("Hera")
+        .title(title)
         .inner_size(460.0, 760.0)
         .min_inner_size(260.0, 380.0)
         .decorations(false)
@@ -176,12 +219,17 @@ fn main() {
 
             // Starting with XERA_AVATAR=1 opens her own window immediately.
             if std::env::var("XERA_AVATAR").is_ok() {
-                let _ = open_avatar_window(app.handle().clone());
+                let _ = open_avatar_window(app.handle().clone(), None, None);
             }
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
+                // Closing the floating avatar must not stop the service the
+                // main window is still using.
+                if window.label() != "main" {
+                    return;
+                }
                 if let Some(state) = window.app_handle().try_state::<Backend>() {
                     if let Ok(mut guard) = state.0.lock() {
                         if let Some(mut child) = guard.take() {

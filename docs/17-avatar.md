@@ -1,91 +1,83 @@
-# Avatar: the isolation test and the chosen path
+# Avatar
 
-Status: **decided** (D-017). Persona Engine rejected; Cubism Web SDK chosen.
+Hera is a **VRM 1.0** model rendered in the client with `three` +
+`@pixiv/three-vrm` (D-034). She is not a picture and not a separate native
+window. The server decides what she wears and how she reacts; the renderer only
+consumes events.
 
-## What was tested
+## What is rendered
 
-`Arcevalis/persona-engine` — the candidate named in D-005. Inspected only
-(metadata, project files, README); it was not built or run.
-
-| Check | Finding |
-| --- | --- |
-| Language / stack | **C# / .NET 9** desktop, Silk.NET (OpenGL), ImGui, PortAudio, Spout |
-| Licence | **None** — no licence file, GitHub reports no licence |
-| Hardware | README: **"Mandatory NVIDIA GPU with CUDA support is required"** |
-| Scope | Live2D **plus** LLM, ASR (Whisper), TTS, RVC in one app |
-| Renderer boundaries | A real `Live2D/` module with its own Cubism framework port and `ILive2DAnimationService`, but C#-only |
-| Last activity | April 2025 |
-
-## Why it fails
-
-1. **No licence.** All rights reserved by default. It cannot be adopted,
-   copied or distributed.
-2. **CUDA-mandatory.** The target machine has Intel Iris Xe and no NVIDIA GPU.
-3. **Wrong shape.** It is a C# desktop overlay made for OBS via Spout, not a
-   web renderer. It cannot be embedded in the React UI; using it would mean a
-   second native window and a capture path that does not fit Linux/Hyprland.
-4. **Not separable for us.** The Live2D layer is modular *inside* C#, but
-   consuming it from Python/React needs a C# host process — a new runtime, not
-   a subsystem borrow. D-005 forbids that.
-
-D-005's stated fallback applies: **a small Cubism Web SDK renderer**.
-
-## Chosen path
-
-A Cubism Web SDK renderer inside the React app:
-
-- `pixi-live2d-display` + PixiJS, WebGL — works on Iris Xe, no GPU server.
-- It subscribes to the existing session timeline only:
-  - `avatar.state` → idle / thinking / speaking / error
-  - `emotion.changed` → expression preset
-  - `speech.started` / `speech.ended` → lip-sync window (mouth parameter from
-    the TTS audio amplitude)
-- It never talks to the model, memory or tools.
-
-The current `Presence` panel is the fallback renderer and already consumes the
-same events, so the swap is a component change, not a contract change.
-
-## Prototype (running now)
-
-**Default — VRM.** Hera is the VRoid model from `/models/hera/*.vrm`, rendered
-with `three` + `@pixiv/three-vrm`:
-
-- camera frames a bust; the scene sways gently and breathes
+- camera frames a bust; the scene sways and breathes
 - `blink` on a 2.4–5.6s random timer
 - `aa` lip-sync while `speaking`
 - `emotion.changed` → `happy` / `sad` / `angry` / `relaxed` / `surprised`
 - `lookAt` keeps her eyes on the viewer
-- `avatar.outfit` swaps the model live, no reload
+- `avatar.outfit` swaps the model live, without a reload
+- `behavior` snapshots drive state, gestures and touch reactions (D-053)
 
-**Wardrobe (server-side, `hera/wardrobe.py`).** She chooses; the UI only renders:
+Pose offsets are reset each animation frame, so think/shy gestures cannot
+accumulate arm rotation and spin (D-059).
 
-- night (22:00–07:00) → **casual**
-- day default → **blue dress**
-- about one day in seven → a special outfit (red, formal pink, white shirt),
-  deterministic per date so it never flickers
-- an explicit request ("wear the red dress") overrides the rest of that day
-- the chosen label is injected into her voice prompt, so she knows what she has on
+## Wardrobe is server-owned
 
-`GET /api/v1/avatar` returns `{outfit, label, url, night}`.
+`server/hera/wardrobe.py` chooses; the UI only renders:
+
+| When | Outfit |
+| --- | --- |
+| night, 22:00–07:00 owner-local | casual hoodie |
+| day default | navy blue dress |
+| about one day in seven, deterministic per date | a special outfit (red / formal pink / white shirt) |
+| an explicit request ("wear the red dress") | that outfit for the rest of the day |
+
+The chosen label is injected into the voice prompt, so she knows what she has
+on. `GET /api/v1/avatar?agent=` returns `{outfit, label, url, night}`.
+
+## Layout
 
 | Piece | Where |
 | --- | --- |
 | VRMs | `app/public/models/hera/*.vrm` (gitignored) |
 | VRM renderer | `app/src/components/VrmAvatar.tsx` |
+| Avatar stage and loader | `app/src/components/AvatarStage.tsx`, `AvatarLoader.tsx` |
 | Wardrobe | `server/hera/wardrobe.py`, `server/hera/api/avatar.py` |
+| Behavior director | `server/hera/behavior.py` |
+| Mobile avatar | avatar WebView bound to the native session and agent |
 
-**Fallbacks:** optional Live2D via `VITE_AVATAR_MODEL`, then the vector avatar,
-then the monogram.
+Fallback order is VRM, then the vector/portrait avatar, then a monogram. Live2D
+remains available behind `VITE_AVATAR_MODEL` but is not the default.
 
-## Before shipping
+## Selfies are media, not avatars
 
-- **Cubism SDK licence** — free tier exists, but terms must be read and met.
-- **Model licence** — every Live2D model carries its own; personal use is
-  usually fine, redistribution is not.
-- Keep our event names as the only interface, so the renderer stays replaceable.
+`avatar.selfie` generates a portrait from the current server-selected outfit or
+an explicit request (D-050). When the canonical VRM face crop exists, AI Horde
+img2img uses it at moderate denoising so face shape, hair, eyes and skin tone
+survive while outfit and scene change (D-059). Without a reference it falls
+back to text-only generation (D-051).
+
+- The owner's VRM remains authoritative; generated images never replace it.
+- Images are saved with opaque IDs, recorded in a small SQLite gallery, and
+  served only through the allowlisted `/api/v1/media/{id}` route.
+- Absolute server paths never leave tool results.
+- The reference lives in `server/data/avatar/hera-reference.png` in a checkout
+  and is packaged with desktop/VM deployments.
+
+## Isolation history
+
+Persona Engine was inspected and rejected before any adoption (D-005, D-017):
+no licence, CUDA-mandatory, C#-only and not separable. Its bundled ASR/TTS/LLM
+loop was out of scope regardless. That rejection is why the renderer is a small
+web component driven only by the event contract.
+
+## Before distributing models
+
+- **Model licence.** Each VRoid/VRM asset carries its own terms. Personal use is
+  usually fine; redistribution is not.
+- **Live2D/Cubism.** If the optional path is enabled, its SDK terms apply.
+- Keep event names as the only interface so the renderer stays replaceable.
 
 ## Open
 
-- Which model (licence-cleared) to rig.
-- Lip-sync source: analyse the Piper WAV, or emit amplitude from the server.
-- D-018 (desktop shell) still waits on avatar and audio integration.
+- A second licence-cleared VRM for Xeno.
+- Better lip-sync: analyse the Piper WAV or emit amplitude from the server.
+- Gesture vocabulary is intentionally small; add only gestures the renderer can
+  finish without looking mechanical.

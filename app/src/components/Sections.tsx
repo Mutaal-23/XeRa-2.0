@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getAgents,
   getApprovals,
@@ -250,28 +250,81 @@ interface VoiceProps {
   health: Health | null;
   voices: VoiceOption[];
   selected: Record<string, string>;
+  muted: boolean;
   onSelect: (next: Record<string, string>) => void;
 }
 
-export function VoicePanel({ health, voices, selected, onSelect }: VoiceProps) {
+export function VoicePanel({ health, voices, selected, muted, onSelect }: VoiceProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const previewUrl = useRef<string | null>(null);
+  const runRef = useRef(0);
   const caps = health?.capabilities;
 
+  function stopPreview() {
+    const audio = audioRef.current;
+    audioRef.current = null;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    if (previewUrl.current) {
+      URL.revokeObjectURL(previewUrl.current);
+      previewUrl.current = null;
+    }
+  }
+
+  // Muting or closing the panel must silence a sample that is still in flight.
+  useEffect(() => {
+    if (!muted) return;
+    runRef.current += 1;
+    stopPreview();
+    setBusy(false);
+    setNote(null);
+  }, [muted]);
+
+  useEffect(
+    () => () => {
+      runRef.current += 1;
+      stopPreview();
+    },
+    [],
+  );
+
   async function speak(voice?: string) {
+    if (muted) return;
+    const run = ++runRef.current;
+    stopPreview();
     setBusy(true);
     setNote(null);
     try {
       const blob = await synthesizeSpeech("Hello. This is how I sound.", voice);
+      // The voice was muted or another sample started while this one rendered.
+      if (run !== runRef.current) return;
       const url = URL.createObjectURL(blob);
+      previewUrl.current = url;
       const audio = new Audio(url);
-      audio.onended = () => URL.revokeObjectURL(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          if (previewUrl.current === url) {
+            URL.revokeObjectURL(url);
+            previewUrl.current = null;
+          }
+        }
+      };
       await audio.play();
+      if (run !== runRef.current) return;
       setNote("Playing a local sample.");
     } catch (cause) {
-      setNote(cause instanceof Error ? cause.message : "Speech unavailable");
+      if (run === runRef.current) {
+        setNote(cause instanceof Error ? cause.message : "Speech unavailable");
+      }
     } finally {
-      setBusy(false);
+      if (run === runRef.current) setBusy(false);
     }
   }
 
@@ -388,6 +441,17 @@ export function WorkspacesPanel() {
   );
 }
 
+function approvalExpiry(approval: Approval): { expired: boolean; label: string } {
+  if (approval.status !== "pending") return { expired: true, label: approval.status };
+  if (!approval.expires_at) return { expired: false, label: "" };
+  const at = new Date(approval.expires_at).getTime();
+  if (Number.isNaN(at)) return { expired: false, label: "" };
+  const left = at - Date.now();
+  if (left <= 0) return { expired: true, label: "expired" };
+  const minutes = Math.ceil(left / 60000);
+  return { expired: false, label: minutes <= 90 ? `expires in ${minutes} min` : "" };
+}
+
 export function ToolsPanel() {
   const tools = useLoad(getTools);
   const approvals = useLoad(getApprovals);
@@ -417,22 +481,38 @@ export function ToolsPanel() {
           <Empty>Nothing waiting. Camera and network tools ask first.</Empty>
         ) : null}
         <ul className="rows">
-          {(approvals.data?.approvals as Approval[] | undefined)?.map((approval) => (
-            <li key={approval.id} className="row row-tall">
-              <span>
-                <strong>{approval.tool}</strong>
-                <span className="muted small"> — {approval.subject}</span>
-              </span>
-              <span className="row-actions">
-                <button type="button" className="ghost-btn" onClick={() => decide(approval.id, "deny")}>
-                  Deny
-                </button>
-                <button type="button" className="primary-btn small" onClick={() => decide(approval.id, "approve")}>
-                  Approve
-                </button>
-              </span>
-            </li>
-          ))}
+          {(approvals.data?.approvals as Approval[] | undefined)?.map((approval) => {
+            const expiry = approvalExpiry(approval);
+            return (
+              <li key={approval.id} className="row row-tall">
+                <span>
+                  <strong>{approval.tool}</strong>
+                  <span className="muted small"> — {approval.subject}</span>
+                  {expiry.label ? (
+                    <span className="muted small"> · {expiry.label}</span>
+                  ) : null}
+                </span>
+                <span className="row-actions">
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => decide(approval.id, "deny")}
+                    disabled={expiry.expired}
+                  >
+                    Deny
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-btn small"
+                    onClick={() => decide(approval.id, "approve")}
+                    disabled={expiry.expired}
+                  >
+                    Approve
+                  </button>
+                </span>
+              </li>
+            );
+          })}
         </ul>
         {note ? <p className="muted small">{note}</p> : null}
       </section>

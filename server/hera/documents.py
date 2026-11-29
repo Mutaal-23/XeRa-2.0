@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import io
+import os
 import re
+import select
 import subprocess
+import tempfile
+import time
 import zipfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -15,6 +20,8 @@ from hera.settings import settings
 _TEXT_EXTENSIONS = {".txt", ".md", ".csv", ".json", ".log"}
 _SUPPORTED = _TEXT_EXTENSIONS | {".pdf", ".docx"}
 _WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_PDF_TIMEOUT = 30
+_PDF_COMMAND = ["pdftotext", "-enc", "UTF-8", "-layout", "-", "-"]
 
 
 class DocumentError(RuntimeError):
@@ -36,20 +43,89 @@ def _clean(text: str) -> str:
     return "\n".join(cleaned).strip()[: settings.document_max_extracted_chars]
 
 
-def _extract_pdf(data: bytes, runner: Callable) -> str:
+def pdf_output_limit() -> int:
+    """Hard cap on bytes read from the PDF extractor.
+
+    Cleaned text is already truncated to ``document_max_extracted_chars``, so
+    anything beyond a few times that is not going to be stored anyway. The cap
+    stops a hostile or pathological PDF from filling memory.
+    """
+    return max(4096, min(settings.document_max_bytes, 4 * settings.document_max_extracted_chars))
+
+
+def _collect_bounded(
+    command: list[str],
+    data: bytes,
+    *,
+    limit: int,
+    timeout: float = _PDF_TIMEOUT,
+) -> tuple[int, bytes]:
+    """Run *command* on *data* reading at most *limit* bytes of stdout.
+
+    Output is read incrementally from a non-blocking pipe and the child is
+    killed as soon as the cap or the deadline is crossed. Input goes through a
+    temporary file so a child that never reads stdin cannot block the caller.
+    """
     try:
-        result = runner(
-            ["pdftotext", "-enc", "UTF-8", "-layout", "-", "-"],
-            input=data,
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        with tempfile.TemporaryFile() as stdin:
+            stdin.write(data)
+            stdin.seek(0)
+            proc = subprocess.Popen(
+                command,
+                stdin=stdin,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+    except OSError as exc:
         raise DocumentError("PDF extraction failed") from exc
-    if result.returncode != 0:
+
+    assert proc.stdout is not None
+    fd = proc.stdout.fileno()
+    os.set_blocking(fd, False)
+    deadline = time.monotonic() + timeout
+    out = bytearray()
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                proc.kill()
+                raise DocumentError("PDF extraction timed out")
+            ready, _, _ = select.select([fd], [], [], min(remaining, 0.5))
+            if not ready:
+                continue
+            try:
+                block = os.read(fd, 65536)
+            except BlockingIOError:
+                continue
+            if not block:
+                break
+            out.extend(block)
+            if len(out) > limit:
+                proc.kill()
+                raise DocumentError("PDF text output is too large")
+    finally:
+        proc.stdout.close()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    return proc.returncode, bytes(out)
+
+
+def _extract_pdf(data: bytes, collector: Callable = _collect_bounded) -> str:
+    limit = pdf_output_limit()
+    try:
+        returncode, out = collector(
+            list(_PDF_COMMAND), data, limit=limit, timeout=_PDF_TIMEOUT
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise DocumentError("PDF extraction failed") from exc
+    if returncode != 0:
         raise DocumentError("PDF extraction failed")
-    return result.stdout.decode("utf-8", errors="replace")
+    if len(out) > limit:
+        raise DocumentError("PDF text output is too large")
+    return out.decode("utf-8", errors="replace")
 
 
 def _extract_docx(data: bytes) -> str:
@@ -81,7 +157,7 @@ def extract_document(
     filename: str,
     data: bytes,
     *,
-    runner: Callable = subprocess.run,
+    collector: Callable = _collect_bounded,
 ) -> str:
     """Extract text from a small allowlisted document without a paid service."""
     if not data:
@@ -94,7 +170,7 @@ def extract_document(
     if suffix == ".pdf":
         if not data.startswith(b"%PDF-"):
             raise DocumentError("invalid PDF signature")
-        text = _extract_pdf(data, runner)
+        text = _extract_pdf(data, collector)
     elif suffix == ".docx":
         if not data.startswith(b"PK"):
             raise DocumentError("invalid DOCX signature")
@@ -109,13 +185,33 @@ def extract_document(
     return cleaned
 
 
-def chunk_text(text: str) -> list[str]:
-    """Character chunks with sentence/paragraph boundaries and small overlap."""
+@dataclass(frozen=True)
+class ChunkPlan:
+    """Chunks plus whether the character cap stopped indexing early."""
+
+    chunks: list[str]
+    truncated: bool
+    total_chars: int
+    indexed_chars: int
+
+
+def plan_chunks(text: str) -> ChunkPlan:
+    """Character chunks with sentence/paragraph boundaries and small overlap.
+
+    Reports truncation: a long document is indexed up to
+    ``document_max_chunks`` and the remainder is dropped, which the upload
+    response must say out loud rather than pretend the document is complete.
+    """
     size = max(200, settings.document_chunk_chars)
     overlap = max(0, min(settings.document_chunk_overlap, size // 3))
+    max_chunks = max(0, settings.document_max_chunks)
     chunks: list[str] = []
     start = 0
-    while start < len(text) and len(chunks) < settings.document_max_chunks:
+    truncated = False
+    while start < len(text):
+        if len(chunks) >= max_chunks:
+            truncated = True
+            break
         end = min(len(text), start + size)
         if end < len(text):
             boundary = max(
@@ -131,4 +227,14 @@ def chunk_text(text: str) -> list[str]:
         if end >= len(text):
             break
         start = max(start + 1, end - overlap)
-    return chunks
+    indexed = sum(len(chunk) for chunk in chunks)
+    return ChunkPlan(
+        chunks=chunks,
+        truncated=truncated,
+        total_chars=len(text),
+        indexed_chars=indexed,
+    )
+
+
+def chunk_text(text: str) -> list[str]:
+    return plan_chunks(text).chunks

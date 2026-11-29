@@ -7,38 +7,78 @@ free, open-source, self-hosted, or runs on hardware already owned.
 
 Not acceptable without explicit owner approval:
 
-- paid TTS, STT or voice-agent APIs (this is why ElevenLabs is out),
+- paid TTS, STT or voice-agent APIs,
 - paid hosted databases or vector stores,
 - paid automation platforms,
 - paid GPU inference for voice or avatar,
 - any core feature that depends on a free tier staying free,
 - any framework that is free but needs a paid hosted component to run.
 
-## Current recurring spend
+## What actually costs money
 
-| Item | Cost |
-| --- | --- |
-| Intelligence API | paid, provider TBD (Phase 1) |
-| Voice (sherpa-onnx, Silero, Kokoro, Piper) | $0 |
-| Avatar renderer | $0, subject to licence |
-| UI and desktop packaging | $0 |
-| Storage (SQLite) | $0 |
-| Orchestration and adapter | $0 |
-| **Total infrastructure** | **$0** |
+| Item | Billing | Notes |
+| --- | --- | --- |
+| Hera voice (NanoGPT `gemma-4-12b-it-starry-ocean`) | per token | input $0.05/M, output $0.25/M, cached $0.025/M (D-033) |
+| Hera brain (Gemini `gemini-3.5-flash-lite`) | per token | free tier or paid plan; check the provider console |
+| Brain fallback (NanoGPT `deepseek/deepseek-v4.1-flash`) | per token | used only after Gemini quota/rate exhaustion, latched for the local day (D-039) |
+| Workers (Groq `openai/gpt-oss-120b`) | per token | free tier with rate limits, no SLA |
+| Optional OpenRouter lanes | per token | only when explicitly configured |
+| Piper TTS, faster-whisper, fastembed | $0 | CPU, on-device |
+| Avatar, UI, desktop packaging | $0 | VRM + `three` |
+| SQLite storage and backups | $0 | local disk |
+| Oracle ARM VM | already owned | electricity and network are real but separate |
+| Tailscale Serve | free tier | private tailnet exposure |
 
-## What money can buy
+## What the service does and does not know
 
-| Spend | What it unlocks |
-| --- | --- |
-| Intelligence API subscription | the companion's actual intelligence |
-| GPU session, on demand | fast local inference, if ever required |
-| GPU hardware, owned | only after the rental math is measured |
+The outbound ledger (`outbound` table) records, for every provider call:
 
-Hardware, electricity and network are real costs and are recorded separately
-from software costs.
+- lane, agent and model,
+- a SHA-256 of the question (never the text),
+- answer character count,
+- success/failure and elapsed seconds.
+
+It does **not** record provider token counts or a dollar amount. There is no
+built-in spend cap, budget alert or invoice reconciliation. The honest summary
+is:
+
+1. The provider dashboards are the source of truth for spend.
+2. The local ledger is useful for "which lane ran, how often, how slow, did it
+   fail" — not for billing.
+3. Setting a hard spend limit is an owner action in each provider console.
+
+A future change can record usage when a provider returns it, but the current
+schema does not pretend to.
+
+## Free-tier limitations
+
+- Free tiers can rate-limit, change price or disappear. Every lane has a fake
+  implementation and a fallback so a provider outage degrades a turn rather
+  than breaking the app.
+- Free image generation (Pollinations, then AI Horde) has no SLA and can queue
+  for minutes. It is a fallback, not a promise.
+- Embeddings are local, so semantic recall never depends on a paid endpoint.
+- The VM has no GPU. Anything that needs CUDA is out of scope.
+
+## Guardrails
+
+- Keep one provider key per function; a leaked key is rotated, not reused
+  (`docs/18-operations.md`).
+- `GET /health` names the active models; `server/scripts/verify_lanes.py` checks
+  they answer.
+- When a provider quota is exhausted, the fallback is explicit and visible as
+  `turn.ended.degraded` — it is not silently billed to another account.
+- Re-measure before changing a model. The price that justified a choice is
+  written in `docs/02-decisions.md`.
 
 ## Measurement discipline
 
-Cost is measured, not estimated. Every paid call is logged with model, token
-count and timestamp. A monthly summary is produced from the log, not from
-memory.
+Cost is measured, not estimated. Before adding a paid dependency, record:
+
+1. the measured latency on this hardware,
+2. the price per million input and output tokens,
+3. which turns would use it,
+4. the fallback if it disappears.
+
+A monthly summary comes from provider dashboards plus the local outbound ledger,
+not from memory.

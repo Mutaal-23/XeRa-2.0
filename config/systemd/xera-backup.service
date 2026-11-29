@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up XeRa SQLite memory
+Documentation=file://@XERA_HOME@/docs/18-operations.md
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=@XERA_USER@
+Group=@XERA_USER@
+WorkingDirectory=@XERA_HOME@
+Environment=XERA_DB=@XERA_HOME@/server/data/hera.db
+Environment=XERA_BACKUP_DIR=@XERA_HOME@/server/data/backups
+Environment=XERA_BACKUP_KEEP=14
+ExecStart=/bin/bash @XERA_HOME@/scripts/backup-db.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

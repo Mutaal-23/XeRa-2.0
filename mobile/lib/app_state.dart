@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -61,6 +62,13 @@ class AppState extends ChangeNotifier {
   AudioPlayer? _player;
   bool _disposed = false;
   int _seq = 0;
+  int _speechToken = 0;
+  int _turnToken = 0;
+  StreamSubscription<SseEvent>? _turnSubscription;
+  Completer<void>? _turnCompleter;
+  final Set<int> _seenReminders = <int>{};
+  String? _lastFailedText;
+  String? _lastPrompt;
 
   String baseUrl;
   String agent;
@@ -89,34 +97,139 @@ class AppState extends ChangeNotifier {
 
   bool get hasConversation => items.isNotEmpty;
 
+  bool get canRetry => _lastFailedText != null && !busy;
+
+  // ------------------------------------------------------------------ drafts
+
+  String get _draftKey => 'xera.draft.${sessionId ?? 'none'}';
+
+  String get draft => _prefs.getString(_draftKey) ?? '';
+
+  Future<void> saveDraft(String value) async {
+    if (value.trim().isEmpty) {
+      await _prefs.remove(_draftKey);
+    } else {
+      await _prefs.setString(_draftKey, value);
+    }
+  }
+
+  Future<void> clearDraft() => _prefs.remove(_draftKey);
+
+  // ------------------------------------------------------- cached transcript
+
+  String _cacheKey(String id) => 'xera.cache.$id';
+
+  void _cacheItems() {
+    final sid = sessionId;
+    if (sid == null || sid.isEmpty || items.isEmpty) return;
+    try {
+      final recent =
+          items.length > 80 ? items.sublist(items.length - 80) : items;
+      final payload = recent
+          .map((item) => <String, dynamic>{
+                'id': item.id,
+                'role': item.role,
+                'text': item.text.length > 8000
+                    ? item.text.substring(0, 8000)
+                    : item.text,
+                'imageId': item.imageId,
+                'imageUrl': item.imageUrl,
+                'imageAlt': item.imageAlt,
+              })
+          .toList(growable: false);
+      unawaited(_prefs.setString(_cacheKey(sid), jsonEncode(payload)));
+    } catch (_) {
+      // Caching is a convenience; never let it break a turn.
+    }
+  }
+
+  List<ChatItem> _cachedItems(String sid) {
+    try {
+      final raw = _prefs.getString(_cacheKey(sid));
+      if (raw == null || raw.isEmpty) return const <ChatItem>[];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <ChatItem>[];
+      final out = <ChatItem>[];
+      for (final entry in decoded) {
+        if (entry is! Map) continue;
+        final id = entry['id'];
+        final role = entry['role'];
+        if (id is! String || role is! String) continue;
+        out.add(ChatItem(
+          id: id,
+          role: role,
+          text: entry['text'] is String ? entry['text'] as String : '',
+          imageId: entry['imageId']?.toString(),
+          imageUrl: entry['imageUrl']?.toString(),
+          imageAlt: entry['imageAlt']?.toString(),
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const <ChatItem>[];
+    }
+  }
+
+  static bool _realTitle(String value) {
+    final text = value.trim().toLowerCase();
+    return text.isNotEmpty &&
+        text != 'untitled chat' &&
+        text != 'new chat' &&
+        text != 'current chat';
+  }
+
   // ------------------------------------------------------------- lifecycle
 
   Future<void> bootstrap() async {
     if (ready) return;
     await loadSessions();
+    // The server is the source of truth for which chat was last open. Local
+    // storage is only a fallback when the service cannot answer at all.
+    String? serverLast;
+    var serverReachable = true;
+    try {
+      serverLast = await api.lastSession();
+    } catch (_) {
+      serverReachable = false;
+      serverLast = null;
+    }
     final saved = sessionId;
-    if (saved != null && saved.isNotEmpty) {
-      await openSession(saved, silent: true);
-    } else {
-      String? last;
-      try {
-        last = await api.lastSession();
-      } catch (_) {
-        last = null;
+    if (serverLast != null && serverLast.isNotEmpty) {
+      var exists = sessions.any((summary) => summary.id == serverLast);
+      if (!exists) {
+        try {
+          exists = await api.sessionExists(serverLast);
+        } catch (_) {
+          exists = false;
+        }
       }
-      if (last != null && last.isNotEmpty) {
-        await openSession(last, silent: true);
+      if (exists) {
+        await openSession(serverLast, silent: true);
       } else {
         await newChat(silent: true);
       }
+    } else if (serverReachable) {
+      await newChat(silent: true);
+    } else if (saved != null && saved.isNotEmpty) {
+      // Offline launch: reopen the last local chat from its cached transcript.
+      await openSession(saved, silent: true);
+    } else {
+      await newChat(silent: true);
     }
     ready = true;
     _notify();
+    unawaited(checkDueReminders());
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _turnToken += 1;
+    unawaited(_turnSubscription?.cancel());
+    _turnSubscription = null;
+    final pending = _turnCompleter;
+    _turnCompleter = null;
+    if (pending != null && !pending.isCompleted) pending.complete();
     unawaited(_recorder.dispose());
     final player = _player;
     _player = null;
@@ -136,6 +249,7 @@ class AppState extends ChangeNotifier {
   Future<void> setBaseUrl(String value) async {
     final clean = _normalize(value);
     if (clean.isEmpty || clean == baseUrl) return;
+    _abortTurn();
     baseUrl = clean;
     api.baseUrl = clean;
     unawaited(_prefs.setString(_kBase, clean));
@@ -149,6 +263,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> setAgent(String value) async {
     if (value == agent) return;
+    _abortTurn();
     agent = value;
     unawaited(_prefs.setString(_kAgent, value));
     _notify();
@@ -162,6 +277,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> toggleMute() async {
     muted = !muted;
+    _speechToken += 1;
     unawaited(_prefs.setBool(_kMuted, muted));
     if (muted) {
       final player = _player;
@@ -176,9 +292,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> newChat({bool silent = false}) async {
+    _abortTurn();
     sessionId = null;
     unawaited(_prefs.remove(_kSession));
     items.clear();
+    _lastFailedText = null;
     error = null;
     busy = false;
     activityLabel = null;
@@ -196,9 +314,27 @@ class AppState extends ChangeNotifier {
   Future<void> loadSessions() async {
     try {
       final raw = await api.listSessions();
+      final incoming =
+          raw.map(_sessionFrom).whereType<SessionSummary>().toList();
+      final previous = {for (final summary in sessions) summary.id: summary};
       sessions
         ..clear()
-        ..addAll(raw.map(_sessionFrom).whereType<SessionSummary>());
+        ..addAll(incoming.map((entry) {
+          final local = previous[entry.id];
+          // A locally known title beats a placeholder from the server, so the
+          // list does not flicker back to "Untitled chat" after a turn.
+          if (local != null &&
+              _realTitle(local.title) &&
+              !_realTitle(entry.title)) {
+            return SessionSummary(
+              id: entry.id,
+              title: local.title,
+              agent: entry.agent ?? local.agent,
+              updatedAt: entry.updatedAt,
+            );
+          }
+          return entry;
+        }));
       offline = false;
     } catch (e) {
       offline = true;
@@ -207,8 +343,11 @@ class AppState extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> openSession(String id, {bool silent = false}) async {
-    if (id.isEmpty || id == sessionId && items.isNotEmpty) return;
+  Future<void> openSession(String id,
+      {bool silent = false, bool force = false}) async {
+    if (id.isEmpty) return;
+    if (!force && id == sessionId && items.isNotEmpty) return;
+    _abortTurn();
     busy = true;
     if (!silent) error = null;
     _notify();
@@ -220,8 +359,21 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll(history.map(_historyItem).whereType<ChatItem>());
       offline = false;
+      _cacheItems();
+      await _restoreApprovals(id);
     } catch (e) {
-      if (!silent) error = _friendly(e);
+      // Offline: fall back to the transcript cached on this device.
+      final cached = _cachedItems(id);
+      if (cached.isNotEmpty) {
+        sessionId = id;
+        unawaited(_prefs.setString(_kSession, id));
+        items
+          ..clear()
+          ..addAll(cached);
+        offline = true;
+      } else if (!silent) {
+        error = _friendly(e);
+      }
     } finally {
       busy = false;
       activityLabel = null;
@@ -229,145 +381,282 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> _restoreApprovals(String id) async {
+    try {
+      final pending = await api.pendingApprovals();
+      var added = false;
+      for (final raw in pending) {
+        if (raw['session_id']?.toString() != id) continue;
+        final approvalId = raw['id']?.toString();
+        final tool = raw['tool']?.toString();
+        if (approvalId == null || tool == null || tool.isEmpty) continue;
+        if (items.any((item) => item.approval?.id == approvalId)) continue;
+        Map<String, dynamic>? args;
+        final subject = raw['subject'];
+        if (subject is String) {
+          try {
+            final decoded = jsonDecode(subject);
+            if (decoded is Map) args = decoded.cast<String, dynamic>();
+          } catch (_) {
+            // The subject is display-only when it is not JSON.
+          }
+        }
+        final expiry = DateTime.tryParse(raw['expires_at']?.toString() ?? '');
+        final item = ChatItem(
+          id: 'approval-$approvalId',
+          role: 'assistant',
+          text: 'Approval needed for $tool.',
+        );
+        item.approval = Approval(
+          id: approvalId,
+          tool: tool,
+          args: args,
+          expiresAt: expiry,
+        );
+        items.add(item);
+        added = true;
+      }
+      if (added) {
+        _cacheItems();
+        _notify();
+      }
+    } catch (_) {
+      // Approval recovery is best effort while offline.
+    }
+  }
+
   // ----------------------------------------------------------------- turns
 
-  Future<void> send(String raw) async {
+  Future<void> send(String raw, {bool echoUser = true}) async {
     final text = raw.trim();
     if (text.isEmpty || busy) return;
     error = null;
-    items.add(ChatItem(id: _nid(), role: 'user', text: text));
+    _lastFailedText = null;
+    _lastPrompt = text;
+    if (echoUser) {
+      items.add(ChatItem(id: _nid(), role: 'user', text: text));
+    }
     final reply = ChatItem(id: _nid(), role: 'assistant', streaming: true);
     items.add(reply);
     busy = true;
+    unawaited(clearDraft());
     _notify();
     await _run(
-        () => api.streamTurn(sessionId: sessionId, message: text, agent: agent),
-        reply);
+      () => api.streamTurn(sessionId: sessionId, message: text, agent: agent),
+      reply,
+      text,
+    );
+  }
+
+  /// Re-send the last failed message without adding a second user bubble.
+  Future<void> retryLast() async {
+    final text = _lastFailedText;
+    if (text == null || busy) return;
+    _lastFailedText = null;
+    if (items.isNotEmpty && !items.last.isUser && items.last.failed) {
+      items.removeLast();
+    }
+    await send(text, echoUser: false);
   }
 
   Future<void> resolveApproval(
       ChatItem item, Approval approval, bool approve) async {
-    if (busy || !approval.isPending) return;
+    if (busy || !approval.isPending) {
+      if (approval.isExpired) {
+        approval.status = ApprovalStatus.expired;
+        error = 'That approval has expired.';
+        _notify();
+      }
+      return;
+    }
     approval.status = approve ? ApprovalStatus.approved : ApprovalStatus.denied;
-    _notify();
+    error = null;
 
+    if (!approve) {
+      // Denying records the decision only; nothing may resume from a denial.
+      try {
+        await api.resolveApproval(approval.id, false);
+      } catch (e) {
+        approval.status = ApprovalStatus.failed;
+        error = _friendly(e);
+      }
+      _notify();
+      return;
+    }
+
+    _notify();
     final reply = ChatItem(id: _nid(), role: 'assistant', streaming: true);
     items.add(reply);
     busy = true;
     _notify();
+    final token = _turnToken;
 
     try {
-      await api.resolveApproval(approval.id, approve);
-      final sid = sessionId;
-      if (sid == null) throw ApiException(0, 'No active session to resume');
-      await _consume(api.streamResume(approvalId: approval.id), reply);
+      await api.resolveApproval(approval.id, true);
+      if (token != _turnToken) return;
+      await _consume(token, api.streamResume(approvalId: approval.id), reply);
     } catch (e) {
+      if (token != _turnToken) return;
       approval.status = ApprovalStatus.failed;
       reply.failed = true;
       reply.text = reply.text.isEmpty
           ? _friendly(e)
           : '${reply.text}\n\n⚠️ ${_friendly(e)}';
     } finally {
-      busy = false;
-      activityLabel = null;
-      reply.streaming = false;
-      _notify();
-      if (!muted && !reply.failed && reply.text.trim().isNotEmpty) {
-        unawaited(speak(reply.text));
+      if (token == _turnToken) {
+        busy = false;
+        activityLabel = null;
+        reply.streaming = false;
+        _notify();
+        _cacheItems();
+        unawaited(loadSessions());
+        unawaited(checkDueReminders());
+        if (!muted && !reply.failed && reply.text.trim().isNotEmpty) {
+          unawaited(speak(reply.text));
+        }
       }
     }
   }
 
-  Future<void> _run(Stream<SseEvent> Function() open, ChatItem reply) async {
+  Future<void> _run(
+      Stream<SseEvent> Function() open, ChatItem reply, String prompt) async {
+    final token = _turnToken;
     try {
-      await _consume(open(), reply);
+      await _consume(token, open(), reply);
     } catch (e) {
+      if (token != _turnToken) return;
       reply.failed = true;
+      _lastFailedText = prompt;
       final message = _friendly(e);
       reply.text =
           reply.text.isEmpty ? message : '${reply.text}\n\n⚠️ $message';
     } finally {
-      busy = false;
-      activityLabel = null;
-      reply.streaming = false;
-      _notify();
-      unawaited(loadSessions());
-      if (!muted && !reply.failed && reply.text.trim().isNotEmpty) {
-        unawaited(speak(reply.text));
+      if (token == _turnToken) {
+        busy = false;
+        activityLabel = null;
+        reply.streaming = false;
+        _notify();
+        _cacheItems();
+        unawaited(loadSessions());
+        unawaited(checkDueReminders());
+        if (!muted && !reply.failed && reply.text.trim().isNotEmpty) {
+          unawaited(speak(reply.text));
+        }
       }
     }
   }
 
-  Future<void> _consume(Stream<SseEvent> stream, ChatItem reply) async {
-    await for (final event in stream) {
-      final type = event.type;
-      if (type == 'turn.started' || type == 'started') {
-        activityStage = 'thinking';
-        activityLabel = null;
-        final id = event.data['session_id'] ??
-            event.data['sessionId'] ??
-            event.data['id'];
-        if (id is String && id.isNotEmpty) {
-          sessionId = id;
-          unawaited(_prefs.setString(_kSession, id));
-          final title = event.data['title'];
-          if (title is String && title.isNotEmpty) {
-            _upsertSession(SessionSummary(id: id, title: title, agent: agent));
-          }
-        }
-        _notify();
-      } else if (type == 'turn.status') {
-        final stage = event.data['stage']?.toString();
-        if (const {
-          'thinking',
-          'web_search',
-          'image_generate',
-          'tool_run',
-          'speaking',
-        }.contains(stage)) {
-          activityStage = stage!;
-        }
-        activityLabel = event.data['label']?.toString();
-        _notify();
-      } else if (type == 'turn.token' ||
-          type == 'token' ||
-          type == 'assistant.token' ||
-          type == 'delta') {
-        reply.text += event.text;
-        activityLabel = null;
-        _notify();
-      } else if (type == 'turn.cleared' || type == 'cleared') {
-        reply.text = '';
-        _notify();
-      } else if (type == 'image.generated') {
-        final url = event.data['url']?.toString();
-        if (url != null && url.isNotEmpty) {
-          reply.imageId = event.data['id']?.toString();
-          reply.imageUrl = Uri.parse(baseUrl).resolve(url).toString();
-          reply.imageAlt = event.data['alt']?.toString() ?? 'Generated image';
-        }
-        _notify();
-      } else if (type == 'tool.ran' ||
-          type == 'tool' ||
-          type == 'approval.pending') {
-        _applyTool(event, reply);
-        _notify();
-      } else if (type == 'turn.ended' ||
-          type == 'done' ||
-          type == 'completed') {
-        final finalText = event.data['text'] ??
-            event.data['content'] ??
-            event.data['message'];
-        if (finalText is String && reply.text.isEmpty) reply.text = finalText;
-        activityLabel = null;
-        _notify();
-      } else if (type == 'error' || type == 'turn.error') {
-        final message =
-            event.data['message'] ?? event.data['detail'] ?? 'The turn failed';
-        reply.failed = true;
-        reply.text = message.toString();
-        _notify();
+  /// Stop the turn in flight; its late events become harmless.
+  void _abortTurn() {
+    _turnToken += 1;
+    final subscription = _turnSubscription;
+    _turnSubscription = null;
+    unawaited(subscription?.cancel());
+    final completer = _turnCompleter;
+    _turnCompleter = null;
+    if (completer != null && !completer.isCompleted) completer.complete();
+    for (final item in items) {
+      if (item.streaming) item.streaming = false;
+    }
+    busy = false;
+    activityLabel = null;
+  }
+
+  Future<void> _consume(int token, Stream<SseEvent> stream, ChatItem reply) {
+    final completer = Completer<void>();
+    _turnCompleter = completer;
+    late StreamSubscription<SseEvent> subscription;
+    subscription = stream.listen(
+      (event) {
+        if (token != _turnToken) return;
+        _handleEvent(event, reply);
+      },
+      onError: (Object e, StackTrace st) {
+        if (!completer.isCompleted) completer.completeError(e, st);
+      },
+      onDone: () {
+        if (!completer.isCompleted) completer.complete();
+      },
+      cancelOnError: true,
+    );
+    _turnSubscription = subscription;
+    return completer.future.whenComplete(() {
+      if (identical(_turnSubscription, subscription)) {
+        _turnSubscription = null;
       }
+      if (identical(_turnCompleter, completer)) {
+        _turnCompleter = null;
+      }
+      unawaited(subscription.cancel());
+    });
+  }
+
+  void _handleEvent(SseEvent event, ChatItem reply) {
+    final type = event.type;
+    if (type == 'turn.started' || type == 'started') {
+      activityStage = 'thinking';
+      activityLabel = null;
+      final id = event.data['session_id'] ??
+          event.data['sessionId'] ??
+          event.data['id'];
+      if (id is String && id.isNotEmpty) {
+        sessionId = id;
+        unawaited(_prefs.setString(_kSession, id));
+        final title = event.data['title'];
+        if (title is String && title.isNotEmpty) {
+          _upsertSession(SessionSummary(id: id, title: title, agent: agent));
+        }
+      }
+      _notify();
+    } else if (type == 'turn.status') {
+      final stage = event.data['stage']?.toString();
+      if (const {
+        'thinking',
+        'web_search',
+        'image_generate',
+        'tool_run',
+        'speaking',
+      }.contains(stage)) {
+        activityStage = stage!;
+      }
+      activityLabel = event.data['label']?.toString();
+      _notify();
+    } else if (type == 'turn.token' ||
+        type == 'token' ||
+        type == 'assistant.token' ||
+        type == 'delta') {
+      reply.text += event.text;
+      activityLabel = null;
+      _notify();
+    } else if (type == 'turn.cleared' || type == 'cleared') {
+      reply.text = '';
+      _notify();
+    } else if (type == 'image.generated') {
+      final url = event.data['url']?.toString();
+      if (url != null && url.isNotEmpty) {
+        reply.imageId = event.data['id']?.toString();
+        reply.imageUrl = Uri.parse(baseUrl).resolve(url).toString();
+        reply.imageAlt = event.data['alt']?.toString() ?? 'Generated image';
+      }
+      _notify();
+    } else if (type == 'tool.ran' ||
+        type == 'tool' ||
+        type == 'approval.pending') {
+      _applyTool(event, reply);
+      _notify();
+    } else if (type == 'turn.ended' || type == 'done' || type == 'completed') {
+      final finalText =
+          event.data['text'] ?? event.data['content'] ?? event.data['message'];
+      if (finalText is String && reply.text.isEmpty) reply.text = finalText;
+      activityLabel = null;
+      _notify();
+    } else if (type == 'error' || type == 'turn.error') {
+      final message =
+          event.data['message'] ?? event.data['detail'] ?? 'The turn failed';
+      reply.failed = true;
+      reply.text = message.toString();
+      _lastFailedText = _lastPrompt;
+      _notify();
     }
   }
 
@@ -397,7 +686,12 @@ class AppState extends ChangeNotifier {
       'awaiting-approval'
     };
     if (rawId != null && waiting.contains(status)) {
-      reply.approval = Approval(id: rawId.toString(), tool: tool, args: args);
+      reply.approval = Approval(
+        id: rawId.toString(),
+        tool: tool,
+        args: args,
+        expiresAt: DateTime.tryParse(data['expires_at']?.toString() ?? ''),
+      );
       return;
     }
 
@@ -408,22 +702,72 @@ class AppState extends ChangeNotifier {
     reply.text += '\n\n· $label${note.isEmpty ? '' : ' — $note'}';
   }
 
+  // --------------------------------------------------------------- reminders
+
+  /// Show and consume reminders that fell due while the phone was away.
+  Future<void> checkDueReminders() async {
+    try {
+      final due = await api.dueReminders();
+      var added = false;
+      for (final raw in due) {
+        final id = int.tryParse(raw['id']?.toString() ?? '');
+        final text = raw['text']?.toString().trim() ?? '';
+        if (id == null || text.isEmpty || !_seenReminders.add(id)) continue;
+        items.add(
+          ChatItem(id: _nid(), role: 'system', text: '⏰ Reminder: $text'),
+        );
+        added = true;
+        // Consume it so the same reminder is not delivered twice.
+        unawaited(api.completeReminder(id.toString()).catchError((_) {}));
+      }
+      if (added) {
+        _cacheItems();
+        _notify();
+      }
+    } catch (_) {
+      // Reminders are best effort when offline.
+    }
+  }
+
+  /// Called when Android backgrounds the app: stop the microphone and audio.
+  Future<void> handleLifecycleStop() async {
+    _speechToken += 1;
+    final player = _player;
+    if (player != null) unawaited(player.stop());
+    if (!recording) return;
+    recording = false;
+    _notify();
+    try {
+      final path = await _recorder.stop();
+      if (path != null) {
+        final file = File(path);
+        if (await file.exists()) unawaited(file.delete());
+      }
+    } catch (_) {
+      // The recorder may already be idle.
+    }
+  }
+
   // ----------------------------------------------------------------- speech
 
   Future<void> speak(String text) async {
     if (muted) return;
     final body = spokenText(text);
     if (body.isEmpty) return;
+    final token = ++_speechToken;
     try {
       final bytes =
           await api.synthesize(body, voice: voiceByAgent[agent] ?? agent);
-      if (bytes.isEmpty) return;
+      // Muted, or a newer line started rendering while this one was in flight.
+      if (bytes.isEmpty || muted || token != _speechToken) return;
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/xera_tts.wav');
       await file.writeAsBytes(bytes, flush: true);
       final player = _player ??= AudioPlayer();
+      if (muted || token != _speechToken) return;
       await player.stop();
       await player.setFilePath(file.path);
+      if (muted || token != _speechToken) return;
       final sid = sessionId;
       if (sid != null) {
         unawaited(api
@@ -431,6 +775,7 @@ class AppState extends ChangeNotifier {
             .catchError((_) {}));
       }
       unawaited(player.play().then((_) async {
+        if (token != _speechToken || muted) return;
         if (sid != null) {
           await api
               .behaviorFact(sid, 'speech_ended', agent: agent)
@@ -458,6 +803,11 @@ class AppState extends ChangeNotifier {
           encoder: AudioEncoder.wav,
           sampleRate: 16000,
           numChannels: 1,
+          // Android: suppress speaker echo and room noise so her own voice
+          // and background hum are less likely to be transcribed back.
+          echoCancel: true,
+          noiseSuppress: true,
+          autoGain: true,
         ),
         path: path,
       );

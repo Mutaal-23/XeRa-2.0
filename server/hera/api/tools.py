@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, HTTPException
@@ -139,9 +140,14 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
 
     session_id = pending.get("session_id")
     turn_id = pending.get("turn_id")
-    if not session_id or not bus.has_session(session_id):
+    if not session_id or not turn_id:
+        raise HTTPException(status_code=500, detail="pending turn is corrupt")
+    if not bus.has_session(session_id):
         raise HTTPException(status_code=404, detail="session is no longer open")
 
+    from hera.api.turns import _ACTIVE_TURNS
+
+    cancel_event = threading.Event()
     frames: asyncio.Queue[str | None] = asyncio.Queue()
 
     async def publish(event_type: EventType, payload: dict) -> None:
@@ -162,7 +168,8 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
                 f"event: {derived.type.value}\ndata: {derived.to_json()}\n\n"
             )
 
-    async def stream() -> AsyncIterator[str]:
+    async def execute() -> None:
+        await publish(EventType.TURN_STARTED, {})
         await publish(EventType.TURN_CLEARED, {})
         stage, label = tool_status(pending["tool"])
         await publish(EventType.TURN_STATUS, {"stage": stage, "label": label, "tool": pending["tool"]})
@@ -174,7 +181,6 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
             log.exception("approved tool resume failed")
             await publish(EventType.ERROR, {"message": type(exc).__name__})
             await publish(EventType.TURN_ENDED, {"degraded": True})
-            await frames.put(None)
             return
 
         if result.get("status") != "ok":
@@ -183,7 +189,6 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
                 {"message": f"tool {result.get('status')}: {result.get('detail', '')}"},
             )
             await publish(EventType.TURN_ENDED, {"degraded": True})
-            await frames.put(None)
             return
 
         media = result.get("media")
@@ -209,11 +214,11 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
             messages=messages,
         )
         lane = pending.get("lane") or pending.get("agent", "hera")
-        provider = build_lane(lane)
         try:
+            provider = build_lane(lane)
             await run_turn(
                 plan=plan,
-                make_deltas=lambda msgs: provider.astream(msgs),
+                make_deltas=lambda msgs: provider.astream(msgs, cancel_event=cancel_event),
                 memory=memory,
                 emit=publish,
                 question=pending.get("question", ""),
@@ -223,23 +228,46 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
                 persist_user=False,
                 turn_id=turn_id,
                 media_id=str(media["id"]) if media else None,
+                cancel_event=cancel_event,
             )
-            await publish(EventType.TURN_ENDED, {"degraded": False})
+            await publish(
+                EventType.TURN_ENDED,
+                {"degraded": False, "cancelled": cancel_event.is_set()},
+            )
         except Exception as exc:
             log.exception("approved turn resume failed")
             await publish(EventType.ERROR, {"message": type(exc).__name__})
             await publish(EventType.TURN_ENDED, {"degraded": True})
+
+    async def stream() -> None:
+        _ACTIVE_TURNS[turn_id] = (session_id, pending.get("agent", "hera"), cancel_event)
+        try:
+            await execute()
+        except Exception as exc:
+            log.exception("approved tool resume failed")
+            await publish(EventType.ERROR, {"message": type(exc).__name__})
+            await publish(EventType.TURN_ENDED, {"degraded": True})
         finally:
+            _ACTIVE_TURNS.pop(turn_id, None)
             await frames.put(None)
 
     async def frames_out() -> AsyncIterator[str]:
         task = asyncio.create_task(stream())
-        while True:
-            frame = await frames.get()
-            if frame is None:
-                break
-            yield frame
-        await task
+        try:
+            while True:
+                frame = await frames.get()
+                if frame is None:
+                    break
+                yield frame
+            await task
+        finally:
+            if not task.done():
+                cancel_event.set()
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
     return StreamingResponse(
         frames_out(),
