@@ -224,12 +224,15 @@ def register_builtin() -> None:
 
     async def system_status(args: dict) -> dict:
         from hera import asr
+        from hera.lanes import configured
         from hera.recorder import recorder
 
         try:
             asr_ready = asr.available()
         except Exception:  # noqa: BLE001 - status must never break a turn
             asr_ready = False
+        brain = configured().get("hera-brain")
+        brain_model = brain.model if brain else (settings.llm_model or None)
         tts_ready = bool(settings.tts_voice)
         voice_name = Path(settings.tts_voice).name if settings.tts_voice else "none"
         status = {
@@ -240,14 +243,14 @@ def register_builtin() -> None:
             "asr": "ready" if asr_ready else "unavailable",
             "asr_model": settings.asr_model,
             "recording": recorder.recording,
-            "brain_model": settings.llm_model,
+            "brain_model": brain_model,
             "voice_model": settings.voice_model,
             "timezone": settings.timezone,
         }
         status["text"] = (
             "Server status: "
             f"TTS {status['tts']} ({voice_name}); ASR {status['asr']}; "
-            f"brain {settings.llm_model or 'not configured'}. "
+            f"brain {brain_model or 'not configured'}. "
             "If the server is ready but the client is silent, check the client's "
             "mute, media volume and selected audio output."
         )
