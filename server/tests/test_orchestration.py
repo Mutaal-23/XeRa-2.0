@@ -263,6 +263,42 @@ def test_image_tool_emits_generated_media_event(monkeypatch) -> None:
     ]
 
 
+def test_forced_tool_call_skips_model_tool_selection(monkeypatch) -> None:
+    import asyncio
+
+    memory = _memory_with_user()
+    seen = []
+
+    async def fake_tool(name, args, memory):
+        seen.append(name)
+        return {"status": "ok", "text": "Generated image"}
+
+    class Provider:
+        calls = 0
+
+        async def deltas(self, messages):
+            self.calls += 1
+            yield "Here you are."
+
+    provider = Provider()
+    monkeypatch.setattr("hera.orchestration.run_tool", fake_tool)
+    plan = build_plan(question="selfie", persona=persona, memory=memory)
+    asyncio.run(
+        run_turn(
+            plan=plan,
+            make_deltas=provider.deltas,
+            memory=memory,
+            emit=lambda event, payload: asyncio.sleep(0),
+            question="selfie",
+            model="fake",
+            session_id="ses_forced",
+            forced_tool_call={"tool": "avatar.selfie", "args": {"outfit": "blue hoodie"}},
+        )
+    )
+    assert seen == ["avatar.selfie"]
+    assert provider.calls == 1  # only the follow-up answer uses the model
+
+
 def test_brain_plan_omits_persona() -> None:
     m = _memory_with_user()
     plan = build_plan(question="explain", persona=persona, memory=m, kind="brain")

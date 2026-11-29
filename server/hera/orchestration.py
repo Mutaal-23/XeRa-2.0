@@ -326,6 +326,7 @@ async def run_turn(
     turn_id: str | None = None,
     cancel_event: threading.Event | None = None,
     media_id: str | None = None,
+    forced_tool_call: dict | None = None,
 ) -> str:
     """Stream a planned turn, optionally executing one tool call along the way.
 
@@ -353,32 +354,37 @@ async def run_turn(
             rounds += 1
             chunks: list[str] = []
             streamed = False
-            try:
-                async for delta in make_deltas(messages):
-                    if cancel_event is not None and cancel_event.is_set():
-                        cancelled = True
-                        break
-                    chunks.append(delta)
-                    prefix = "".join(chunks).lstrip()
-                    # A tool call is control data, not dialogue. Buffer a JSON
-                    # prefix so raw tool syntax never flashes in the chat.
-                    if prefix and not prefix.startswith("{"):
-                        streamed = True
-                        await emit("turn.token", {"text": delta})
-            except Exception:
+            if rounds == 1 and forced_tool_call is not None:
+                # Explicit selfie requests are deterministic control flow, not a
+                # suggestion the voice model may ignore or answer verbally.
+                answer = json.dumps(forced_tool_call)
+                tool_call = _parse_tool_call(answer)
+            else:
+                try:
+                    async for delta in make_deltas(messages):
+                        if cancel_event is not None and cancel_event.is_set():
+                            cancelled = True
+                            break
+                        chunks.append(delta)
+                        prefix = "".join(chunks).lstrip()
+                        # A tool call is control data, not dialogue. Buffer a JSON
+                        # prefix so raw tool syntax never flashes in the chat.
+                        if prefix and not prefix.startswith("{"):
+                            streamed = True
+                            await emit("turn.token", {"text": delta})
+                except Exception:
+                    answer = "".join(chunks)
+                    raise
                 answer = "".join(chunks)
-                raise
-            answer = "".join(chunks)
+                tool_call = _parse_tool_call(answer)
             if cancelled:
                 ok = False
                 break
-            tool_call = _parse_tool_call(answer)
             if tool_call is None and not streamed:
                 await emit("turn.token", {"text": answer})
             if tool_call is None or rounds > max_tool_rounds:
                 break
-            # The raw tool-call JSON was already streamed to the client.
-            # Clear the turn so the bubble shows only the final answer.
+            # Clear any streamed control data before the visible tool activity.
             await emit(EventType.TURN_CLEARED, {})
             name = tool_call["tool"]
             args = {**tool_call.get("args", {}), "session_id": session_id, "agent": plan.agent}

@@ -373,9 +373,9 @@ fallback when no reference exists. Pose offsets reset each animation frame so
 think/shy gestures cannot accumulate arm rotation and spin.
 
 **D-060 — Selfie requests and image history are first-class.** Conversational
-phrases such as “pic of urself” now force the real `avatar.selfie` tool instead
-of a verbal promise. Exact yes/approve messages resume only a genuine pending
-approval for that session. Generated media is linked to the assistant message,
+phrases such as “pic of urself” now force the real `avatar.selfie` tool through
+deterministic orchestration instead of a verbal promise. Exact yes/approve
+messages resume only a genuine pending approval for that session. Generated media is linked to the assistant message,
 so image cards restore after reload/app restart on web and Android. History now
 returns the newest 400 messages rather than the oldest 400.
 

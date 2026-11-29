@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from hera.agents import get as get_agent
 from hera.behavior import director
-from hera.classify import detect_mode, detect_reasoning
+from hera.classify import detect_mode, detect_reasoning, requested_selfie_outfit
 from hera.events import Event, EventType, bus
 from hera.explicit_memory import remember_explicit
 from hera.lanes import build as build_lane
@@ -255,6 +255,14 @@ async def _run(
     memory.mark_recalled([candidate.journal_id for candidate in candidates])
     recalled = [memory.format_recall(candidate) for candidate in candidates]
     document_context = _document_context(memory, body.text, body.agent)
+    selfie_outfit = (
+        requested_selfie_outfit(body.text) if body.agent == "hera" else None
+    )
+    forced_tool_call = (
+        {"tool": "avatar.selfie", "args": {"outfit": selfie_outfit}}
+        if selfie_outfit is not None
+        else None
+    )
     previous_session = (
         memory.previous_session_context(body.session_id) if body.agent == "hera" else None
     )
@@ -288,6 +296,7 @@ async def _run(
             persist_user=False,
             turn_id=turn_id,
             cancel_event=cancel_event,
+            forced_tool_call=forced_tool_call,
         )
         await publish(
             EventType.TURN_ENDED,
@@ -305,6 +314,14 @@ async def _run(
         brain_ready=brain is not None,
         voice_ready=voice is not None,
     )
+    if forced_tool_call is not None:
+        routing = resolve_routing(
+            mode=mode,
+            reasoning=reasoning,
+            route="voice",
+            brain_ready=brain is not None,
+            voice_ready=voice is not None,
+        )
     if routing.action == "none":
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -343,6 +360,7 @@ async def _run(
             persist_user=False,
             turn_id=turn_id,
             cancel_event=cancel_event,
+            forced_tool_call=forced_tool_call,
         )
     elif routing.action == "voice":
         await publish(EventType.TURN_STAGE, {"stage": "speaking", "model": voice.model})
@@ -370,6 +388,7 @@ async def _run(
             persist_user=False,
             turn_id=turn_id,
             cancel_event=cancel_event,
+            forced_tool_call=forced_tool_call,
         )
     else:  # consult: brain reasons, then voice renders its brief.
         await publish(EventType.TURN_STAGE, {"stage": "thinking", "model": brain.model})
@@ -442,6 +461,7 @@ async def _run(
             persist_user=False,
             turn_id=turn_id,
             cancel_event=cancel_event,
+            forced_tool_call=forced_tool_call,
         )
 
     await publish(

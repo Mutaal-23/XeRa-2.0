@@ -839,7 +839,7 @@ class MemoryStore:
             """
             SELECT * FROM (
                 SELECT m.id, m.agent, m.role, m.content, m.created_at,
-                       media.id AS media_id, media.mime_type AS media_type,
+                       m.media_id AS media_id, media.mime_type AS media_type,
                        media.alt AS media_alt
                 FROM messages m
                 LEFT JOIN media ON media.id = m.media_id
