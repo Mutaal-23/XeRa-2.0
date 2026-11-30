@@ -230,7 +230,7 @@ the install folder, so an installed copy is self-contained. The archive ships
 `~/.config/xera/xera.env` into the installed tree.
 
 **D-039 — Gemini computes, Groq works, NanoGPT converses.**
-Hera's conversational voice stays on NanoGPT `gemma-4-12b-it-starry-ocean`.
+Hera's conversational voice stays on NanoGPT `google/gemma-4-26b-a4b-it` (updated by D-067).
 Her brain is Gemini `gemini-3.5-flash-lite` (2.5 Flash is no longer available
 to new keys); NanoGPT `deepseek/deepseek-v4.1-flash` is used only after Gemini
 reports quota/rate exhaustion, latched until the next local day. Xeno and the
@@ -449,6 +449,15 @@ software echo paths; acoustic AEC quality and true barge-in still require physic
 device acceptance. Piper loads immediately in the background, and the first
 spoken clause can start before a long sentence finishes; text TTFT remains
 provider-bound rather than being delayed by an extra local model call.
+
+**D-067 — Hera's voice model prioritizes measured startup latency within the
+input-price cap.** NanoGPT `google/gemma-4-26b-a4b-it` replaced
+`gemma-4-12b-it-starry-ocean` after the same prompt returned first text in 1.768s
+versus 6.374s with comparable answer length and acceptable persona output.
+Measured request billing implied about $0.0357/M input, below the $0.05/M limit;
+sampled output-heavy requests billed $0, subject to provider-dashboard
+verification. Provider routing and the one-call normal conversation path are
+unchanged.
 
 ## Decision records now closed
 

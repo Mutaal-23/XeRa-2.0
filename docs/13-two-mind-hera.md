@@ -5,7 +5,7 @@ another.
 
 | Lane | Provider | Default model | Sees | Duty |
 | --- | --- | --- | --- | --- |
-| `hera` (voice) | NanoGPT | `gemma-4-12b-it-starry-ocean` | persona + category-balanced few-shot + facts + recall + recent messages | tone, feelings, the reply read and heard |
+| `hera` (voice) | NanoGPT | `google/gemma-4-26b-a4b-it` | persona + category-balanced few-shot + facts + recall + recent messages | tone, feelings, the reply read and heard |
 | `hera-brain` | Gemini | `gemini-3.5-flash-lite` | neutral prompt + facts + recall + shorter history | reasoning, decisions, task work, memory extraction |
 | `hera-brain-fallback` | NanoGPT | `deepseek/deepseek-v4.1-flash` | same as brain | after Gemini quota/rate exhaustion, latched for the local day |
 

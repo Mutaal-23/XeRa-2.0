@@ -45,7 +45,7 @@ Copy `server/.env.example` to `server/.env` and fill in:
 ```bash
 HERA_NANOGPT_API_KEY=...            # voice, brain fallback, vision
 HERA_NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
-HERA_VOICE_MODEL=gemma-4-12b-it-starry-ocean
+HERA_VOICE_MODEL=google/gemma-4-26b-a4b-it
 HERA_GEMINI_KEY_FILE=~/.config/xera/gemini.key
 HERA_GEMINI_MODEL=gemini-3.5-flash-lite
 HERA_WORKER_MODEL=openai/gpt-oss-120b

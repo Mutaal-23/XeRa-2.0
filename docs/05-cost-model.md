@@ -18,7 +18,7 @@ Not acceptable without explicit owner approval:
 
 | Item | Billing | Notes |
 | --- | --- | --- |
-| Hera voice (NanoGPT `gemma-4-12b-it-starry-ocean`) | per token | input $0.05/M, output $0.25/M, cached $0.025/M (D-033) |
+| Hera voice (NanoGPT `google/gemma-4-26b-a4b-it`) | per token | measured input about $0.0357/M; sampled output requests billed $0; verify the provider dashboard (D-067) |
 | Hera brain (Gemini `gemini-3.5-flash-lite`) | per token | free tier or paid plan; check the provider console |
 | Brain fallback (NanoGPT `deepseek/deepseek-v4.1-flash`) | per token | used only after Gemini quota/rate exhaustion, latched for the local day (D-039) |
 | Workers (Groq `openai/gpt-oss-120b`) | per token | free tier with rate limits, no SLA |
@@ -29,10 +29,10 @@ Not acceptable without explicit owner approval:
 | Oracle ARM VM | already owned | electricity and network are real but separate |
 | Tailscale Serve | free tier | private tailnet exposure |
 
-The voice output cap is 420 tokens (`HERA_VOICE_MAX_TOKENS`), up from 300. At the
-recorded $0.25/M output price, the extra 120-token ceiling is about **$0.00003 per
-fully used turn**. The $0.05/M input price and model are unchanged; normal
-conversation still uses one voice call (D-065).
+The voice output cap is 420 tokens (`HERA_VOICE_MAX_TOKENS`), up from 300. The
+current model's measured input rate is about **$0.0357/M**, below the $0.05/M
+limit; sampled output-heavy requests billed $0, but the provider dashboard remains
+the source of truth. Normal conversation still uses one voice call (D-065/D-067).
 
 ## What the service does and does not know
 

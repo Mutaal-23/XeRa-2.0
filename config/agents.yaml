@@ -15,7 +15,7 @@ agents:
     role: chief_of_staff
     privacy_scope: full
     lane: hera
-    model: gemma-4-12b-it-starry-ocean
+    model: google/gemma-4-26b-a4b-it
     duty: companion voice, feelings, final spoken answer
     brain:
       lane: hera-brain

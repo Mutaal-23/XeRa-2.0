@@ -46,7 +46,7 @@ A sensitive job routed to a scratch-scoped agent is a bug, not a choice.
 
 | Agent | Lane | Provider | Default model | Duty |
 | --- | --- | --- | --- | --- |
-| Hera (voice) | `hera` | NanoGPT | `gemma-4-12b-it-starry-ocean` | feelings, tone, the reply you read and hear |
+| Hera (voice) | `hera` | NanoGPT | `google/gemma-4-26b-a4b-it` | feelings, tone, the reply you read and hear |
 | Hera (brain) | `hera-brain` | Gemini | `gemini-3.5-flash-lite` | reasoning, decisions, task work, memory extraction |
 | Hera (fallback) | `hera-brain-fallback` | NanoGPT | `deepseek/deepseek-v4.1-flash` | after Gemini quota/rate exhaustion, latched for the local day |
 | Xeno | `xeno` | Groq | `openai/gpt-oss-120b` | long technical work, stack traces, deep coding |

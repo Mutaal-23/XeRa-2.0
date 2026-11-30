@@ -80,7 +80,7 @@ not code:
 
 | Lane | Provider | Default model | Duty |
 | --- | --- | --- | --- |
-| `hera` (voice) | NanoGPT | `gemma-4-12b-it-starry-ocean` | tone, feelings, the reply read and heard |
+| `hera` (voice) | NanoGPT | `google/gemma-4-26b-a4b-it` | tone, feelings, the reply read and heard |
 | `hera-brain` | Gemini | `gemini-3.5-flash-lite` | reasoning, decisions, work, extraction |
 | `hera-brain` fallback | NanoGPT | `deepseek/deepseek-v4.1-flash` | same-day quota fallback |
 | `xeno` | Groq | `openai/gpt-oss-120b` | long technical work |
