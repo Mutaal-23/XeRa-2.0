@@ -256,7 +256,8 @@ run on the target host and the result recorded.
 | Restore drill | restore a real snapshot and read the journal | pass 2026-11-29; see drill log |
 | First-token latency (local) | work turn to first token | 3.4s measured (D-036) |
 | First-token latency (VM) | work turn from Linux client over Tailscale | 1.832s measured 2026-11-29; full turn 1.858s |
-| Normal explanatory voice | two-paragraph XeRa setup prompt | pre-tuning baseline: 4.298s first token, 8.207s total, 87 words (2026-11-30) |
+| Normal explanatory voice | two-paragraph XeRa setup prompt | 1.591s first token, 3.033s total, 111 words on `google/gemma-4-26b-a4b-it`; prior model 4.298–5.614s / 8.207–10.411s (2026-11-30) |
+| First audio synthesis | browser send to first `/speech/synthesize` | about 3.202s in local smoke; 7 requests for 7 speech parts, no duplicate playback requests (2026-11-30) |
 | First-token latency (phone) | same, over Tailscale | unmeasured |
 | ASR accuracy | owner speech sample | unmeasured |
 | Disk headroom | `df -h` on the VM | 24G free of 45G (48% used), observed 2026-11-29 |
