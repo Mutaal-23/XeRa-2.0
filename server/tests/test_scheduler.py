@@ -86,6 +86,28 @@ def test_compact_journal_applies_configured_retention() -> None:
     assert memory.kwargs == {"keep_days": 30, "dry_run": False}
 
 
+def test_index_documents_backfills_chunk_vectors(monkeypatch) -> None:
+    from hera.memory import MemoryStore
+
+    class FakeEmbedder:
+        model = "fake-doc"
+
+        def embed(self, texts):
+            return [[1.0, 0.0] for _ in texts]
+
+    memory = MemoryStore(":memory:")
+    memory.document_create("notes.txt", ["green dress notes"], agent="hera")
+    monkeypatch.setattr("hera.embeddings.from_settings", lambda: FakeEmbedder())
+
+    assert asyncio.run(Scheduler().index_documents(memory=memory)) == 1
+    assert memory.document_embedding_count("fake-doc") == 1
+
+
+def test_index_documents_is_a_noop_without_an_embedder(monkeypatch) -> None:
+    monkeypatch.setattr("hera.embeddings.from_settings", lambda: None)
+    assert asyncio.run(Scheduler().index_documents(memory=object())) == 0
+
+
 @pytest.mark.parametrize("interval", [0, -5])
 def test_non_positive_interval_disables_loop(interval: int) -> None:
     scheduler = Scheduler(interval=interval)
@@ -113,6 +135,7 @@ def test_slow_maintenance_does_not_delay_reminders(monkeypatch) -> None:
     monkeypatch.setattr(scheduler, "_run_maintenance", slow_maintenance)
     monkeypatch.setattr(scheduler, "check_reminders", reminders)
     monkeypatch.setattr(scheduler, "index_embeddings", no_index)
+    monkeypatch.setattr(scheduler, "index_documents", no_index)
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(scheduler.loop())

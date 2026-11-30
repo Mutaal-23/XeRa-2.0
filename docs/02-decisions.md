@@ -360,10 +360,13 @@ embeddings are unavailable; old databases migrate additively without data loss.
 
 **D-055 — Document RAG stays inside the selected memory store.** Text, Markdown,
 CSV, JSON, PDF and DOCX uploads are extracted locally with byte, expansion,
-timeout and chunk limits. Chunks live in SQLite with their own FTS index, never
-in the conversation journal. Retrieval is agent-scoped and injected as untrusted
-excerpts with filename/chunk citations. The web client uploads raw bytes with
-`X-Filename`, avoiding a multipart dependency.
+timeout and chunk limits. Chunks live in SQLite with their own FTS index and a
+separate local-vector index, never in the conversation journal. Retrieval fuses
+FTS5 and vector cosine, is agent-scoped and injected as untrusted excerpts with
+document ID/title/filename/chunk citations. Embedding is atomic on upload and
+backfilled by the scheduler; when no embedder or vector is available, retrieval
+falls back to lexical search. The web client uploads raw bytes with `X-Filename`,
+avoiding a multipart dependency.
 
 **D-056 — Workspaces are owner-defined, exact-argv presets.** Presets live in
 `config/workspaces.yaml` and launch only validated `.desktop` IDs through
@@ -458,6 +461,14 @@ Measured request billing implied about $0.0357/M input, below the $0.05/M limit;
 sampled output-heavy requests billed $0, subject to provider-dashboard
 verification. Provider routing and the one-call normal conversation path are
 unchanged.
+
+**D-068 — Document retrieval is hybrid and scoped.** Document chunks are indexed
+with the same local `fastembed` embedder as journal recall, but in a separate
+table with cascade deletion. Retrieval fuses FTS5 BM25 and vector cosine using
+RRF, is agent-scoped, deduplicates near-identical excerpts, and falls back to
+lexical search when no embedder or vectors are available. Embedding work is
+atomic on upload and backfilled by the scheduler, so a provider/model change
+cannot block document search.
 
 ## Decision records now closed
 

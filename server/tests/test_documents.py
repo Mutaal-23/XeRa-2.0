@@ -20,6 +20,12 @@ from hera.persona import load_persona
 from hera.settings import settings
 
 
+@pytest.fixture(autouse=True)
+def _keyword_only_uploads(monkeypatch):
+    """Keep upload tests off the real local model; vectors have their own tests."""
+    monkeypatch.setattr("hera.api.documents._embed_chunks", lambda chunks: (None, None))
+
+
 def test_extracts_plain_text_and_chunks_with_overlap(monkeypatch) -> None:
     monkeypatch.setattr(settings, "document_chunk_chars", 120)
     monkeypatch.setattr(settings, "document_chunk_overlap", 20)

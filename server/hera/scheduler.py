@@ -77,6 +77,17 @@ class Scheduler:
         memory = memory if memory is not None else get_memory()
         return await asyncio.to_thread(index_pending, memory, embedder)
 
+    async def index_documents(self, memory=None) -> int:
+        """Backfill document chunk vectors. No-op when embeddings are disabled."""
+        from hera.embeddings import from_settings
+        from hera.semantic import backfill_document_embeddings
+
+        embedder = from_settings()
+        if embedder is None:
+            return 0
+        memory = memory if memory is not None else get_memory()
+        return await asyncio.to_thread(backfill_document_embeddings, memory, embedder)
+
     async def _run_maintenance(self) -> None:
         """Nightly pipeline, run off the reminder loop so checks stay timely."""
         try:
@@ -104,6 +115,14 @@ class Scheduler:
             raise
         except Exception:
             log.exception("journal embedding failed")
+        try:
+            chunks = await self.index_documents()
+            if chunks:
+                log.info("embedded %s document chunks", chunks)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("document embedding failed")
         finally:
             state["running"] = False
 

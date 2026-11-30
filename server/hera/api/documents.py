@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from pathlib import Path
 
@@ -13,9 +14,34 @@ from hera.documents import DocumentError, extract_document, plan_chunks
 from hera.settings import settings
 from hera.state import get_memory
 
+log = logging.getLogger("hera.api.documents")
+
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 _SAFE_NAME = re.compile(r"^[^/\\\\]{1,180}$")
 _SAFE_AGENT = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
+
+
+def _embed_chunks(chunks: list[str]) -> tuple[str | None, list[list[float]] | None]:
+    """Vectors for a fresh upload, or ``(None, None)`` when unavailable.
+
+    Indexing is best-effort: a missing or failing local embedder must not stop
+    the document from being stored and keyword-searchable. The scheduler later
+    backfills whatever was skipped.
+    """
+    from hera.embeddings import from_settings
+
+    embedder = from_settings()
+    if embedder is None:
+        return None, None
+    try:
+        vectors = embedder.embed(chunks)
+    except Exception:
+        log.debug("document embedding skipped", exc_info=True)
+        return None, None
+    if len(vectors) != len(chunks):
+        log.warning("embedder returned %s vectors for %s chunks", len(vectors), len(chunks))
+        return None, None
+    return embedder.model, vectors
 
 
 def _validated_agent(raw: str | None) -> str:
@@ -69,8 +95,15 @@ async def upload_document(request: Request) -> dict:
     plan = await asyncio.to_thread(plan_chunks, text)
     if not plan.chunks:
         raise HTTPException(status_code=422, detail="no readable chunks")
+    model, vectors = await asyncio.to_thread(_embed_chunks, plan.chunks)
     memory = get_memory()
-    document_id = memory.document_create(filename, plan.chunks, agent=agent)
+    document_id = memory.document_create(
+        filename,
+        plan.chunks,
+        agent=agent,
+        vectors=vectors,
+        model=model,
+    )
     memory.audit_append(
         "user",
         "document.add",

@@ -9,7 +9,14 @@ from datetime import UTC, datetime
 from hera.embeddings import LocalEmbedder
 from hera.memory import MemoryStore, RecallCandidate, scratch_agent_ids
 
-__all__ = ["hybrid_recall", "index_pending", "recall"]
+__all__ = [
+    "backfill_document_embeddings",
+    "hybrid_document_search",
+    "hybrid_recall",
+    "index_document_pending",
+    "index_pending",
+    "recall",
+]
 
 
 def index_pending(memory: MemoryStore, embedder: LocalEmbedder, limit: int = 50) -> int:
@@ -30,6 +37,100 @@ def index_pending(memory: MemoryStore, embedder: LocalEmbedder, limit: int = 50)
     for row, vector in zip(rows, vectors, strict=True):
         memory.embedding_put(row["id"], embedder.model, vector)
     return len(rows)
+
+
+def index_document_pending(
+    memory: MemoryStore,
+    embedder: LocalEmbedder,
+    limit: int = 50,
+    *,
+    after_id: int = 0,
+) -> tuple[int, int]:
+    """Embed document chunks that have no vector for this model.
+
+    Returns ``(indexed, cursor)``; pass the cursor back as ``after_id`` to page
+    through a large library without holding a transaction open across batches.
+    """
+    limit = max(1, int(limit))
+    rows = memory.document_chunk_unembedded(
+        embedder.model, limit=limit, after_id=after_id
+    )
+    if not rows:
+        return 0, int(after_id)
+    vectors = embedder.embed([row["text"] for row in rows])
+    if len(vectors) != len(rows):
+        # A misbehaving embedder must not misalign ids and vectors.
+        return 0, int(after_id)
+    memory.document_embeddings_put(
+        embedder.model,
+        [(row["id"], vector) for row, vector in zip(rows, vectors, strict=True)],
+    )
+    return len(rows), int(rows[-1]["id"])
+
+
+def backfill_document_embeddings(
+    memory: MemoryStore,
+    embedder: LocalEmbedder,
+    *,
+    batch: int = 50,
+    max_batches: int = 20,
+) -> int:
+    """Index every unembedded chunk in bounded batches. Returns how many."""
+    batch = max(1, int(batch))
+    indexed = 0
+    cursor = 0
+    for _ in range(max(1, int(max_batches))):
+        count, cursor = index_document_pending(
+            memory, embedder, limit=batch, after_id=cursor
+        )
+        indexed += count
+        if count < batch:
+            break
+    return indexed
+
+
+def hybrid_document_search(
+    memory: MemoryStore,
+    query: str,
+    *,
+    embedder: LocalEmbedder | None = None,
+    k: int = 3,
+    min_score: float = 0.25,
+    agent: str | None = None,
+) -> list[dict]:
+    """Semantic document retrieval with a keyword-only fallback.
+
+    The query is embedded only when this model already has chunk vectors. That
+    keeps a cold or unavailable embedder from loading a model, and a mismatch
+    between the stored and configured model falls back to BM25 until the
+    scheduler backfills the new model.
+    """
+    text = query.strip()
+    if not text or k <= 0:
+        return []
+    vector: list[float] | None = None
+    model: str | None = None
+    if embedder is not None:
+        try:
+            model = embedder.model
+            if memory.document_embedding_count(model) > 0:
+                query_vector = embedder.embed([text])[0]
+                if query_vector:
+                    vector = query_vector
+                else:
+                    model = None
+            else:
+                model = None
+        except Exception:  # noqa: BLE001 - BM25-only retrieval is the fallback
+            vector, model = None, None
+    return memory.document_hybrid_search(
+        text,
+        limit=k,
+        agent=agent,
+        query_vector=vector,
+        model=model,
+        min_score=min_score,
+    )
 
 
 def _cosine(left: list[float], right: list[float]) -> float:

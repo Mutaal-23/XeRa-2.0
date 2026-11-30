@@ -9,10 +9,10 @@ row-by-row diff from the earlier 24/27/24/25 summary.
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
-| Working | 41 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
+| Working | 42 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
 | Partial | 46 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
 | Broken/degraded | 3 | The path exists but is unusable or unreachable in the current target configuration |
-| Missing/planned | 10 | Not implemented |
+| Missing/planned | 9 | Not implemented |
 | **Total** | **100** | |
 
 “Partial” is not a euphemism for broken. It means the capability does something
@@ -38,9 +38,10 @@ real, but it is not production-complete under the stated constraints.
   ASR/phone behavior, incomplete input bounds and separate desktop/VM state.
 - Three paths are genuinely degraded: unreachable Live2D, VM screen capture and
   VM camera capture. Workspace launch now has verified owner presets.
-- Ten capabilities remain absent, including full-duplex voice, semantic document
-  retrieval, graph memory, production signing and MCP/skills. Application auth
-  and mobile Stop are implemented; the live VM token remains an owner action.
+- Nine capabilities remain absent, including full-duplex voice, graph memory,
+  production signing and MCP/skills. Application auth, semantic document
+  retrieval and mobile Stop are implemented; the live VM token remains an
+  owner action.
 
 ## Core runtime, providers and security
 
@@ -84,7 +85,7 @@ real, but it is not production-complete under the stated constraints.
 | MEM-11 | Local document extraction | Partial | `server/hera/documents.py`, `test_documents.py`; bounded TXT/MD/CSV/JSON/LOG/PDF/DOCX extraction, but PDF needs host `pdftotext` and scanned PDFs have no OCR path. |
 | MEM-12 | Boundary-aware chunking and atomic indexing | Working | `server/hera/documents.py`, `server/hera/memory.py`, `test_documents.py`; overlap, caps, truncation reporting and atomic document/chunk/FTS writes. |
 | MEM-13 | Agent-scoped document retrieval and prompt-injection labeling | Working | `server/hera/memory.py`, `server/hera/api/turns.py`, `test_documents.py`; scoped lexical retrieval with ID/title/filename/chunk and untrusted labels. |
-| MEM-14 | Semantic document retrieval | Missing/planned | `server/hera/memory.py`; documents have FTS only, with no document embeddings, vector search or reranking. |
+| MEM-14 | Semantic document retrieval | Working | `server/hera/memory.py`, `server/hera/semantic.py`, `server/hera/api/turns.py`, `test_document_embeddings.py`; separate local-vector index, atomic upload indexing, hybrid FTS/vector RRF, agent scope, dedupe and keyword fallback. |
 | MEM-15 | Owner export, correction and deletion controls | Partial | `server/hera/api/inspect.py`, `server/hera/api/documents.py`, `test_inspect.py`; controls exist, but export is not audited, omits binaries/document text and has no media deletion. |
 | MEM-16 | Protected journal compaction and full runtime reset | Working | `server/hera/memory.py`, `server/hera/scheduler.py`, `server/hera/reset.py`, `test_memory.py`, `test_reset.py`. |
 | MEM-17 | Conversation history persistence and continuity | Partial | `server/hera/api/turns.py`, `server/hera/orchestration.py`, `test_history.py`; history survives restarts, but writes are separate commits and previous-session context is a raw excerpt, not a generated summary. |

@@ -32,7 +32,7 @@ JOURNAL_KEEP_RECENT = 200
 JOURNAL_COMPACT_LIMIT = 500
 DURABLE_SQL = "(importance >= 1.0 OR entry LIKE 'explicit memory:%')"
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 EXTRACT_CURSOR_KEY = "extract_cursor"
 
 
@@ -186,6 +186,16 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 CREATE INDEX IF NOT EXISTS idx_document_chunks_doc ON document_chunks(document_id, chunk_index);
 CREATE VIRTUAL TABLE IF NOT EXISTS document_chunks_fts USING fts5(text);
 
+CREATE TABLE IF NOT EXISTS document_chunk_embeddings (
+    chunk_id INTEGER PRIMARY KEY REFERENCES document_chunks(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    vector TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_chunk_embeddings_model
+    ON document_chunk_embeddings(model);
+
 CREATE TABLE IF NOT EXISTS commitments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL,
@@ -299,6 +309,25 @@ class MemoryStore:
                     "UPDATE documents SET title = ? WHERE id = ?",
                     (MemoryStore._title_for(row["filename"], None), row["id"]),
                 )
+            # Documents gained semantic retrieval after the first release. The
+            # table is created by the schema script above; repeat the guarantee
+            # here for a database opened by an older build.
+            tables = {
+                row["name"]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            if "document_chunk_embeddings" not in tables:
+                conn.execute(
+                    "CREATE TABLE document_chunk_embeddings ("
+                    "chunk_id INTEGER PRIMARY KEY "
+                    "REFERENCES document_chunks(id) ON DELETE CASCADE,"
+                    "model TEXT NOT NULL, vector TEXT NOT NULL,"
+                    "created_at TEXT NOT NULL DEFAULT (datetime('now')))"
+                )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_document_chunk_embeddings_model "
+                "ON document_chunk_embeddings(model)"
+            )
             version = conn.execute(
                 "SELECT value FROM meta WHERE key = 'schema_version'"
             ).fetchone()
@@ -621,6 +650,29 @@ class MemoryStore:
             )
         return document_id
 
+    @staticmethod
+    def _check_vectors(
+        chunks: list[str],
+        vectors: list[list[float]] | None,
+        model: str | None,
+    ) -> None:
+        if vectors is None:
+            return
+        if not model:
+            raise ValueError("model is required when vectors are provided")
+        if len(vectors) != len(chunks):
+            raise ValueError("one vector is required per chunk")
+
+    @staticmethod
+    def _insert_vector(
+        conn: sqlite3.Connection, chunk_id: int, model: str, vector: list[float]
+    ) -> None:
+        conn.execute(
+            "INSERT OR REPLACE INTO document_chunk_embeddings (chunk_id, model, vector) "
+            "VALUES (?, ?, ?)",
+            (chunk_id, model, json.dumps(vector)),
+        )
+
     def document_create(
         self,
         filename: str,
@@ -628,13 +680,18 @@ class MemoryStore:
         *,
         agent: str = "hera",
         title: str | None = None,
+        vectors: list[list[float]] | None = None,
+        model: str | None = None,
     ) -> str:
         """Create a document and index its chunks as one atomic unit.
 
-        A failure part-way through leaves no half-indexed document behind.
+        Keyword rows, FTS entries and any chunk vectors are written in one
+        transaction, so a failure part-way through leaves no half-indexed
+        document behind.
         """
         if not chunks:
             raise ValueError("chunks are required")
+        self._check_vectors(chunks, vectors, model)
         document_id = uuid.uuid4().hex
         with self._write() as conn:
             conn.execute(
@@ -651,9 +708,19 @@ class MemoryStore:
                     "INSERT INTO document_chunks_fts (rowid, text) VALUES (?, ?)",
                     (cur.lastrowid, text),
                 )
+                if vectors is not None and model is not None:
+                    self._insert_vector(conn, cur.lastrowid, model, vectors[index])
         return document_id
 
-    def document_add_chunks(self, document_id: str, chunks: list[str]) -> int:
+    def document_add_chunks(
+        self,
+        document_id: str,
+        chunks: list[str],
+        *,
+        vectors: list[list[float]] | None = None,
+        model: str | None = None,
+    ) -> int:
+        self._check_vectors(chunks, vectors, model)
         with self._write() as conn:
             for index, text in enumerate(chunks):
                 cur = conn.execute(
@@ -664,6 +731,8 @@ class MemoryStore:
                     "INSERT INTO document_chunks_fts (rowid, text) VALUES (?, ?)",
                     (cur.lastrowid, text),
                 )
+                if vectors is not None and model is not None:
+                    self._insert_vector(conn, cur.lastrowid, model, vectors[index])
         return len(chunks)
 
     def document_search(
@@ -739,9 +808,172 @@ class MemoryStore:
             ).fetchall()
             for row in rows:
                 conn.execute("DELETE FROM document_chunks_fts WHERE rowid = ?", (row["id"],))
+            # Chunk vectors go with the chunks through ON DELETE CASCADE.
             conn.execute("DELETE FROM document_chunks WHERE document_id = ?", (document_id,))
             conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
             return True
+
+    def document_embedding_put(
+        self, chunk_id: int, model: str, vector: list[float]
+    ) -> None:
+        with self._write() as conn:
+            self._insert_vector(conn, chunk_id, model, vector)
+
+    def document_embeddings_put(
+        self, model: str, vectors: list[tuple[int, list[float]]]
+    ) -> None:
+        """Store a batch of chunk vectors atomically."""
+        if not vectors:
+            return
+        with self._write() as conn:
+            for chunk_id, vector in vectors:
+                self._insert_vector(conn, chunk_id, model, vector)
+
+    def document_chunk_unembedded(
+        self, model: str, limit: int = 50, *, after_id: int = 0
+    ) -> list[dict]:
+        """Chunks with no vector for *model*, ordered for a stable backfill cursor."""
+        rows = self.conn.execute(
+            """
+            SELECT c.id, c.document_id, c.chunk_index, c.text
+            FROM document_chunks c
+            LEFT JOIN document_chunk_embeddings e
+              ON e.chunk_id = c.id AND e.model = ?
+            WHERE e.chunk_id IS NULL AND c.id > ?
+            ORDER BY c.id LIMIT ?
+            """,
+            (model, int(after_id), max(1, int(limit))),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def document_embedding_count(self, model: str) -> int:
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM document_chunk_embeddings WHERE model = ?",
+            (model,),
+        ).fetchone()
+        return int(row["n"]) if row else 0
+
+    def document_vector_candidates(
+        self,
+        vector: list[float],
+        model: str,
+        *,
+        k: int = 20,
+        min_score: float = 0.25,
+        agent: str | None = None,
+    ) -> list[dict]:
+        """Chunks with a cosine score at or above *min_score* for one model."""
+        if not vector or not all(math.isfinite(value) for value in vector):
+            return []
+        sql = (
+            "SELECT c.id, c.document_id, c.chunk_index, c.text, d.filename, "
+            "d.title, d.agent, e.vector FROM document_chunk_embeddings e "
+            "JOIN document_chunks c ON c.id = e.chunk_id "
+            "JOIN documents d ON d.id = c.document_id "
+            "WHERE e.model = ?"
+        )
+        params: list[object] = [model]
+        if agent:
+            sql += " AND d.agent = ?"
+            params.append(agent)
+        rows = self.conn.execute(sql, params).fetchall()
+        query_norm = math.sqrt(sum(value * value for value in vector)) or 1.0
+        scored: list[dict] = []
+        for row in rows:
+            try:
+                other = [float(value) for value in json.loads(row["vector"])]
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if len(other) != len(vector) or not all(math.isfinite(value) for value in other):
+                continue
+            other_norm = math.sqrt(sum(value * value for value in other)) or 1.0
+            score = sum(a * b for a, b in zip(vector, other, strict=True)) / (
+                query_norm * other_norm
+            )
+            if score < min_score:
+                continue
+            scored.append(
+                {
+                    "id": row["id"],
+                    "document_id": row["document_id"],
+                    "chunk_index": row["chunk_index"],
+                    "text": row["text"],
+                    "filename": row["filename"],
+                    "title": row["title"],
+                    "agent": row["agent"],
+                    "vector_score": score,
+                }
+            )
+        scored.sort(key=lambda item: (item["vector_score"], item["id"]), reverse=True)
+        return scored[: max(1, int(k))]
+
+    def document_hybrid_search(
+        self,
+        question: str,
+        *,
+        limit: int = 3,
+        agent: str | None = None,
+        query_vector: list[float] | None = None,
+        model: str | None = None,
+        min_score: float = 0.25,
+        pool: int | None = None,
+    ) -> list[dict]:
+        """Rank chunks by reciprocal rank fusion of BM25 and cosine.
+
+        Without a usable query vector this degrades to the keyword ranking, so
+        a missing or broken embedder never breaks document retrieval. Exact
+        duplicate chunk text is collapsed after fusion.
+        """
+        limit = max(1, int(limit))
+        pool = pool if pool and pool > 0 else min(100, max(10, limit * 8))
+        fts_rows = self.document_search(question, limit=pool, agent=agent)
+        vector_rows: list[dict] = []
+        if query_vector and model:
+            try:
+                vector_rows = self.document_vector_candidates(
+                    query_vector, model, k=pool, min_score=min_score, agent=agent
+                )
+            except sqlite3.OperationalError:
+                vector_rows = []
+        if not fts_rows and not vector_rows:
+            return []
+        if not vector_rows:
+            for row in fts_rows:
+                row["fts_score"] = row.get("score")
+                row["vector_score"] = None
+            return fts_rows[:limit]
+
+        merged: dict[int, dict] = {}
+        fused: dict[int, float] = {}
+        for rank, row in enumerate(fts_rows, 1):
+            item = dict(row)
+            item["fts_score"] = item.pop("score", None)
+            item["vector_score"] = None
+            merged[row["id"]] = item
+            fused[row["id"]] = 1.0 / (60 + rank)
+        for rank, row in enumerate(vector_rows, 1):
+            existing = merged.get(row["id"])
+            if existing is None:
+                item = dict(row)
+                item["fts_score"] = None
+                merged[row["id"]] = item
+            else:
+                existing["vector_score"] = row["vector_score"]
+            fused[row["id"]] = fused.get(row["id"], 0.0) + 1.0 / (60 + rank)
+
+        results: list[dict] = []
+        seen: set[str] = set()
+        for chunk_id in sorted(fused, key=lambda key: (-fused[key], -key)):
+            item = merged[chunk_id]
+            key = " ".join(item["text"].lower().split())
+            if key in seen:
+                continue
+            seen.add(key)
+            item["score"] = fused[chunk_id]
+            results.append(item)
+            if len(results) >= limit:
+                break
+        return results
 
     # -- commitments (memory of the future) -----------------------------------
 

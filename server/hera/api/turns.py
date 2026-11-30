@@ -118,9 +118,15 @@ async def _hybrid_recall(memory, text: str, agent: str) -> list[RecallCandidate]
 
 
 def _document_context(memory, text: str, agent: str) -> list[str]:
+    """Hybrid (BM25 + vector) excerpts, keyword-only when no embedder is ready."""
     if get_agent(agent).privacy_scope == "scratch":
         return []
-    rows = memory.document_search(text, limit=3, agent=agent)
+    from hera.embeddings import from_settings
+    from hera.semantic import hybrid_document_search
+
+    rows = hybrid_document_search(
+        memory, text, embedder=from_settings(), k=3, agent=agent
+    )
     return [
         f"Document {row['document_id']}: {row['title']} ({row['filename']}) "
         f"[chunk {row['chunk_index'] + 1}]: {row['text'][:1800]}"
@@ -277,7 +283,9 @@ async def _run(
     )
     memory.mark_recalled([candidate.journal_id for candidate in candidates])
     recalled = [memory.format_recall(candidate) for candidate in candidates]
-    document_context = _document_context(memory, body.text, body.agent)
+    document_context = await asyncio.to_thread(
+        _document_context, memory, body.text, body.agent
+    )
     selfie_outfit = (
         requested_selfie_outfit(body.text) if body.agent == "hera" else None
     )
