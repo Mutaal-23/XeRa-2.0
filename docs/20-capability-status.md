@@ -24,7 +24,7 @@ real, but it is not production-complete under the stated constraints.
   scheduler isolation, health reporting, vision routing, safe deployment and
   backup/restore.
 - CI was found red during this recount and fixed. Run
-  [`46374681085`](https://github.com/Mutaal-23/XeRa-2.0/actions/runs/46374681085)
+  [`46378373324`](https://github.com/Mutaal-23/XeRa-2.0/actions/runs/46378373324)
   passes backend, web, Flutter, Cargo, gitleaks and docs/ops.
 - The stricter audit exposes many partials that were previously counted as
   “working”: process-local limits, non-durable event replay/reminders, unmeasured
@@ -150,7 +150,7 @@ real, but it is not production-complete under the stated constraints.
 | OPS-09 | x86_64 portable package build | Working | `scripts/package.sh`, `scripts/ops-selftest.sh`, `docs/19-reliability-checklist.md`; full package build and reinstall passed. |
 | OPS-10 | Daily backup, integrity and retention | Working | `config/systemd/xera-backup.*`, `scripts/backup-db.sh`; live timer active, newest snapshot valid and integrity-checked. |
 | OPS-11 | Restore drill and recovery | Partial | `scripts/restore-db.sh`, `docs/18-operations.md`; real VM drill passed, but RTO under ten minutes is unmeasured and drills are not recurring. |
-| OPS-12 | CI pipeline | Working | `.github/workflows/ci.yml`; run `46374681085` passes backend, web, Flutter, Cargo, gitleaks and docs/ops. |
+| OPS-12 | CI pipeline | Working | `.github/workflows/ci.yml`; run `46378373324` passes backend, web, Flutter, Cargo, gitleaks and docs/ops. |
 | OPS-13 | Gitleaks secret scanning | Working | `.github/workflows/ci.yml`; full-history secret scan passed in CI. |
 | OPS-14 | Documentation and drift checks | Partial | `scripts/check-docs.sh`; structural checks pass, but semantic drift remains, including stale latency wording in `docs/03-roadmap.md`. |
 | OPS-15 | Key rotation runbook and lane verification | Working | `docs/18-operations.md`, `server/scripts/verify_lanes.py`, `server/hera/api/health.py`; create/verify/deploy/confirm/revoke runbook without printing keys. |

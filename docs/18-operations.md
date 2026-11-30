@@ -198,12 +198,14 @@ run on the target host and the result recorded.
 | Backend suite | `cd server && .venv/bin/pytest -q` | pass locally |
 | Backend lint | `cd server && .venv/bin/ruff check .` | pass locally; enforced in CI |
 | Web build | `cd app && npm run build` | pass locally |
-| Flutter tests | `cd mobile && flutter test` | 3 pass locally; analyze has only existing framework/style infos |
+| Flutter tests | `cd mobile && flutter test` | 9 pass locally; analyze has only existing framework/style infos |
 | Rust shell | `cargo check --manifest-path app/src-tauri/Cargo.toml` | pass locally |
 | Scripts and docs | `scripts/check-docs.sh && scripts/ops-selftest.sh` | pass locally |
-| Secret history | CI gitleaks job | pass on `033b063` (2026-11-29) |
+| CI | `gh run watch <run-id> --exit-status` | pass `46378373324` (2026-11-30) |
+| Secret history | CI gitleaks job | pass on `00136c8` (2026-11-30) |
 | Deploy health | `curl $PUBLIC/health` after deploy | pass; public UI and VRM also return 200 |
-| Backup freshness | newest `hera-*.db` younger than 26h | observed 2026-11-29; daily timer active |
+| Provider smoke | brain/TTS/direct approval requests | pass; NanoGPT voice and free image providers returned transient 503s during the 2026-11-30 selfie smoke |
+| Backup freshness | newest `hera-*.db` younger than 26h | observed 2026-11-30; daily timer active |
 | Restore drill | restore a real snapshot and read the journal | pass 2026-11-29; see drill log |
 | First-token latency (local) | work turn to first token | 3.4s measured (D-036) |
 | First-token latency (VM) | work turn from Linux client over Tailscale | 1.832s measured 2026-11-29; full turn 1.858s |
