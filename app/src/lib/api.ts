@@ -500,8 +500,10 @@ export function stopLive(): Promise<{ live: boolean }> {
   return request<{ live: boolean }>(`${BASE}/speech/live/stop`, { method: "POST" });
 }
 
+export const liveMuteUrl = `${BASE}/speech/live/mute`;
+
 export function muteLive(muted: boolean): Promise<{ muted: boolean }> {
-  return request<{ muted: boolean }>(`${BASE}/speech/live/mute`, {
+  return request<{ muted: boolean }>(liveMuteUrl, {
     method: "POST",
     body: JSON.stringify({ muted }),
   });

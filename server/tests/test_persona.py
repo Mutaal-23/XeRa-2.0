@@ -55,3 +55,23 @@ def test_compile_allows_optional_stage_directions_without_hidden_reasoning() -> 
     assert "stage direction" in system
     assert "never hidden reasoning" in system
     assert "Do not pivot back to work" in system
+
+
+def test_normal_mode_has_an_explicit_verbosity_target() -> None:
+    system = compile_system(persona, Mode.NORMAL)
+    assert "80 to 120 words" in system
+    assert "two short paragraphs" in system
+    # The blanket short rule is gone from normal conversation.
+    assert "usually one to three sentences" not in system
+
+
+def test_gentle_mode_stays_short() -> None:
+    system = compile_system(persona, Mode.GENTLE)
+    assert "one to three sentences" in system
+    assert "80 to 120 words" not in system
+
+
+def test_answers_start_without_a_preamble() -> None:
+    system = compile_system(persona, Mode.NORMAL)
+    assert "Start with the answer" in system
+    assert "not a script or a length cap" in system

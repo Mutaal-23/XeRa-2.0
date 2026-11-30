@@ -13,6 +13,7 @@ import {
   getApprovals,
   getHistory,
   liveEventsUrl,
+  liveMuteUrl,
   muteLive,
   resolveApproval,
   resumeApproval,
@@ -27,7 +28,7 @@ import {
 } from "../lib/api";
 import type { GeneratedImage, HeraEvent, Turn } from "../lib/events";
 import type { Activity } from "../lib/useTimeline";
-import { speechState, stopSpeech } from "../lib/speech";
+import { currentActivity, looksLikeOwnSpeech, onSpeechActivity, speechQuietFor, stopSpeech } from "../lib/speech";
 
 interface Msg {
   id: string;
@@ -84,6 +85,13 @@ const IN_TAURI =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 const CACHE_LIMIT = 200;
+
+/** How long capture stays muted after her queue drains, before release. */
+const SPEECH_TAIL_MS = 700;
+/** Transcripts arriving this soon after she stops are still her own tail. */
+const ECHO_GUARD_MS = 800;
+/** The same utterance re-detected by the server's VAD is one utterance. */
+const HEARING_REPEAT_MS = 10_000;
 
 function messagesKey(sessionId: string): string {
   return `xera-messages:${sessionId}`;
@@ -181,6 +189,7 @@ export const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel(
   const mediaStream = useRef<MediaStream | null>(null);
   const mediaChunks = useRef<Blob[]>([]);
   const agentButtonRef = useRef<HTMLButtonElement | null>(null);
+  const lastHeard = useRef<{ text: string; at: number } | null>(null);
 
   // Restore the stored transcript so a reload or an old chat is not empty, and
   // fall back to the local cache when the service is unreachable.
@@ -301,15 +310,67 @@ export const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel(
     onListeningChange(listening);
   }, [listening, onListeningChange]);
 
-  // Live mode: her own voice must never be transcribed back. The service
-  // drops microphone audio while an utterance is playing.
+  // Live mode: her own voice must never be transcribed back. Capture is muted
+  // the moment a sentence is queued — before synthesis, so before the first
+  // sample plays — and stays muted through the whole queue and the gaps between
+  // sentences, releasing only after a short tail. A clip ending is not the end
+  // of speech: the next sentence may still be rendering.
   useEffect(() => {
     if (!live) return;
-    const timer = window.setInterval(() => {
-      void muteLive(speechState.playing).catch(() => undefined);
-    }, 300);
+    let tail: number | null = null;
+    // Start from the real state instead of assuming silence: if she is already
+    // mid-sentence, capture is muted before the first request lands.
+    let muted = currentActivity().active;
+    void muteLive(muted).catch(() => undefined);
+    const want = (next: boolean) => {
+      if (muted === next) return;
+      muted = next;
+      void muteLive(next).catch(() => undefined);
+    };
+    const clearTail = () => {
+      if (tail !== null) window.clearTimeout(tail);
+      tail = null;
+    };
+    const off = onSpeechActivity(({ active }) => {
+      if (active) {
+        clearTail();
+        want(true);
+        return;
+      }
+      if (!muted) return;
+      clearTail();
+      tail = window.setTimeout(() => {
+        tail = null;
+        want(false);
+      }, SPEECH_TAIL_MS);
+    });
+    // A dropped mute request would leave the microphone deaf for the rest of
+    // the session; re-assert the desired state cheaply.
+    const reconcile = window.setInterval(() => {
+      void muteLive(muted).catch(() => undefined);
+    }, 4_000);
+    // Closing or reloading the tab must hand the microphone back. sendBeacon
+    // survives teardown where a normal fetch would be cancelled.
+    const handBack = () => {
+      try {
+        const body = new Blob([JSON.stringify({ muted: false })], {
+          type: "application/json",
+        });
+        if (navigator.sendBeacon(liveMuteUrl, body)) {
+          muted = false;
+        } else {
+          want(false);
+        }
+      } catch {
+        want(false);
+      }
+    };
+    window.addEventListener("pagehide", handBack);
     return () => {
-      window.clearInterval(timer);
+      off();
+      clearTail();
+      window.clearInterval(reconcile);
+      window.removeEventListener("pagehide", handBack);
       void muteLive(false).catch(() => undefined);
     };
   }, [live]);
@@ -500,7 +561,23 @@ export const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel(
     source.onmessage = (message) => {
       try {
         const event = JSON.parse(message.data) as { type: string; text?: string };
-        if (event.type === "text" && event.text?.trim()) void enqueueTurn(event.text.trim());
+        if (event.type !== "text" || !event.text?.trim()) return;
+        const heard = event.text.trim();
+        // The service can finish transcribing an utterance that started before
+        // the mute landed, and a speaker's tail can still reach the mic. Never
+        // answer her own voice: drop anything heard while she is still talking,
+        // right after she stops, or that repeats what she just said.
+        if (!speechQuietFor(ECHO_GUARD_MS)) return;
+        if (looksLikeOwnSpeech(heard)) return;
+        // The server's VAD can hand the same utterance over twice; one
+        // utterance is one turn.
+        const key = heard.toLowerCase().replace(/\s+/g, " ");
+        const previous = lastHeard.current;
+        if (previous && previous.text === key && Date.now() - previous.at < HEARING_REPEAT_MS) {
+          return;
+        }
+        lastHeard.current = { text: key, at: Date.now() };
+        void enqueueTurn(heard);
       } catch {
         // Ignore malformed frames.
       }

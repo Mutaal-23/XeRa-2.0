@@ -158,7 +158,7 @@ def configured(config: Settings | None = None) -> dict[str, Lane]:
             config.nanogpt_base_url,
             config.voice_model,
             nano_key,
-            max_tokens=300,
+            max_tokens=config.voice_max_tokens,
         ),
         "hera-brain": brain,
         **workers,

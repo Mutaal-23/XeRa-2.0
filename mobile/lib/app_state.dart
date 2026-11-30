@@ -108,6 +108,15 @@ class AppState extends ChangeNotifier {
   String? _token;
 
   AudioPlayer? _player;
+
+  /// One voice, one owner. `_speechToken` invalidates synthesis that was still
+  /// in flight, `_speechPlaying` tells the UI the speaker is busy, `_speechFile`
+  /// is the WAV being played (each utterance gets its own file, so a second
+  /// reply can never overwrite audio the player is still reading), and
+  /// `_spokenReplyId` makes sure a finished reply is spoken exactly once.
+  bool _speechPlaying = false;
+  File? _speechFile;
+  String? _spokenReplyId;
   bool _disposed = false;
   int _seq = 0;
   int _speechToken = 0;
@@ -164,6 +173,16 @@ class AppState extends ChangeNotifier {
 
   /// True while a turn stream is open, so the composer can offer Stop.
   bool get canStop => _turnSubscription != null;
+
+  /// True while her voice owns the speaker. Push-to-talk must be refused here:
+  /// a live microphone next to the loudspeaker is how she ends up transcribing
+  /// herself.
+  bool get speaking => _speechPlaying;
+
+  /// True when a new recording may open the microphone. A live microphone next
+  /// to the loudspeaker is how she ends up transcribing herself, so the toggle
+  /// is blocked for as long as her voice owns the speaker.
+  bool get canStartRecording => !recording && !busy && !_speechPlaying;
 
   // ------------------------------------------------------------------ drafts
 
@@ -433,6 +452,8 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     activeTurnId = null;
     _turnToken += 1;
+    _speechToken += 1;
+    _speechPlaying = false;
     unawaited(_turnSubscription?.cancel());
     _turnSubscription = null;
     final pending = _turnCompleter;
@@ -442,6 +463,9 @@ class AppState extends ChangeNotifier {
     final player = _player;
     _player = null;
     if (player != null) unawaited(player.dispose());
+    final speechFile = _speechFile;
+    _speechFile = null;
+    unawaited(_deleteTemp(speechFile));
     api.close();
     super.dispose();
   }
@@ -458,6 +482,7 @@ class AppState extends ChangeNotifier {
     final clean = _normalize(value);
     if (clean.isEmpty || clean == baseUrl) return;
     _cancelServerTurn(_abortTurn());
+    unawaited(stopSpeaking());
     baseUrl = clean;
     api.baseUrl = clean;
     unawaited(_prefs.setString(_kBase, clean));
@@ -495,6 +520,7 @@ class AppState extends ChangeNotifier {
   Future<void> setAgent(String value) async {
     if (value == agent) return;
     _cancelServerTurn(_abortTurn());
+    unawaited(stopSpeaking());
     agent = value;
     unawaited(_prefs.setString(_kAgent, value));
     _notify();
@@ -508,12 +534,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> toggleMute() async {
     muted = !muted;
-    _speechToken += 1;
     unawaited(_prefs.setBool(_kMuted, muted));
-    if (muted) {
-      final player = _player;
-      if (player != null) unawaited(player.stop());
-    }
+    if (muted) unawaited(stopSpeaking());
     _notify();
   }
 
@@ -524,6 +546,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> newChat({bool silent = false}) async {
     _cancelServerTurn(_abortTurn());
+    unawaited(stopSpeaking());
     sessionId = null;
     unawaited(_prefs.remove(_kSession));
     items.clear();
@@ -595,6 +618,7 @@ class AppState extends ChangeNotifier {
     if (id.isEmpty) return;
     if (!force && id == sessionId && items.isNotEmpty) return;
     _cancelServerTurn(_abortTurn());
+    unawaited(stopSpeaking());
     if (authBlocked) {
       // Serve the cached transcript rather than firing a doomed request.
       final cached = useCache ? _cachedItems(id) : const <ChatItem>[];
@@ -698,6 +722,9 @@ class AppState extends ChangeNotifier {
   Future<void> send(String raw, {bool echoUser = true}) async {
     final text = raw.trim();
     if (text.isEmpty || busy) return;
+    // A new turn takes the speaker away from the previous reply immediately,
+    // including a synthesis that has not started playing yet.
+    await stopSpeaking();
     if (authBlocked) {
       error = 'Authentication required. Add the API token in Settings.';
       _notify();
@@ -804,7 +831,7 @@ class AppState extends ChangeNotifier {
         unawaited(loadSessions());
         unawaited(checkDueReminders());
         if (!muted && !reply.failed && reply.text.trim().isNotEmpty) {
-          unawaited(speak(reply.text));
+          unawaited(speak(reply.text, replyId: reply.id));
         }
       }
     }
@@ -833,7 +860,7 @@ class AppState extends ChangeNotifier {
         unawaited(loadSessions());
         unawaited(checkDueReminders());
         if (!muted && !reply.failed && reply.text.trim().isNotEmpty) {
-          unawaited(speak(reply.text));
+          unawaited(speak(reply.text, replyId: reply.id));
         }
       }
     }
@@ -860,9 +887,11 @@ class AppState extends ChangeNotifier {
     return turnId;
   }
 
-  /// Stop button: abandon the local stream first, then cancel on the server.
+  /// Stop button: silence her, abandon the local stream, then cancel on the
+  /// server. A cancelled turn is never spoken afterwards.
   Future<void> stop() async {
     final turnId = _abortTurn();
+    unawaited(stopSpeaking());
     _cacheItems();
     _notify();
     if (turnId == null || turnId.isEmpty) return;
@@ -1053,9 +1082,7 @@ class AppState extends ChangeNotifier {
 
   /// Called when Android backgrounds the app: stop the microphone and audio.
   Future<void> handleLifecycleStop() async {
-    _speechToken += 1;
-    final player = _player;
-    if (player != null) unawaited(player.stop());
+    unawaited(stopSpeaking());
     if (!recording) return;
     recording = false;
     _notify();
@@ -1072,45 +1099,117 @@ class AppState extends ChangeNotifier {
 
   // ----------------------------------------------------------------- speech
 
-  Future<void> speak(String text) async {
-    if (muted) return;
+  /// Stop her voice and invalidate any synthesis still in flight.
+  ///
+  /// Every other owner of the speaker (a new turn, the Stop button, chat
+  /// switching, mute, push-to-talk and the Android lifecycle) calls this first,
+  /// so a late `/speech/synthesize` reply can never start playing over whatever
+  /// is current. It is safe to call with no player.
+  Future<void> stopSpeaking() async {
+    _speechToken += 1;
+    _speechPlaying = false;
+    final player = _player;
+    if (player != null) {
+      try {
+        await player.stop();
+      } catch (_) {
+        // An idle or already-released player is not an error.
+      }
+    }
+    final file = _speechFile;
+    _speechFile = null;
+    await _deleteTemp(file);
+    _notify();
+  }
+
+  /// Speak one finished reply. [replyId] makes this idempotent: the same chat
+  /// bubble is never synthesized and played twice after a retry, a resumed
+  /// stream or a duplicated completion path.
+  Future<void> speak(String text, {String? replyId}) async {
+    if (muted || recording) return;
+    if (replyId != null && replyId == _spokenReplyId) return;
     final body = spokenText(text);
     if (body.isEmpty) return;
+    if (replyId != null) _spokenReplyId = replyId;
     final token = ++_speechToken;
+    var started = false;
     try {
       final bytes =
           await api.synthesize(body, voice: voiceByAgent[agent] ?? agent);
-      // Muted, or a newer line started rendering while this one was in flight.
-      if (bytes.isEmpty || muted || token != _speechToken) return;
+      // Muted, recording, or a newer line started rendering while this one was
+      // in flight: drop the audio instead of stacking a second voice.
+      if (bytes.isEmpty || muted || recording || token != _speechToken) return;
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/xera_tts.wav');
+      // A unique file per utterance: reusing one path lets a new reply rewrite
+      // the WAV while the player is still reading it.
+      final file = File(
+        '${dir.path}/xera_tts_${DateTime.now().microsecondsSinceEpoch}.wav',
+      );
       await file.writeAsBytes(bytes, flush: true);
+      if (muted || recording || token != _speechToken) {
+        await _deleteTemp(file);
+        return;
+      }
       final player = _player ??= AudioPlayer();
-      if (muted || token != _speechToken) return;
       await player.stop();
+      // A newer line may have claimed the player while stop() was pending.
+      if (token != _speechToken) {
+        await _deleteTemp(file);
+        return;
+      }
       await player.setFilePath(file.path);
-      if (muted || token != _speechToken) return;
+      if (muted || recording || token != _speechToken) {
+        await _deleteTemp(file);
+        return;
+      }
+      final previous = _speechFile;
+      _speechFile = file;
+      if (previous != null && previous.path != file.path) {
+        unawaited(_deleteTemp(previous));
+      }
+      started = true;
+      _speechPlaying = true;
+      _notify();
       final sid = sessionId;
       if (sid != null) {
         unawaited(api
             .behaviorFact(sid, 'speech_started', agent: agent)
             .catchError((_) {}));
       }
-      unawaited(player.play().then((_) async {
-        if (token != _speechToken || muted) return;
+      final playback = player.play();
+      unawaited(playback.then((_) async {
+        if (token != _speechToken) return;
+        _speechPlaying = false;
+        _notify();
+        if (muted) return;
         if (sid != null) {
           await api
               .behaviorFact(sid, 'speech_ended', agent: agent)
               .catchError((_) {});
         }
+      }).catchError((Object _) {
+        if (token != _speechToken) return;
+        _speechPlaying = false;
+        _notify();
       }));
     } catch (_) {
       // Voice output is best-effort; never block the conversation.
+      if (token == _speechToken) {
+        _speechPlaying = false;
+        // Let a retry of this reply try again.
+        if (!started && replyId != null && replyId == _spokenReplyId) {
+          _spokenReplyId = null;
+        }
+        _notify();
+      }
     }
   }
 
   Future<void> startRecording() async {
     if (recording || busy) return;
+    // Never open the microphone over her own voice: that is the echo loop.
+    // Dropping the pending line first also covers a synthesis still in flight.
+    await stopSpeaking();
     if (authBlocked) {
       error = 'Authentication required. Add the API token in Settings.';
       _notify();
@@ -1136,6 +1235,14 @@ class AppState extends ChangeNotifier {
           echoCancel: true,
           noiseSuppress: true,
           autoGain: true,
+          // The effects above are only effective on the "communication" capture
+          // path. With the default source Android still creates the AEC/NS/AGC
+          // handles but the hardware does not apply them, which is why her
+          // speaker output came back through the microphone.
+          androidConfig: AndroidRecordConfig(
+            audioSource: AndroidAudioSource.voiceCommunication,
+            audioManagerMode: AudioManagerMode.modeInCommunication,
+          ),
         ),
         path: path,
       );

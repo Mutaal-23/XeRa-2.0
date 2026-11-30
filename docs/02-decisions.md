@@ -431,6 +431,25 @@ local state is never migrated or deleted automatically. Model-invoked tools in
 Shared VM mode execute upstream, so Local mode remains required for desktop-host
 operations until a client-tool bridge exists.
 
+**D-065 — Answer length is mode-aware without adding a model call.** Normal
+explanatory turns target roughly 80–120 words when the owner invites explanation;
+quick check-ins and gentle conversation stay short, while work answers run as long
+as the task needs. The NanoGPT voice output cap is 420 tokens and the brain default
+is 1024, but routing is unchanged: normal conversation remains a single voice call,
+and work/high-reasoning still use Gemini. Prompts start with the answer and treat
+few-shot examples as tone, not a fixed length.
+
+**D-066 — One client owns voice playback and capture is muted before sound.**
+Each browser engine has one speaker lease; avatar-only windows never speak, and
+replayed tokens cannot enqueue a sentence twice. Live capture mutes before TTS
+synthesis starts and stays muted through queue gaps and a short tail. Android has
+one native audio owner, silences the avatar WebView, uses per-utterance temp files
+and requests audio-control/AEC effects. This removes duplicate playback and
+software echo paths; acoustic AEC quality and true barge-in still require physical
+device acceptance. Piper loads immediately in the background, and the first
+spoken clause can start before a long sentence finishes; text TTFT remains
+provider-bound rather than being delayed by an extra local model call.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

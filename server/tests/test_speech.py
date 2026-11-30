@@ -9,6 +9,22 @@ from hera.speech import SpeechUnavailable, spoken_text, synthesize
 client = TestClient(app)
 
 
+def test_tts_warmup_does_not_delay_voice_loading(monkeypatch) -> None:
+    import asyncio
+
+    from hera import main
+
+    called = []
+    monkeypatch.setattr("hera.speech.warm", lambda: called.append(True) or True)
+
+    async def forbidden_sleep(_seconds):
+        raise AssertionError("TTS warmup must not wait before loading")
+
+    monkeypatch.setattr(main.asyncio, "sleep", forbidden_sleep)
+    asyncio.run(main._warm_tts())
+    assert called == [True]
+
+
 def test_synthesize_passes_text_and_voice() -> None:
     seen: dict[str, str] = {}
 

@@ -29,6 +29,11 @@ Not acceptable without explicit owner approval:
 | Oracle ARM VM | already owned | electricity and network are real but separate |
 | Tailscale Serve | free tier | private tailnet exposure |
 
+The voice output cap is 420 tokens (`HERA_VOICE_MAX_TOKENS`), up from 300. At the
+recorded $0.25/M output price, the extra 120-token ceiling is about **$0.00003 per
+fully used turn**. The $0.05/M input price and model are unchanged; normal
+conversation still uses one voice call (D-065).
+
 ## What the service does and does not know
 
 The outbound ledger (`outbound` table) records, for every provider call:

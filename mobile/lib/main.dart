@@ -40,7 +40,8 @@ class _XeRaAppState extends State<XeRaApp> with WidgetsBindingObserver {
     // Android may keep the process alive in the background; neither the mic
     // nor the speaker should keep running there.
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
       unawaited(widget.state.handleLifecycleStop());
     }
   }

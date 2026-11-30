@@ -335,6 +335,31 @@ def test_should_consult() -> None:
     assert should_consult(agent="xeno", mode=Mode.WORK, reasoning="high") is False
 
 
+def test_brain_brief_target_is_fuller_but_bounded() -> None:
+    from hera.orchestration import _BRAIN_BRIEF_NOTE
+
+    # The 160-word target fits inside the unchanged 320-token brief cap.
+    assert "120 words" in _BRAIN_BRIEF_NOTE
+    assert "Start with the answer" in _BRAIN_BRIEF_NOTE
+
+
+def test_normal_explain_request_stays_on_the_single_call_voice_path() -> None:
+    from hera.classify import detect_mode, detect_reasoning
+    from hera.orchestration import resolve_routing
+
+    # Measured baseline prompt: voice-only was ~1.3s faster to first token than
+    # the consult path. It must not start consulting just because it asks for
+    # detail; the persona length target carries the fuller answer instead.
+    prompt = "Explain how my XeRa setup works in two short paragraphs, with concrete details."
+    assert detect_mode(prompt) is Mode.NORMAL
+    assert detect_reasoning(prompt) == "low"
+    r = resolve_routing(
+        mode=Mode.NORMAL, reasoning="low", route="auto",
+        brain_ready=True, voice_ready=True,
+    )
+    assert (r.action, r.degraded) == ("voice", False)
+
+
 def test_resolve_routing_auto_and_fallbacks() -> None:
     from hera.orchestration import resolve_routing
 

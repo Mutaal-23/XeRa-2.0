@@ -242,7 +242,8 @@ run on the target host and the result recorded.
 | Backend suite | `cd server && .venv/bin/pytest -q` | pass locally |
 | Backend lint | `cd server && .venv/bin/ruff check .` | pass locally; enforced in CI |
 | Web build | `cd app && npm run build` | pass locally |
-| Flutter tests | `cd mobile && flutter test` | 18 pass locally; analyze has only existing framework/style infos |
+| Web speech/lease tests | `cd app && npm test` | 8 pass locally; enforced in CI |
+| Flutter tests | `cd mobile && flutter test` | 23 pass locally; analyze has only existing framework/style infos |
 | Rust shell | `cargo check --manifest-path app/src-tauri/Cargo.toml` | pass locally |
 | Scripts and docs | `scripts/check-docs.sh && scripts/ops-selftest.sh` | pass locally |
 | CI | `gh run watch <run-id> --exit-status` | pass `46378373324` (2026-11-30) |
@@ -255,6 +256,7 @@ run on the target host and the result recorded.
 | Restore drill | restore a real snapshot and read the journal | pass 2026-11-29; see drill log |
 | First-token latency (local) | work turn to first token | 3.4s measured (D-036) |
 | First-token latency (VM) | work turn from Linux client over Tailscale | 1.832s measured 2026-11-29; full turn 1.858s |
+| Normal explanatory voice | two-paragraph XeRa setup prompt | pre-tuning baseline: 4.298s first token, 8.207s total, 87 words (2026-11-30) |
 | First-token latency (phone) | same, over Tailscale | unmeasured |
 | ASR accuracy | owner speech sample | unmeasured |
 | Disk headroom | `df -h` on the VM | 24G free of 45G (48% used), observed 2026-11-29 |

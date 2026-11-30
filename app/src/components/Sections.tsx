@@ -23,6 +23,7 @@ import {
   type WorkspacePreset,
 } from "../lib/api";
 import type { AvatarState } from "../lib/events";
+import { isPreviewActive, playClip, stopSpeech } from "../lib/speech";
 
 function useLoad<T>(loader: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
@@ -258,30 +259,14 @@ interface VoiceProps {
 export function VoicePanel({ health, voices, selected, muted, onSelect }: VoiceProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const previewUrl = useRef<string | null>(null);
   const runRef = useRef(0);
   const caps = health?.capabilities;
-
-  function stopPreview() {
-    const audio = audioRef.current;
-    audioRef.current = null;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute("src");
-      audio.load();
-    }
-    if (previewUrl.current) {
-      URL.revokeObjectURL(previewUrl.current);
-      previewUrl.current = null;
-    }
-  }
 
   // Muting or closing the panel must silence a sample that is still in flight.
   useEffect(() => {
     if (!muted) return;
     runRef.current += 1;
-    stopPreview();
+    if (isPreviewActive()) stopSpeech();
     setBusy(false);
     setNote(null);
   }, [muted]);
@@ -289,7 +274,9 @@ export function VoicePanel({ health, voices, selected, muted, onSelect }: VoiceP
   useEffect(
     () => () => {
       runRef.current += 1;
-      stopPreview();
+      // Only a sample owns the speakers here; closing the drawer must not cut
+      // off an answer that is still being spoken.
+      if (isPreviewActive()) stopSpeech();
     },
     [],
   );
@@ -297,28 +284,18 @@ export function VoicePanel({ health, voices, selected, muted, onSelect }: VoiceP
   async function speak(voice?: string) {
     if (muted) return;
     const run = ++runRef.current;
-    stopPreview();
     setBusy(true);
     setNote(null);
     try {
       const blob = await synthesizeSpeech("Hello. This is how I sound.", voice);
       // The voice was muted or another sample started while this one rendered.
       if (run !== runRef.current) return;
-      const url = URL.createObjectURL(blob);
-      previewUrl.current = url;
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      audio.onended = () => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-          if (previewUrl.current === url) {
-            URL.revokeObjectURL(url);
-            previewUrl.current = null;
-          }
-        }
-      };
-      await audio.play();
-      if (run !== runRef.current) return;
+      // One playback path for the whole app: the shared element, and no
+      // second voice layered under a sentence she is already saying.
+      if (!playClip(blob)) {
+        setNote("Voice is muted.");
+        return;
+      }
       setNote("Playing a local sample.");
     } catch (cause) {
       if (run === runRef.current) {

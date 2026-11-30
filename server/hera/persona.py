@@ -118,6 +118,31 @@ def _pick_examples(persona: Persona, mode: Mode, n: int) -> list[Example]:
     return chosen
 
 
+def _length_rule(mode: Mode) -> str:
+    """Explicit answer-length target per mode.
+
+    Normal conversation was capped at "one to three sentences", which made a
+    request for two paragraphs come back at about 87 words. State the target
+    instead of a blanket short rule; gentle stays brief, work stays complete.
+    """
+    if mode is Mode.NORMAL:
+        return (
+            "Length in normal conversation: about two short paragraphs, roughly "
+            "80 to 120 words, when the question invites explanation. A quick "
+            "check-in still gets a sentence or two. If the owner asks for a "
+            "specific length, give them that."
+        )
+    if mode is Mode.GENTLE:
+        return (
+            "Length when the owner is low: one to three sentences. Be present "
+            "and warm; do not fill the silence with an essay."
+        )
+    return (
+        "Length at work: as long as the task needs and no longer; lead with the "
+        "result."
+    )
+
+
 def compile_system(persona: Persona, mode: Mode = Mode.NORMAL, n_examples: int = FEW_SHOT) -> str:
     """Build the system prompt for a turn. Stable, so it can sit in the cache."""
     lines: list[str] = [f"You are {persona.name}. {persona.role}."]
@@ -137,7 +162,8 @@ def compile_system(persona: Persona, mode: Mode = Mode.NORMAL, n_examples: int =
     lines.append(
         "\nHow you speak:"
         "\n- Like a real person, not a narrator or an essayist."
-        "\n- Short and warm: usually one to three sentences."
+        "\n- Start with the answer; no preamble and no restating the question."
+        f"\n- {_length_rule(mode)}"
         "\n- Use contractions. No bullet lists unless asked."
         "\n- You may use one brief parenthetical stage direction when it adds emotion, "
         "such as (soft smile.) or (go cold. now.). Keep it optional and occasional."
@@ -150,10 +176,13 @@ def compile_system(persona: Persona, mode: Mode = Mode.NORMAL, n_examples: int =
 
     examples = _pick_examples(persona, mode, n_examples)
     if examples:
-        lines.append("\nA few of your own exchanges (tone, not a script):")
+        lines.append("\nA few of your own exchanges (tone, not a script or a length cap):")
         for ex in examples:
             lines.append(f"User: {ex.user}")
             lines.append(f"{persona.name}: {ex.responses[mode.value]}")
-        lines.append("Adapt naturally to context. Do not force humour into every reply.")
+        lines.append(
+            "The examples show tone, not length: match the length the owner "
+            "actually asked for. Do not force humour into every reply."
+        )
 
     return "\n".join(lines)

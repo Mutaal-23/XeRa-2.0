@@ -67,6 +67,8 @@ cd app && npm run build
 | 51 | VM deploy flattened `app/dist` and public UI returned 404 | UI is copied to the server's real `app/dist` path; regression assertion added | live `/` and VRM requests | pass |
 | 52 | API relied only on network perimeter | Optional `HERA_API_TOKEN`, signed HttpOnly cookie, bearer auth and login throttling | `test_auth.py`, `test_limits.py`; live cookie/bearer/web-login smoke | pass (code); owner token enablement pending |
 | 53 | Desktop and Android kept separate conversation databases | Optional same-origin Shared VM proxy for sessions/turns/events/memory/media/approvals | `test_upstream.py`; installed desktop proxied the real VM, replayed SSE and loaded shared history | pass (code); host-tool bridge remains open |
+| 54 | Voice doubled/echoed across tabs, avatar WebViews and playback tails | One playback owner per client/engine, silent avatar views, pre-synthesis mute, unique temp files and replay dedupe | `app/tests/*`; `mobile/test/speech_ownership_test.dart`; backend speech tests | pass (code); physical acoustic acceptance pending |
+| 55 | First voice/audio start waited for warmup and a full sentence | Immediate background Piper warmup and early first-clause synthesis | `test_speech.py`; `app/tests/speech-text.test.ts` | pass (code); provider TTFT remains external |
 
 ## Validation snapshot
 

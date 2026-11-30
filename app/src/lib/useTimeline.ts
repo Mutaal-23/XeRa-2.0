@@ -113,6 +113,10 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
     }
     case "turn.token": {
       if (!event.turn_id) break;
+      // A token that arrives after the turn has ended is a replay or a stray
+      // frame: appending it would re-speak words she already said.
+      const target = timeline.turns.find((turn) => turn.id === event.turn_id);
+      if (target?.done) break;
       const text = String(event.payload.text ?? "");
       if (text) next.activity = null;
       next.turns = timeline.turns.map((turn) =>

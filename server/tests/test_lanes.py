@@ -34,6 +34,13 @@ def test_hera_voice_lane_uses_intelligence_key() -> None:
     assert lane.session_header is False
 
 
+def test_voice_cap_is_configurable() -> None:
+    # The voice output cap was hard-coded at 300; it now follows settings.
+    assert configured(CONFIG)["hera"].max_tokens == CONFIG.voice_max_tokens
+    config = CONFIG.model_copy(update={"voice_max_tokens": 512})
+    assert configured(config)["hera"].max_tokens == 512
+
+
 def test_brain_falls_back_to_intelligence_provider() -> None:
     lane = configured(CONFIG)["hera-brain"]
     assert lane.model == "deepseek-v4.1-flash"

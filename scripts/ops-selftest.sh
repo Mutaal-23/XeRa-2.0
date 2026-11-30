@@ -159,7 +159,8 @@ ci="$ROOT/.github/workflows/ci.yml"
 for job in backend web flutter cargo secrets docs; do
   grep -q "^  $job:" "$ci" || fail "CI job missing: $job"
 done
-pass "CI workflow jobs"
+grep -q 'run: npm test' "$ci" || fail "CI does not run web speech/lease tests"
+pass "CI workflow jobs and web tests"
 
 echo
 echo "ops self-test passed"

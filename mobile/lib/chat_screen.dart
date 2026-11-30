@@ -10,6 +10,38 @@ import 'app_state.dart';
 import 'models.dart';
 import 'settings_screen.dart';
 
+/// Injected into the avatar WebView on every navigation. It mutes the page's
+/// own speech path (`localStorage` is what the web client reads at start-up)
+/// and refuses any media playback, so the native player stays the only owner
+/// of the speaker. Rejection is deliberate: the page's speech code treats a
+/// failed `play()` as "drop this chunk", which is exactly what we want.
+const String kAvatarSilenceScript = r"""
+(function () {
+  try { localStorage.setItem('xera-muted', '1'); } catch (e) {}
+  try {
+    var nodes = document.querySelectorAll('audio,video');
+    for (var i = 0; i < nodes.length; i += 1) {
+      try {
+        nodes[i].pause();
+        nodes[i].muted = true;
+        nodes[i].removeAttribute('src');
+        nodes[i].load();
+      } catch (e) {}
+    }
+  } catch (e) {}
+  try {
+    var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+    if (proto && !proto.__xeraSilenced) {
+      proto.__xeraSilenced = true;
+      proto.play = function () {
+        try { this.pause(); } catch (e) {}
+        return Promise.reject(new Error('xera: avatar audio is owned by the app'));
+      };
+    }
+  } catch (e) {}
+})();
+""";
+
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.state});
 
@@ -106,6 +138,12 @@ class _ChatScreenState extends State<ChatScreen> {
         _web = WebViewController()
           ..setJavaScriptMode(JavaScriptMode.unrestricted)
           ..setBackgroundColor(const Color(0xFF10121B))
+          ..setNavigationDelegate(NavigationDelegate(
+            // Silence the page on every load, not just the first one: the
+            // avatar view may never own the speaker.
+            onPageStarted: (_) => _silenceAvatar(),
+            onPageFinished: (_) => _silenceAvatar(),
+          ))
           ..loadRequest(Uri.parse(url));
         _avatarCreated = true;
         _webUrl = url;
@@ -124,6 +162,16 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (!mounted) return;
     setState(() => _avatarOpen = true);
+  }
+
+  /// The avatar WebView is a visual surface on mobile. Speech belongs to the
+  /// native just_audio player, so the page is muted and its media element is
+  /// neutralised before it can open a second audio route: that route ignored
+  /// the app's mute switch and made every line sound doubled.
+  void _silenceAvatar() {
+    final web = _web;
+    if (web == null) return;
+    unawaited(web.runJavaScript(kAvatarSilenceScript).catchError((_) {}));
   }
 
   @override
@@ -422,7 +470,9 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             _MicButton(
               recording: state.recording,
-              enabled: !state.busy,
+              // A live recording must always be stoppable; starting one is
+              // blocked while she is thinking or speaking.
+              enabled: state.recording || state.canStartRecording,
               onStart: state.startRecording,
               onStop: state.stopRecordingAndTranscribe,
             ),
@@ -958,10 +1008,14 @@ class _MicButton extends StatelessWidget {
                   : Colors.white.withOpacity(0.08),
             ),
           ),
-          child: Icon(
-            recording ? Icons.mic_rounded : Icons.mic_none_rounded,
-            color: recording ? Colors.white : Colors.white70,
-            size: 22,
+          child: Opacity(
+            // Speaking or thinking blocks the start of a take; show it.
+            opacity: enabled ? 1 : 0.45,
+            child: Icon(
+              recording ? Icons.mic_rounded : Icons.mic_none_rounded,
+              color: recording ? Colors.white : Colors.white70,
+              size: 22,
+            ),
           ),
         ),
       ),

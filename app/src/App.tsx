@@ -17,7 +17,15 @@ import {
   type SessionInfo,
   type VoiceOption,
 } from "./lib/api";
-import { enqueueSpeech, setSpeechReporter, stopSpeech, setMuted as setSpeechMuted } from "./lib/speech";
+import {
+  enqueueSpeech,
+  setSpeechEnabled,
+  setSpeechReporter,
+  stopSpeech,
+  setMuted as setSpeechMuted,
+} from "./lib/speech";
+import { acquirePlaybackLease } from "./lib/playbackLease";
+import { unspokenSentences } from "./lib/spokenText";
 import { useTimeline } from "./lib/useTimeline";
 import { ChatPanel, type Companion, type ChatHandle } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
@@ -37,20 +45,6 @@ import {
 interface ChatSession {
   id: string;
   title: string;
-}
-
-/** Index just past the first sentence that is over, or -1 to wait for more. */
-function sentenceEnd(text: string): number {
-  const marks = ".!?…";
-  for (let i = 0; i < text.length; i += 1) {
-    if (!marks.includes(text[i])) continue;
-    let j = i;
-    while (j + 1 < text.length && marks.includes(text[j + 1])) j += 1;
-    if (j + 1 >= text.length) return -1;
-    if (/\s/.test(text[j + 1])) return j + 1;
-    i = j;
-  }
-  return -1;
 }
 
 const AVATAR_WINDOW = new URLSearchParams(window.location.search).get("avatar") === "1";
@@ -127,6 +121,17 @@ export function App() {
   const [bootTick, setBootTick] = useState(0);
   const [avatarOnly, setAvatarOnly] = useState(false);
   const [muted, setMuted] = useState(() => readFlag("xera-muted"));
+  /**
+   * Who owns the speakers. Every document of the app runs its own speech
+   * queue, so without a lease two open tabs play the same sentence twice.
+   * The floating avatar window never competes: it is born a follower.
+   */
+  const [speechRole, setSpeechRole] = useState<"owner" | "follower">("follower");
+  /**
+   * The single chat surface speaks. The floating window (`?avatar=1`), the
+   * avatar-only view and every non-owner tab stay silent.
+   */
+  const speechAllowed = !AVATAR_WINDOW && !avatarOnly && speechRole === "owner";
   const [agent, setAgent] = useState<Companion>(REQUESTED_AGENT);
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [selectedVoices, setSelectedVoices] = useState<Record<Companion, string>>(() => {
@@ -286,6 +291,24 @@ export function App() {
     }
   }, [muted]);
 
+  // One speaker for the whole app. The lease is held by exactly one document
+  // and is released by the browser if that tab closes or crashes, so a second
+  // tab, a reload or the avatar window can never double her voice.
+  useEffect(() => {
+    if (AVATAR_WINDOW) {
+      setSpeechRole("follower");
+      return;
+    }
+    const lease = acquirePlaybackLease({ canOwn: true, onRole: setSpeechRole });
+    return () => lease.release();
+  }, []);
+
+  // Push the window/lease decision into the single playback path. Losing the
+  // lease stops queued audio instead of letting it finish out of order.
+  useEffect(() => {
+    setSpeechEnabled(speechAllowed);
+  }, [speechAllowed]);
+
   useEffect(() => {
     try {
       localStorage.setItem("xera-zoom", String(zoom));
@@ -346,6 +369,14 @@ export function App() {
   );
   const activeVoice = selectedVoices[agent];
 
+  // A different voice must not inherit the old one's queued sentences.
+  const lastVoice = useRef(activeVoice);
+  useEffect(() => {
+    if (lastVoice.current === activeVoice) return;
+    lastVoice.current = activeVoice;
+    stopSpeech();
+  }, [activeVoice]);
+
   useEffect(() => {
     localStorage.setItem("xera-voices", JSON.stringify(selectedVoices));
   }, [selectedVoices]);
@@ -369,7 +400,7 @@ export function App() {
     if (timeline.outfitUrl && timeline.outfitAgent === agent) setVrmUrl(timeline.outfitUrl);
   }, [timeline.outfitUrl, timeline.outfitAgent, agent]);
 
-  const streams = useRef<Map<string, number>>(new Map());
+  const streams = useRef<Map<string, string>>(new Map());
   const noticed = useRef<Set<number>>(new Set());
   const [listening, setListening] = useState(false);
 
@@ -382,39 +413,48 @@ export function App() {
     ).catch(() => undefined);
   }, [listening, session, agent]);
 
+  // Switching chats or companions abandons whatever the old one was still
+  // saying: the queue, the clip on the air and the per-turn progress all go.
+  useEffect(() => {
+    streams.current = new Map();
+    stopSpeech();
+  }, [session?.session_id, agent]);
+
   // Speak sentence by sentence as tokens arrive: the first finished sentence
   // starts playing while the rest is still being generated.
+  //
+  // Progress is remembered as the exact prefix of the turn that has been
+  // spoken, not as a character count. A turn that is cleared and re-streamed
+  // after a tool call rewrites its text from the top, and a replayed stream can
+  // resend tokens; comparing prefixes means a rewritten turn is spoken again
+  // from the beginning instead of being half-swallowed, and a resent token can
+  // never queue a sentence twice.
   useEffect(() => {
-    if (muted || AVATAR_WINDOW) return;
+    if (muted || !speechAllowed) return;
     const live = new Map(streams.current);
     for (const turn of timeline.turns) {
       if (!turn.text || timeline.cancelledTurns.includes(turn.id)) continue;
-      let spokenUpTo = live.get(turn.id) ?? 0;
-      while (spokenUpTo < turn.text.length) {
-        const rest = turn.text.slice(spokenUpTo);
-        const cut = sentenceEnd(rest);
-        if (cut === -1) {
-          if (!turn.done) break;
-          enqueueSpeech(rest, activeVoice);
-          spokenUpTo = turn.text.length;
-          break;
-        }
-        enqueueSpeech(rest.slice(0, cut), activeVoice);
-        spokenUpTo += cut;
+      const plan = unspokenSentences(turn.text, turn.done, live.get(turn.id) ?? "");
+      let from = plan.start;
+      for (const sentence of plan.sentences) {
+        // A refused enqueue keeps the progress where it was, so the sentence is
+        // offered again once this document may speak.
+        if (!enqueueSpeech(sentence.text, activeVoice)) break;
+        from = sentence.end;
       }
-      live.set(turn.id, spokenUpTo);
+      live.set(turn.id, turn.text.slice(0, from));
     }
     streams.current = live;
-  }, [timeline.turns, timeline.cancelledTurns, muted, activeVoice]);
+  }, [timeline.turns, timeline.cancelledTurns, muted, speechAllowed, activeVoice]);
 
   // A due reminder is something she says, not a toast the UI owns.
   useEffect(() => {
     for (const reminder of timeline.reminders) {
       if (noticed.current.has(reminder.id)) continue;
       noticed.current.add(reminder.id);
-      if (!muted && !AVATAR_WINDOW) enqueueSpeech(reminder.text, activeVoice);
+      if (!muted && speechAllowed) enqueueSpeech(reminder.text, activeVoice);
     }
-  }, [timeline.reminders, muted, activeVoice]);
+  }, [timeline.reminders, muted, speechAllowed, activeVoice]);
 
   function switchAgent(next: Companion) {
     if (next === agent) return;

@@ -66,8 +66,7 @@ async def _lifespan(app: FastAPI):
 
 
 async def _warm_tts() -> None:
-    """Load the Piper voice so the first spoken sentence is not slow."""
-    await asyncio.sleep(4)
+    """Load Piper immediately in the background so the first reply can speak."""
     try:
         from hera.speech import warm
 

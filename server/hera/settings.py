@@ -55,7 +55,9 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_session_header: bool = False
     llm_timeout: float = 60.0
-    llm_max_tokens: int = 256
+    # Matches HERA_LLM_MAX_TOKENS in .env.example. The old 256 default truncated
+    # long work answers; the brain streams its own words on work turns.
+    llm_max_tokens: int = 1024
     # Reasoning effort for models that support it ("low", "high", "max").
     # Empty means "do not send the parameter". Complex topics override per turn.
     llm_reasoning_effort: str = ""
@@ -99,6 +101,9 @@ class Settings(BaseSettings):
 
     # Hera voice lane. Renders her spoken reply; never reasons or extracts memory.
     voice_model: str = ""
+    # Output cap for the voice lane. 420 tokens (~310 words) leaves room for a
+    # full normal answer plus one stage direction without truncating it.
+    voice_max_tokens: int = 420
 
     # A consult brief is a summary for the voice, not an essay. Cap it so the
     # voice can start sooner.

@@ -83,9 +83,9 @@ _IDENTITY = {
 
 # Injected into the brain prompt when its answer is only a brief for the voice.
 _BRAIN_BRIEF_NOTE = (
-    "This answer is a brief another model will speak. Be concise: at most about "
-    "120 words unless the user asked for code or a detailed explanation. Keep "
-    "any code block exact."
+    "This answer is a brief another model will speak. Start with the answer and "
+    "be concise: at most about 120 words unless the user asked for code or a "
+    "detailed explanation. Keep any code block exact."
 )
 
 
