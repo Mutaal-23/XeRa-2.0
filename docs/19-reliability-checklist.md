@@ -66,7 +66,7 @@ cd app && npm run build
 | 50 | Shared Groq worker setting replaced Lens's vision model | Lens has an independent vision lane; only Xeno/Forge/Sage share Groq | `test_lanes.py`; live synthetic-image request | pass |
 | 51 | VM deploy flattened `app/dist` and public UI returned 404 | UI is copied to the server's real `app/dist` path; regression assertion added | live `/` and VRM requests | pass |
 | 52 | API relied only on network perimeter | Optional `HERA_API_TOKEN`, signed HttpOnly cookie, bearer auth and login throttling | `test_auth.py`, `test_limits.py`; live cookie/bearer/web-login smoke | pass (code); owner token enablement pending |
-| 53 | Desktop and Android kept separate conversation databases | Optional same-origin Shared VM proxy for sessions/turns/events/memory/media/approvals | `test_upstream.py`; live token-enabled proxy, SSE and browser-login smoke | pass (code); host-tool bridge remains open |
+| 53 | Desktop and Android kept separate conversation databases | Optional same-origin Shared VM proxy for sessions/turns/events/memory/media/approvals | `test_upstream.py`; installed desktop proxied the real VM, replayed SSE and loaded shared history | pass (code); host-tool bridge remains open |
 
 ## Validation snapshot
 

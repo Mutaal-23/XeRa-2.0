@@ -247,7 +247,7 @@ run on the target host and the result recorded.
 | Scripts and docs | `scripts/check-docs.sh && scripts/ops-selftest.sh` | pass locally |
 | CI | `gh run watch <run-id> --exit-status` | pass `46378373324` (2026-11-30) |
 | Authentication | temporary token-enabled server plus browser login | pass; cookie/bearer/tamper/logout and real web login exercised 2026-11-30 |
-| Shared VM proxy | token-enabled upstream plus localhost downstream | pass; auth-cookie rewrite, session API, SSE replay and browser login exercised 2026-11-30 |
+| Shared VM proxy | token-enabled fake plus installed desktop against the real VM | pass; cookie rewrite, SSE replay, browser login, `/ready`, and 7 shared VM sessions exercised 2026-11-30; desktop restored to Local mode afterward |
 | Secret history | CI gitleaks job | pass on `00136c8` (2026-11-30) |
 | Deploy health | `curl $PUBLIC/health` after deploy | pass; public UI and VRM also return 200 |
 | Provider smoke | brain/TTS/direct approval requests | pass; NanoGPT voice and free image providers returned transient 503s during the 2026-11-30 selfie smoke |

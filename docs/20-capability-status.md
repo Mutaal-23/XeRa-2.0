@@ -140,7 +140,7 @@ real, but it is not production-complete under the stated constraints.
 | CLIENT-17 | Desktop and Android settings | Partial | `app/src/App.tsx`, `mobile/lib/app_state.dart`, `mobile/lib/settings_screen.dart`, `mobile/android/app/src/main/AndroidManifest.xml`; settings persist, bearer auth is app-private with backup disabled/HTTPS required, and server switches clear stale chats, but desktop has no server-URL setting and Android remains dark-only. |
 | CLIENT-18 | Responsive UI, drawer keyboard behavior and Android TV coverage | Partial | `app/src/styles.css`, `app/src/components/Drawer.tsx`, `mobile/android/app/src/main/AndroidManifest.xml`; responsive layouts exist, but chat drawer lacks Escape/focus trap and Android TV is absent. |
 | CLIENT-19 | Release signing and packaging | Partial | `mobile/android/app/build.gradle.kts`, `scripts/package.sh`; artifacts build, but Android release uses the debug certificate and desktop is unsigned. |
-| CLIENT-20 | Cross-client state and database topology | Partial | `server/hera/upstream.py`, `app/src/App.tsx`, `mobile/lib/app_state.dart`; optional Shared VM mode passed live auth/SSE/browser proxy smoke, but Local mode remains separate and model-invoked host tools still execute upstream. |
+| CLIENT-20 | Cross-client state and database topology | Partial | `server/hera/upstream.py`, `app/src/App.tsx`, `mobile/lib/app_state.dart`; installed desktop proxied the real VM and loaded shared history, but Local mode remains separate and model-invoked host tools still execute upstream. |
 
 ## Tools, automation and operations
 
