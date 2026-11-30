@@ -114,14 +114,22 @@ state="$TMP/data/xera-state"
 [[ "$(stat -c '%a' "$state/hera.db")" == "600" ]] || fail "installer left database readable by others"
 pass "installer state migration, permissions and .env rewrite"
 
-timeout 5 "$PY" -c 'import http.server,socketserver; s=socketserver.TCPServer(("127.0.0.1",18787),http.server.SimpleHTTPRequestHandler); s.handle_request()' \
-  >/dev/null 2>&1 &
+timeout 10 "$PY" -m http.server 18787 --bind 127.0.0.1 >/dev/null 2>&1 &
 live_pid=$!
-sleep 0.2
+ready=0
+for _ in $(seq 1 50); do
+  if "$PY" -c 'import socket; socket.create_connection(("127.0.0.1",18787),timeout=0.1).close()' >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 0.05
+done
+[[ "$ready" == "1" ]] || fail "fake backend did not start for installer refusal test"
 if HOME="$home" XDG_DATA_HOME="$TMP/data" PREFIX="$prefix" XERA_INSTALL_PORT=18787 \
   bash "$pkg/install.sh" >/dev/null 2>&1; then
   fail "installer replaced state while a backend was answering"
 fi
+kill "$live_pid" 2>/dev/null || true
 wait "$live_pid" 2>/dev/null || true
 pass "installer refuses a live backend"
 
