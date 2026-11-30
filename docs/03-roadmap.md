@@ -52,8 +52,8 @@ were met, which were replaced by a decision, and what is actually left.
 
 ## Next milestones
 
-1. **Restore drill on the VM.** Run `scripts/restore-db.sh` against a real
-   snapshot, confirm `/health` and journal contents, and record the result.
+1. **Recurring restore drills.** The first VM drill passed on 2026-11-29; schedule
+   the next one and record restore time.
 2. **Encrypted off-box backup.** Send the daily snapshot to owner-controlled
    storage and test a restore from it.
 3. **Barge-in measurement.** Record echo-cancellation behaviour on the target

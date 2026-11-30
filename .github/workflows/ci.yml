@@ -79,6 +79,10 @@ jobs:
       - name: build UI for the Tauri context macro
         working-directory: app
         run: npm ci && npm run build
+      - name: create declared sidecar path for cargo check
+        run: |
+          mkdir -p app/src-tauri/sidecar/server/hera
+          touch app/src-tauri/sidecar/server/hera/main.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

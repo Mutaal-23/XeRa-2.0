@@ -11,7 +11,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="$ROOT/server/.venv/bin/python"
 [[ -x "$PY" ]] || PY="$(command -v python3)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp/opencode}/xera-ops-XXXXXX")"
+TMP_BASE="${TMPDIR:-/tmp/opencode}"
+mkdir -p "$TMP_BASE"
+TMP="$(mktemp -d "$TMP_BASE/xera-ops-XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 pass() { printf 'PASS %s\n' "$*"; }

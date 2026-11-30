@@ -26,16 +26,14 @@ as closed, not deleted.
    cannot enforce a dollar budget (`docs/05-cost-model.md`).
 2. **Off-box backup destination.** Choose owner-controlled encrypted storage
    and run one restore from it.
-3. **Restore drill.** Run `scripts/restore-db.sh` against a real VM snapshot,
-   confirm `/health` and journal contents, and record the date.
-4. **Android release key.** Create and store the upload keystore; document the
+3. **Android release key.** Create and store the upload keystore; document the
    signing steps (`docs/18-operations.md`).
-5. **Barge-in acceptance.** Provide the target mic/speaker pair and accept or
+4. **Barge-in acceptance.** Provide the target mic/speaker pair and accept or
    reject always-open input after echo-cancellation measurements.
-6. **Xeno VRM.** A second licence-cleared model, or keep his avatar text-only.
-7. **Multi-device pairing.** Decide whether phones pair to the VM identity or
+5. **Xeno VRM.** A second licence-cleared model, or keep his avatar text-only.
+6. **Multi-device pairing.** Decide whether phones pair to the VM identity or
    keep separate sessions.
-8. **Release cadence.** Decide how often the VM is redeployed and who runs the
+7. **Release cadence.** Decide how often the VM is redeployed and who runs the
    acceptance pass.
 
 ## Not blocking, but unmeasured

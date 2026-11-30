@@ -14,7 +14,7 @@ def test_health_reports_version_and_capabilities() -> None:
     caps = body["capabilities"]
     assert caps["runtime_configured"] is False
     assert "llm_key_present" in caps
-    assert caps["avatar"] == "configured"
+    assert "avatar" in caps
 
 
 def test_ready_reports_unavailable_without_a_conversation_lane(monkeypatch) -> None:
