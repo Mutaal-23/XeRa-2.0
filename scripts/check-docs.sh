@@ -37,6 +37,7 @@ required=(
   docs/17-avatar.md
   docs/18-operations.md
   docs/19-reliability-checklist.md
+  docs/20-capability-status.md
 )
 for file in "${required[@]}"; do
   [[ -f "$file" ]] || bad "missing required document: $file"
@@ -45,6 +46,7 @@ done
 python3 - <<'PY' || fail=1
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 root = Path(".")
@@ -64,6 +66,34 @@ if defined:
     expected = set(range(1, max(defined) + 1))
     for value in sorted(expected - defined):
         problems.append(f"D-{value:03d} is missing from docs/02-decisions.md")
+
+capability_doc = (root / "docs/20-capability-status.md").read_text(encoding="utf-8")
+capability_rows = re.findall(
+    r"^\| ((?:CORE|MEM|VOICE|CLIENT|OPS)-\d{2}) \| .*? \| (Working|Partial|Broken/degraded|Missing/planned) \|",
+    capability_doc,
+    re.MULTILINE,
+)
+capability_ids = [row[0] for row in capability_rows]
+if len(capability_rows) != 100:
+    problems.append(f"capability matrix must contain 100 rows, found {len(capability_rows)}")
+if len(set(capability_ids)) != len(capability_ids):
+    problems.append("capability matrix contains duplicate IDs")
+actual_counts = Counter(row[1] for row in capability_rows)
+declared_counts = {
+    status: int(count)
+    for status, count in re.findall(
+        r"^\| (Working|Partial|Broken/degraded|Missing/planned) \| (\d+) \|",
+        capability_doc,
+        re.MULTILINE,
+    )
+}
+if declared_counts != actual_counts:
+    problems.append(f"capability summary counts {declared_counts} do not match rows {actual_counts}")
+for prefix in ("CORE", "MEM", "VOICE", "CLIENT", "OPS"):
+    expected = {f"{prefix}-{index:02d}" for index in range(1, 21)}
+    actual = {item for item in capability_ids if item.startswith(f"{prefix}-")}
+    if actual != expected:
+        problems.append(f"capability matrix IDs do not match {prefix}-01..{prefix}-20")
 
 link = re.compile(r"\]\(([^)#]+\.md)(?:#[^)]*)?\)")
 script = re.compile(r"(?:^|[\s(`])((?:server/)?scripts/[A-Za-z0-9_.-]+\.(?:sh|py))")

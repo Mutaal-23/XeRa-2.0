@@ -35,7 +35,8 @@ Nothing from XeRa v1 or the Jarvis experiments is imported.
 | Install | Portable tree + `install.sh`, no root (D-037); always-on Oracle VM behind Tailscale (D-044) |
 | Avatar | VRM 1.0 in `three` + `@pixiv/three-vrm`, server-owned wardrobe (D-034) |
 
-Known gaps are tracked in [docs/19-reliability-checklist.md](docs/19-reliability-checklist.md).
+Current feature status is in [docs/20-capability-status.md](docs/20-capability-status.md);
+audit findings and checks are in [docs/19-reliability-checklist.md](docs/19-reliability-checklist.md).
 
 ## Configure
 
