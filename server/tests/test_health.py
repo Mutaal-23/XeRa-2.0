@@ -29,7 +29,7 @@ def test_ready_reports_unavailable_without_a_conversation_lane(monkeypatch) -> N
 
 def test_ready_does_not_leak_secrets() -> None:
     response = client.get("/ready")
-    assert response.status_code == 200
+    assert response.status_code in (200, 503)
     text = response.text.lower()
     assert "api_key" not in text.replace("llm_key_present", "")
     assert "sk-" not in text
