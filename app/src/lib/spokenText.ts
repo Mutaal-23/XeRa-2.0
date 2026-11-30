@@ -48,7 +48,9 @@ export function firstPhraseEnd(text: string): number {
       if (words >= 2) return i + 1;
     }
   }
-  const words = text.match(/\S+\s*/g) ?? [];
+  // Only complete words count. A streaming buffer can end in the middle of a
+  // word; flushing there would make the next call split the same word again.
+  const words = text.match(/\S+\s+/g) ?? [];
   if (words.length < 12) return -1;
   return words.slice(0, 12).reduce((total, word) => total + word.length, 0);
 }
@@ -85,7 +87,7 @@ export function unspokenSentences(
   let i = start;
   while (i < text.length) {
     let cut = sentenceEnd(text.slice(i));
-    if (i === start && sentences.length === 0) {
+    if (start === 0 && sentences.length === 0) {
       const early = firstPhraseEnd(text.slice(i));
       if (early > 0 && (cut === -1 || early < cut)) cut = early;
     }

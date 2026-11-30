@@ -58,6 +58,12 @@ test("the first clause can start speaking before the sentence finishes", () => {
   const unpunctuated = "one two three four five six seven eight nine ten eleven twelve thirteen";
   const first = unspokenSentences(unpunctuated, false, "").sentences[0];
   assert.equal(first.text, "one two three four five six seven eight nine ten eleven twelve");
+
+  // A partial streaming word is never an early boundary, and the flush happens
+  // only once per turn rather than again after every spoken prefix.
+  assert.equal(firstPhraseEnd("one two three four five six seven eight nine ten eleven twel"), -1);
+  const plan = unspokenSentences(unpunctuated, false, first.text);
+  assert.deepEqual(plan.sentences, []);
 });
 
 test("replayed tokens and a rewritten turn cannot double a sentence", () => {
