@@ -338,7 +338,12 @@ export function App() {
   useEffect(() => onUnauthorized(sessionExpired), [sessionExpired]);
 
   const timeline = useTimeline(session?.session_id ?? null, checkStreamAuth);
-  const ready = (health?.capabilities.brain_ready ?? health?.capabilities.llm_configured) ?? false;
+  const ready = Boolean(
+    health &&
+      (health.capabilities.upstream_configured ||
+        health.capabilities.brain_ready ||
+        health.capabilities.llm_configured),
+  );
   const activeVoice = selectedVoices[agent];
 
   useEffect(() => {

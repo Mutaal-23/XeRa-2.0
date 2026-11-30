@@ -423,6 +423,14 @@ never contains the raw token, login failures are throttled, and health/readiness
 static assets remain public and secret-free. The owner enables the token before
 exposing the VM beyond a trusted tailnet.
 
+**D-064 — Desktop may proxy shared conversation state to the VM without losing
+local host services.** `HERA_UPSTREAM_URL` enables a same-origin streaming proxy
+for sessions, turns, events, memory, documents, media and approvals. Local speech,
+perception, workspaces and direct tool endpoints stay on the laptop. Existing
+local state is never migrated or deleted automatically. Model-invoked tools in
+Shared VM mode execute upstream, so Local mode remains required for desktop-host
+operations until a client-tool bridge exists.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

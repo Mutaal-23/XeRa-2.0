@@ -30,6 +30,9 @@ real, but it is not production-complete under the stated constraints.
 - Optional application auth now protects API routes with signed web cookies or
   native bearer tokens, login throttling and client login/settings UI. The live
   VM token remains an owner action.
+- Optional Shared VM mode gives desktop and Android one conversation history
+  while keeping local speech available; model-invoked desktop-host tools still
+  require Local mode until a client-tool bridge exists.
 - The stricter audit exposes many partials that were previously counted as
   “working”: process-local limits, non-durable event replay/reminders, unmeasured
   ASR/phone behavior, incomplete input bounds and separate desktop/VM state.
@@ -60,7 +63,7 @@ real, but it is not production-complete under the stated constraints.
 | CORE-15 | Shared SSE subscriber backpressure | Working | `server/hera/events.py`, `test_events.py`; full queues drop oldest events instead of blocking producers. Direct response-stream queues remain unbounded. |
 | CORE-16 | Scheduler task-failure isolation | Working | `server/hera/scheduler.py`, `test_scheduler.py`; maintenance runs independently of reminder ticks, embedding work is single-flight, failures are isolated and nonpositive intervals disable cleanly. |
 | CORE-17 | Reminder parsing, recurrence and due delivery | Partial | `server/hera/reminders.py`, `test_reminders.py`; recurrence works, but delivery is marked before an in-memory broadcast and is not durable. |
-| CORE-18 | Health and readiness probes | Working | `server/hera/api/health.py`, `test_health.py`; readiness requires usable lane credentials/model/base URL and SQLite access, with empty-key and DB-failure tests and no secret leakage. |
+| CORE-18 | Health and readiness probes | Working | `server/hera/api/health.py`, `test_health.py`, `test_upstream.py`; readiness requires usable local lanes or a reachable upstream, plus SQLite access, with empty-key, DB and upstream-failure tests. |
 | CORE-19 | Backend authentication and authorization | Partial | `server/hera/auth.py`, `server/hera/api/auth.py`, `test_auth.py`; optional signed-cookie/bearer auth and throttling are implemented, but the live VM has no `HERA_API_TOKEN`, so network perimeter remains the active control. |
 | CORE-20 | Tool, filesystem and network security boundaries | Partial | `server/hera/web.py`, `server/hera/tools.py`, `test_web.py`, `test_code_tools.py`; path confinement, exact diagnostic commands and web SSRF guards exist, but DNS rebinding remains possible. |
 
@@ -137,7 +140,7 @@ real, but it is not production-complete under the stated constraints.
 | CLIENT-17 | Desktop and Android settings | Partial | `app/src/App.tsx`, `mobile/lib/app_state.dart`, `mobile/lib/settings_screen.dart`, `mobile/android/app/src/main/AndroidManifest.xml`; settings persist, bearer auth is app-private with backup disabled/HTTPS required, and server switches clear stale chats, but desktop has no server-URL setting and Android remains dark-only. |
 | CLIENT-18 | Responsive UI, drawer keyboard behavior and Android TV coverage | Partial | `app/src/styles.css`, `app/src/components/Drawer.tsx`, `mobile/android/app/src/main/AndroidManifest.xml`; responsive layouts exist, but chat drawer lacks Escape/focus trap and Android TV is absent. |
 | CLIENT-19 | Release signing and packaging | Partial | `mobile/android/app/build.gradle.kts`, `scripts/package.sh`; artifacts build, but Android release uses the debug certificate and desktop is unsigned. |
-| CLIENT-20 | Cross-client state and database topology | Partial | `app/src-tauri/src/main.rs`, `mobile/lib/app_state.dart`, `docs/01-architecture.md`; desktop uses local SQLite while Android uses the VM, with no pairing/conflict replication. |
+| CLIENT-20 | Cross-client state and database topology | Partial | `server/hera/upstream.py`, `app/src/App.tsx`, `mobile/lib/app_state.dart`; optional Shared VM mode passed live auth/SSE/browser proxy smoke, but Local mode remains separate and model-invoked host tools still execute upstream. |
 
 ## Tools, automation and operations
 

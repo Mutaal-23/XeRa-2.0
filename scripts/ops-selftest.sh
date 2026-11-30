@@ -132,7 +132,9 @@ grep -q -- "--exclude 'data/'" "$ROOT/scripts/deploy-oracle.sh" || fail "deploy 
 grep -q 'app/dist/' "$ROOT/scripts/deploy-oracle.sh" || fail "deploy does not preserve the server UI dist path"
 grep -q 'HERA_API_TOKEN is absent' "$ROOT/scripts/deploy-oracle.sh" \
   || fail "deploy does not warn when application authentication is disabled"
-pass "deploy destination, UI layout, auth warning and exclusions"
+grep -q 'line.startswith("HERA_UPSTREAM_URL=")' "$ROOT/scripts/deploy-oracle.sh" \
+  || fail "deploy may copy desktop upstream configuration onto the VM"
+pass "deploy destination, UI layout, auth/upstream safety and exclusions"
 
 # 6. package builds the sidecar before Tauri and ships no state
 sidecar_line=$(grep -n 'assembling the app tree' "$ROOT/scripts/package.sh" | cut -d: -f1)

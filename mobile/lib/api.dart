@@ -158,8 +158,9 @@ class ApiClient {
     final res = await _http
         .get(_uri('/api/v1/speech/voices'), headers: _jsonHeaders)
         .timeout(const Duration(seconds: 15));
-    if (res.statusCode >= 400)
+    if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
     final decoded = jsonDecode(utf8.decode(res.bodyBytes));
     return _mapList(decoded, const ['voices', 'items', 'data']);
   }
@@ -168,8 +169,9 @@ class ApiClient {
     final res = await _http
         .get(_uri('/api/v1/sessions/last/flutter'), headers: _jsonHeaders)
         .timeout(const Duration(seconds: 15));
-    if (res.statusCode >= 400)
+    if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
     final decoded =
         jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     final id = decoded['session_id'];
@@ -190,8 +192,9 @@ class ApiClient {
     final decoded =
         jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     final id = (decoded['session_id'] ?? decoded['id']).toString();
-    if (id.isEmpty)
+    if (id.isEmpty) {
       throw ApiException(res.statusCode, 'No session id returned');
+    }
     return id;
   }
 
@@ -386,8 +389,9 @@ class ApiClient {
     final streamed =
         await _http.send(request).timeout(const Duration(seconds: 10));
     final res = await http.Response.fromStream(streamed);
-    if (res.statusCode >= 400)
+    if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
   }
 
   Future<Uint8List> synthesize(String text, {String? voice}) async {

@@ -32,7 +32,13 @@ login_failures = FailureLimiter(window_seconds=LOGIN_FAILURE_WINDOW)
 
 
 def api_token() -> str:
-    """The configured token, or an empty string when auth is disabled."""
+    """The configured token, or an empty string when auth is disabled.
+
+    Shared VM mode authenticates at the upstream. A local token would gate the
+    proxy twice and prevent the VM's login cookie from reaching it.
+    """
+    if settings.upstream_configured:
+        return ""
     return settings.api_token.get_secret_value()
 
 

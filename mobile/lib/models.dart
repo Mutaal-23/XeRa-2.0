@@ -1,4 +1,5 @@
 /// Lightweight data models shared by the UI and [AppState].
+library;
 
 class SessionSummary {
   SessionSummary({

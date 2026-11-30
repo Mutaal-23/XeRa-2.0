@@ -16,6 +16,8 @@ export interface Capabilities {
   asr?: string;
   asr_model?: string | null;
   avatar: string;
+  upstream_configured?: boolean;
+  upstream_url?: string | null;
 }
 
 export interface Health {

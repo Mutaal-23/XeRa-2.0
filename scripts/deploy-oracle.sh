@@ -216,6 +216,9 @@ for line in env.read_text(encoding="utf-8").splitlines():
         # The VM keeps state inside the deployed tree; an inherited desktop
         # path would point at a directory that does not exist here.
         continue
+    elif line.startswith("HERA_UPSTREAM_URL="):
+        # Desktop-only proxy configuration must never make the VM proxy itself.
+        continue
     lines.append(line)
 env.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 PY

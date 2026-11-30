@@ -38,6 +38,7 @@ from hera.api import (
 from hera.auth import AuthMiddleware
 from hera.scheduler import Scheduler
 from hera.settings import settings
+from hera.upstream import UpstreamProxy
 
 log = logging.getLogger("hera.main")
 
@@ -107,13 +108,17 @@ async def _warm_embeddings() -> None:
         log.debug("background warmup failed", exc_info=True)
 
 
-def create_app() -> FastAPI:
+def create_app(*, upstream_transport=None) -> FastAPI:
     app = FastAPI(
         title="Hera",
         version=__version__,
         summary="Integration service for the Hera companion",
         lifespan=_lifespan,
     )
+
+    # Shared VM proxy sits inside auth so the local gate still applies, and
+    # before routing so upstream-only paths (memory, approvals, agents) work.
+    app.add_middleware(UpstreamProxy, transport=upstream_transport)
 
     # Added before CORS so CORS stays outermost: preflights and auth failures
     # still get their CORS headers in dev.

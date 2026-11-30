@@ -16,7 +16,7 @@
 | Echo triggers false interruption | She cuts herself off | Live mode stays half-duplex/muted while speaking (D-057) |
 | WebKitGTK audio crash | Desktop window dies | `gst-plugins-good` and `gst-libav` are documented runtime requirements (D-042) |
 | Prompt injection from pages/docs | Unwanted tool action | Web content marked untrusted; side-effect tools need approval |
-| Memory duplication between clients | Conflicting facts | Each server is authoritative for its own clients; desktop-local and VM databases remain separate until multi-device pairing ships |
+| Memory duplication between clients | Conflicting facts | Optional Shared VM mode proxies desktop conversation state to the VM; Local mode keeps separate databases and model tools local |
 | VRM/Live2D licence | Cannot distribute | Personal use only until terms are checked; no third-party assets committed |
 | Android release debug-signed | Unsafe production updates | Release APK uses the debug certificate; owner upload keystore/signing remains open |
 | SQLite single writer under load | Busy errors | One service process, WAL mode, short transactions; measure before changing |

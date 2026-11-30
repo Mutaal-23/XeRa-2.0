@@ -123,7 +123,14 @@ clip per turn.
 | --- | --- | --- |
 | Source checkout | `server/data` | localhost |
 | Portable desktop install | `xera-state` (external) | localhost |
+| Portable desktop in Shared VM mode | local speech state; VM conversation state | localhost proxy to VM HTTPS |
 | Oracle VM | `<deploy>/server/data` | Tailscale Serve only |
+
+With `HERA_UPSTREAM_URL`, the desktop service streams sessions, turns, events,
+memory, documents, media and approvals to the VM while speech, perception,
+workspaces and direct tool endpoints remain local (D-064). This is a transport
+proxy, not a second memory store. Model-invoked tools in a proxied turn execute on
+the VM, so desktop-host operations still require Local mode.
 
 Secrets come from `server/.env`, which is gitignored, never packaged and never
 sent to the VM by the deploy script. The VM `.env` is written from the owner's

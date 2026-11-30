@@ -50,6 +50,7 @@ HERA_GEMINI_KEY_FILE=~/.config/xera/gemini.key
 HERA_GEMINI_MODEL=gemini-3.5-flash-lite
 HERA_WORKER_MODEL=openai/gpt-oss-120b
 HERA_API_TOKEN=                     # optional; required before broader exposure
+HERA_UPSTREAM_URL=                  # optional; share VM conversations with desktop
 HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech (Piper)
 HERA_ASR_MODEL=base.en               # optional local speech-to-text (faster-whisper)
 ```

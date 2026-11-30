@@ -8,6 +8,7 @@ appear in logs or reprs.
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from pydantic import SecretStr, field_validator
@@ -33,6 +34,12 @@ class Settings(BaseSettings):
     # is the local/dev default. When set, /api/** needs a session cookie or
     # `Authorization: Bearer <token>`.
     api_token: SecretStr = SecretStr("")
+
+    # Optional Shared VM mode. Empty keeps every API path local. When set to an
+    # http(s) URL, the shared-state paths (see hera.upstream) are streamed to
+    # that VM while speech, perception, workspaces and tools stay on the host.
+    upstream_url: str = ""
+    upstream_timeout: float = 300.0  # per-read timeout; SSE needs headroom
 
     # Data. Absolute so the server and scripts are location-independent.
     data_dir: str = str(_DATA_DIR)
@@ -156,6 +163,27 @@ class Settings(BaseSettings):
         ZoneInfo(value)
         return value
 
+    @field_validator("upstream_url")
+    @classmethod
+    def validate_upstream_url(cls, value: str) -> str:
+        """Accept only an http(s) base URL; empty disables Shared VM mode."""
+        value = value.strip()
+        if not value:
+            return ""
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("HERA_UPSTREAM_URL must be an http:// or https:// URL")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("HERA_UPSTREAM_URL must not contain credentials, query or fragment")
+        return value.rstrip("/")
+
+    @field_validator("upstream_timeout")
+    @classmethod
+    def validate_upstream_timeout(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("HERA_UPSTREAM_TIMEOUT must be positive")
+        return value
+
     @property
     def gemini_key(self) -> str:
         """Gemini key from the environment, or the protected local key file."""
@@ -170,6 +198,21 @@ class Settings(BaseSettings):
     @property
     def is_dev(self) -> bool:
         return self.env == "development"
+
+    @property
+    def upstream_configured(self) -> bool:
+        return bool(self.upstream_url)
+
+    @property
+    def safe_upstream_url(self) -> str:
+        """The configured URL without credentials, query or fragment."""
+        if not self.upstream_url:
+            return ""
+        parsed = urlsplit(self.upstream_url)
+        netloc = parsed.hostname or ""
+        if parsed.port:
+            netloc = f"{netloc}:{parsed.port}"
+        return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
 
     @property
     def llm_configured(self) -> bool:

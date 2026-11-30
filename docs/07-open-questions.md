@@ -33,8 +33,9 @@ as closed, not deleted.
 5. **Barge-in acceptance.** Provide the target mic/speaker pair and accept or
    reject always-open input after echo-cancellation measurements.
 6. **Xeno VRM.** A second licence-cleared model, or keep his avatar text-only.
-7. **Multi-device pairing.** Decide whether phones pair to the VM identity or
-   keep separate sessions.
+7. **Multi-device pairing.** Shared VM mode now shares desktop/Android
+   conversations; decide whether it becomes the default and when desktop-host
+   tools need a client-tool bridge.
 8. **Release cadence.** Decide how often the VM is redeployed and who runs the
    acceptance pass.
 

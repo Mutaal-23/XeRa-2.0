@@ -595,11 +595,19 @@ export function SettingsPanel({
         <ul className="rows">
           <li className="row"><span className="row-key">Version</span><span className="row-value">{health?.version ?? "—"}</span></li>
           <li className="row"><span className="row-key">Env</span><span className="row-value">{health?.env ?? "—"}</span></li>
+          <li className="row"><span className="row-key">Mode</span><span className="row-value">{caps?.upstream_configured ? "Shared VM" : "Local"}</span></li>
+          <li className="row"><span className="row-key">Upstream</span><span className="row-value mono">{caps?.upstream_url ?? "—"}</span></li>
           <li className="row"><span className="row-key">Session</span><span className="row-value mono">{session?.session_id ?? "—"}</span></li>
-          <li className="row"><span className="row-key">Brain</span><span className="row-value">{caps?.llm_model ?? "—"}</span></li>
+          <li className="row"><span className="row-key">Brain</span><span className="row-value">{caps?.upstream_configured ? "VM" : caps?.llm_model ?? "—"}</span></li>
           <li className="row"><span className="row-key">Voice</span><span className="row-value">{caps?.voice_model ?? "—"}</span></li>
           <li className="row"><span className="row-key">Lens</span><span className="row-value">{caps?.lens_shared ? "shared key" : "OpenRouter"}</span></li>
         </ul>
+        {caps?.upstream_configured ? (
+          <p className="muted small">
+            Conversations are shared with the VM. Model-invoked screen, camera,
+            workspace and code tools run there; use Local mode for desktop-host actions.
+          </p>
+        ) : null}
       </section>
 
       <section className="block">

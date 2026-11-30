@@ -100,6 +100,30 @@ git checkout <known-good-sha>
 XERA_REMOTE=jarvis scripts/deploy-oracle.sh
 ```
 
+## Shared VM mode for desktop
+
+Desktop remains local-first by default. To make desktop and Android use the VM's
+sessions, turns, events, memory, documents, media and approvals:
+
+1. Set `HERA_UPSTREAM_URL=https://instance-20261110-1326.tail90e587.ts.net` in
+   `~/.config/xera/xera.env`. The VM may also have `HERA_API_TOKEN` in this file;
+   deploy strips the desktop-only upstream URL before writing the VM environment.
+2. While upstream mode is active, the desktop ignores its local `HERA_API_TOKEN`
+   so it cannot block the proxy. If the VM has a token, sign in through the
+   desktop web login; the local proxy forwards the cookie.
+3. Restart or reinstall the desktop app. Settings shows **Mode: Shared VM** and
+   the upstream URL.
+
+The local service still handles speech, perception, workspaces and direct tool
+endpoints. Conversation routes are streamed through a same-origin proxy, so SSE,
+uploads, media and authentication keep working without CORS.
+
+**Limitation:** tools invoked inside a proxied model turn execute on the VM, not
+the laptop. VM screen/camera/workspace/code tools are therefore unavailable or
+target the VM. Use Local mode when Hera must operate the desktop host. Clearing
+`HERA_UPSTREAM_URL` restores the existing local database; no data is deleted or
+migrated automatically.
+
 ## Backup
 
 ### VM (systemd)
@@ -223,6 +247,7 @@ run on the target host and the result recorded.
 | Scripts and docs | `scripts/check-docs.sh && scripts/ops-selftest.sh` | pass locally |
 | CI | `gh run watch <run-id> --exit-status` | pass `46378373324` (2026-11-30) |
 | Authentication | temporary token-enabled server plus browser login | pass; cookie/bearer/tamper/logout and real web login exercised 2026-11-30 |
+| Shared VM proxy | token-enabled upstream plus localhost downstream | pass; auth-cookie rewrite, session API, SSE replay and browser login exercised 2026-11-30 |
 | Secret history | CI gitleaks job | pass on `00136c8` (2026-11-30) |
 | Deploy health | `curl $PUBLIC/health` after deploy | pass; public UI and VRM also return 200 |
 | Provider smoke | brain/TTS/direct approval requests | pass; NanoGPT voice and free image providers returned transient 503s during the 2026-11-30 selfie smoke |
