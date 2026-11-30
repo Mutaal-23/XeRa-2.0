@@ -225,7 +225,11 @@ function reduce(timeline: Timeline, event: HeraEvent): Timeline {
   return next;
 }
 
-export function useTimeline(sessionId: string | null): Timeline & { ingest: (event: HeraEvent) => void } {
+export function useTimeline(
+  sessionId: string | null,
+  /** Called when the stream drops, so the caller can tell offline from 401. */
+  onStreamError?: () => void,
+): Timeline & { ingest: (event: HeraEvent) => void } {
   const [timeline, setTimeline] = useState<Timeline>(EMPTY);
   const sessionRef = useRef<string | null>(sessionId);
   sessionRef.current = sessionId;
@@ -291,12 +295,17 @@ export function useTimeline(sessionId: string | null): Timeline & { ingest: (eve
     ];
     for (const type of types) source.addEventListener(type, handle);
 
-    source.onerror = () => setTimeline((current) => ({ ...current, connected: false }));
+    source.onerror = () => {
+      setTimeline((current) => ({ ...current, connected: false }));
+      // EventSource hides the status code, so the caller verifies the session
+      // with a public status probe before treating this as an expiry.
+      onStreamError?.();
+    };
 
     return () => {
       source.close();
     };
-  }, [sessionId]);
+  }, [sessionId, onStreamError]);
 
   return { ...timeline, ingest };
 }

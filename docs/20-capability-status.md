@@ -1,17 +1,18 @@
 # Capability status — 100-feature baseline
 
-Audited **2026-11-30** against `6eeeb0c` plus the verified hardening batch in
-this update. This is a fresh, evidence-based baseline. The original 100-row list was not preserved, so the counts below are
-not a row-by-row diff from the earlier 24/27/24/25 summary.
+Audited **2026-11-30** against `6eeeb0c` plus the verified hardening and
+authentication batches in this update. This is a fresh, evidence-based baseline.
+The original 100-row list was not preserved, so the counts below are not a
+row-by-row diff from the earlier 24/27/24/25 summary.
 
 ## Summary
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
 | Working | 41 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
-| Partial | 45 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
+| Partial | 46 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
 | Broken/degraded | 3 | The path exists but is unusable or unreachable in the current target configuration |
-| Missing/planned | 11 | Not implemented |
+| Missing/planned | 10 | Not implemented |
 | **Total** | **100** | |
 
 “Partial” is not a euphemism for broken. It means the capability does something
@@ -26,14 +27,17 @@ real, but it is not production-complete under the stated constraints.
 - CI was found red during this recount and fixed. Run
   [`46378373324`](https://github.com/Mutaal-23/XeRa-2.0/actions/runs/46378373324)
   passes backend, web, Flutter, Cargo, gitleaks and docs/ops.
+- Optional application auth now protects API routes with signed web cookies or
+  native bearer tokens, login throttling and client login/settings UI. The live
+  VM token remains an owner action.
 - The stricter audit exposes many partials that were previously counted as
   “working”: process-local limits, non-durable event replay/reminders, unmeasured
   ASR/phone behavior, incomplete input bounds and separate desktop/VM state.
 - Three paths are genuinely degraded: unreachable Live2D, VM screen capture and
   VM camera capture. Workspace launch now has verified owner presets.
-- Eleven capabilities remain absent, including application authentication,
-  full-duplex voice, semantic document retrieval, graph memory, production
-  signing and MCP/skills. Mobile Stop is now implemented.
+- Ten capabilities remain absent, including full-duplex voice, semantic document
+  retrieval, graph memory, production signing and MCP/skills. Application auth
+  and mobile Stop are implemented; the live VM token remains an owner action.
 
 ## Core runtime, providers and security
 
@@ -57,7 +61,7 @@ real, but it is not production-complete under the stated constraints.
 | CORE-16 | Scheduler task-failure isolation | Working | `server/hera/scheduler.py`, `test_scheduler.py`; maintenance runs independently of reminder ticks, embedding work is single-flight, failures are isolated and nonpositive intervals disable cleanly. |
 | CORE-17 | Reminder parsing, recurrence and due delivery | Partial | `server/hera/reminders.py`, `test_reminders.py`; recurrence works, but delivery is marked before an in-memory broadcast and is not durable. |
 | CORE-18 | Health and readiness probes | Working | `server/hera/api/health.py`, `test_health.py`; readiness requires usable lane credentials/model/base URL and SQLite access, with empty-key and DB-failure tests and no secret leakage. |
-| CORE-19 | Backend authentication and authorization | Missing/planned | `server/hera/main.py`, `docs/10-api.md`; no application auth layer, so network perimeter is the only access control. |
+| CORE-19 | Backend authentication and authorization | Partial | `server/hera/auth.py`, `server/hera/api/auth.py`, `test_auth.py`; optional signed-cookie/bearer auth and throttling are implemented, but the live VM has no `HERA_API_TOKEN`, so network perimeter remains the active control. |
 | CORE-20 | Tool, filesystem and network security boundaries | Partial | `server/hera/web.py`, `server/hera/tools.py`, `test_web.py`, `test_code_tools.py`; path confinement, exact diagnostic commands and web SSRF guards exist, but DNS rebinding remains possible. |
 
 ## Memory, recall and documents
@@ -130,7 +134,7 @@ real, but it is not production-complete under the stated constraints.
 | CLIENT-14 | Android offline cache, drafts and retry | Partial | `mobile/lib/app_state.dart`; cache/draft/retry exist, but no durable outbox, offline New Chat leaves no session and session summaries are memory-only. |
 | CLIENT-15 | Desktop VRM avatar and floating-window lifecycle | Working | `app/src/components/VrmAvatar.tsx`, `app/src-tauri/src/main.rs`, `app/src/App.tsx`; rendering/binding work and an existing floating avatar follows session/agent changes without being created unexpectedly. |
 | CLIENT-16 | Android avatar WebView | Partial | `mobile/lib/chat_screen.dart`, `mobile/lib/app_state.dart`; bound WebView exists, but hiding keeps it alive and native audio does not drive WebView lip-sync. |
-| CLIENT-17 | Desktop and Android settings | Partial | `app/src/App.tsx`, `mobile/lib/app_state.dart`, `mobile/lib/settings_screen.dart`; theme/mute/zoom and Android core settings persist, and server switches clear stale chats, but desktop has no server-URL setting and Android remains dark-only/cleartext-capable. |
+| CLIENT-17 | Desktop and Android settings | Partial | `app/src/App.tsx`, `mobile/lib/app_state.dart`, `mobile/lib/settings_screen.dart`, `mobile/android/app/src/main/AndroidManifest.xml`; settings persist, bearer auth is app-private with backup disabled/HTTPS required, and server switches clear stale chats, but desktop has no server-URL setting and Android remains dark-only. |
 | CLIENT-18 | Responsive UI, drawer keyboard behavior and Android TV coverage | Partial | `app/src/styles.css`, `app/src/components/Drawer.tsx`, `mobile/android/app/src/main/AndroidManifest.xml`; responsive layouts exist, but chat drawer lacks Escape/focus trap and Android TV is absent. |
 | CLIENT-19 | Release signing and packaging | Partial | `mobile/android/app/build.gradle.kts`, `scripts/package.sh`; artifacts build, but Android release uses the debug certificate and desktop is unsigned. |
 | CLIENT-20 | Cross-client state and database topology | Partial | `app/src-tauri/src/main.rs`, `mobile/lib/app_state.dart`, `docs/01-architecture.md`; desktop uses local SQLite while Android uses the VM, with no pairing/conflict replication. |

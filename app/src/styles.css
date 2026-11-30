@@ -1795,3 +1795,102 @@ html:has(body.avatar-window) {
   color: var(--muted);
   text-transform: capitalize;
 }
+
+/* ---------- authentication ---------- */
+
+.auth-checking {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.login-screen {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.login-screen-compact {
+  padding: 12px;
+}
+
+.login-screen-compact .login-card {
+  width: min(300px, 100%);
+  gap: 9px;
+  padding: 18px;
+}
+
+.login-screen-compact .login-help {
+  display: none;
+}
+
+.login-card {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.login-card p {
+  margin: 0;
+}
+
+.login-mark {
+  border-radius: 12px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.login-field input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-hi);
+  color: var(--text);
+  font: inherit;
+}
+
+.login-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.login-field input:disabled {
+  opacity: 0.6;
+}
+
+.login-notice {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.login-error {
+  color: var(--accent);
+  font-size: 12px;
+}

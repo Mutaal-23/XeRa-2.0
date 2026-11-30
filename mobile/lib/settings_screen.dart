@@ -13,13 +13,17 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _base;
+  late final TextEditingController _token;
   bool _saving = false;
+  bool _tokenVisible = false;
   List<Map<String, dynamic>> _voices = const [];
 
   @override
   void initState() {
     super.initState();
     _base = TextEditingController(text: widget.state.baseUrl);
+    // Never prefill the stored token: keep it out of the widget tree.
+    _token = TextEditingController();
     _loadVoices();
   }
 
@@ -35,20 +39,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _base.dispose();
+    _token.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
-    await widget.state.setBaseUrl(_base.text);
+    final token = _token.text.trim();
+    await widget.state.saveConnection(
+      baseUrl: _base.text,
+      token: token.isEmpty ? null : token,
+    );
     if (!mounted) return;
     setState(() {
       _saving = false;
       _base.text = widget.state.baseUrl;
+      _token.clear();
+    });
+    final state = widget.state;
+    final message = state.authBlocked
+        ? 'Authentication required — check the API token.'
+        : state.offline
+            ? 'Saved ${state.baseUrl} — server not reachable.'
+            : 'Using ${state.baseUrl}';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _clearToken() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _saving = true);
+    await widget.state.clearApiToken();
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _token.clear();
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Using ${widget.state.baseUrl}')),
+      const SnackBar(content: Text('API token cleared.')),
     );
   }
 
@@ -78,28 +107,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       controller: _base,
                       autocorrect: false,
                       keyboardType: TextInputType.url,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _save(),
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Backend URL',
-                        hintText: 'http://100.100.129.33:8787',
+                        hintText: 'https://your-tailnet-host.ts.net',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                     const SizedBox(height: 10),
+                    TextField(
+                      controller: _token,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      obscureText: !_tokenVisible,
+                      keyboardType: TextInputType.visiblePassword,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _save(),
+                      decoration: InputDecoration(
+                        labelText: 'API token',
+                        hintText: state.hasApiToken
+                            ? 'Saved — leave blank to keep on this server'
+                            : 'Only if the server has HERA_API_TOKEN',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                        suffixIcon: IconButton(
+                          tooltip: _tokenVisible ? 'Hide token' : 'Show token',
+                          icon: Icon(
+                            _tokenVisible
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: 19,
+                          ),
+                          onPressed: () =>
+                              setState(() => _tokenVisible = !_tokenVisible),
+                        ),
+                      ),
+                    ),
+                    if (state.hasApiToken)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _saving ? null : _clearToken,
+                          child: const Text('Clear token'),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
                           child: Text(
-                            state.offline
-                                ? 'Offline — could not reach the last saved server.'
-                                : 'Connected · ${state.sessions.length} chat(s) loaded',
+                            state.authBlocked
+                                ? 'Authentication required — token missing or rejected.'
+                                : state.offline
+                                    ? 'Offline — could not reach the last saved server.'
+                                    : 'Connected · ${state.sessions.length} chat(s) loaded',
                             style: TextStyle(
                               fontSize: 11.5,
-                              color: state.offline
+                              color: state.authBlocked
                                   ? Colors.orangeAccent
-                                  : Colors.white38,
+                                  : state.offline
+                                      ? Colors.orangeAccent
+                                      : Colors.white38,
                             ),
                           ),
                         ),

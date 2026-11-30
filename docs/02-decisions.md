@@ -415,6 +415,14 @@ clients treat server history as authoritative with local caches only as offline
 fallbacks. Desktop state stays outside the install tree, VM state is never
 overwritten by deploy, and backups/restores use SQLite's consistent snapshot API.
 
+**D-063 — Application authentication is optional locally and enforceable at the
+edge.** An empty `HERA_API_TOKEN` preserves local development. When configured,
+every API route requires either a 12-hour HttpOnly SameSite=Strict signed session
+cookie for web or an Authorization bearer token for native clients. The cookie
+never contains the raw token, login failures are throttled, and health/readiness/
+static assets remain public and secret-free. The owner enables the token before
+exposing the VM beyond a trusted tailnet.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

@@ -19,6 +19,7 @@ const String _kSession = 'xera.session_id';
 const String _kAgent = 'xera.agent';
 const String _kMuted = 'xera.muted';
 const String _kSessions = 'xera.sessions';
+const String _kToken = 'xera.api_token';
 
 /// Encode the session drawer so it survives an offline cold start.
 String encodeSessionSummaries(List<SessionSummary> sessions) {
@@ -79,8 +80,9 @@ String spokenText(String text) {
 /// Single source of truth for the whole client.
 class AppState extends ChangeNotifier {
   AppState._(this._prefs, this.baseUrl, this.agent, this.sessionId, this.muted,
-      this.voiceByAgent) {
-    api = ApiClient(baseUrl);
+      this.voiceByAgent, String? token)
+      : _token = token {
+    api = ApiClient(baseUrl)..setToken(token);
   }
 
   static Future<AppState> create() async {
@@ -95,12 +97,15 @@ class AppState extends ChangeNotifier {
         'hera': prefs.getString('xera.voice.hera') ?? 'lessac',
         'xeno': prefs.getString('xera.voice.xeno') ?? 'ryan',
       },
+      prefs.getString(_kToken),
     );
   }
 
   final SharedPreferences _prefs;
   late final ApiClient api;
   final AudioRecorder _recorder = AudioRecorder();
+
+  String? _token;
 
   AudioPlayer? _player;
   bool _disposed = false;
@@ -127,6 +132,20 @@ class AppState extends ChangeNotifier {
   bool recording = false;
   bool offline = false;
   String? error;
+
+  /// The backend has `HERA_API_TOKEN` configured.
+  bool authRequired = false;
+
+  /// The token on this device was accepted by the backend.
+  bool authenticated = true;
+
+  /// Short-lived signed cookie used only by the avatar WebView. Never persisted.
+  String? avatarSessionCookie;
+
+  /// True when chat traffic would only produce 401s.
+  bool get authBlocked => authRequired && !authenticated;
+
+  bool get hasApiToken => _token != null;
 
   final List<ChatItem> items = <ChatItem>[];
   final List<SessionSummary> sessions = <SessionSummary>[];
@@ -251,10 +270,125 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------------------------- auth
+
+  /// Ask the backend whether a token is required. Returns true when this
+  /// client may use the API.
+  Future<bool> refreshAuthStatus() async {
+    try {
+      final status = await api.authStatus();
+      authRequired = status.required;
+      authenticated = status.authenticated;
+      if (authRequired && !hasApiToken) authenticated = false;
+      if (authRequired && authenticated && hasApiToken) {
+        try {
+          avatarSessionCookie = await api.createSessionCookie();
+        } catch (_) {
+          // Chat bearer auth still works; only the WebView needs this cookie.
+          avatarSessionCookie = null;
+        }
+      } else {
+        avatarSessionCookie = null;
+      }
+    } catch (error) {
+      // No status endpoint (older server) or unreachable: never lock the user
+      // out on a guess. A 401 still means a token is required.
+      final unauthorized = error is ApiException && error.statusCode == 401;
+      authRequired = unauthorized;
+      authenticated = !unauthorized;
+      avatarSessionCookie = null;
+    }
+    _notify();
+    return !authBlocked;
+  }
+
+  /// Persist a token in app-private storage and apply it to requests. The
+  /// token itself never reaches an item, an error string or a log.
+  Future<void> _applyToken(String value) async {
+    final clean = value.trim();
+    _token = clean.isEmpty ? null : clean;
+    final token = _token;
+    if (token == null) {
+      api.clearToken();
+      await _prefs.remove(_kToken);
+    } else {
+      api.setToken(token);
+      await _prefs.setString(_kToken, token);
+    }
+  }
+
+  /// Save a token from Settings and verify it against the current server.
+  Future<void> setApiToken(String value) async {
+    await _applyToken(value);
+    _notify();
+    final ok = await refreshAuthStatus();
+    if (ok) await _resumeAfterAuth();
+  }
+
+  /// Forget the token. The next status check says whether one is needed.
+  Future<void> clearApiToken() async {
+    await _applyToken('');
+    avatarSessionCookie = null;
+    authenticated = false;
+    _notify();
+    await refreshAuthStatus();
+  }
+
+  /// Settings save. An optional new token is applied before the base URL, so a
+  /// first request never goes out with the previous server's token.
+  Future<void> saveConnection({
+    required String baseUrl,
+    String? token,
+    bool clearToken = false,
+  }) async {
+    final clean = _normalize(baseUrl);
+    final changingServer = clean.isNotEmpty && clean != this.baseUrl;
+    if (clearToken ||
+        (changingServer && (token == null || token.trim().isEmpty))) {
+      // Never send server A's bearer token to server B. Re-enter it when the
+      // owner intentionally wants to reuse the same token on a new server.
+      await _applyToken('');
+    } else if (token != null && token.trim().isNotEmpty) {
+      await _applyToken(token);
+    }
+    if (changingServer) {
+      await setBaseUrl(clean);
+      return;
+    }
+    final ok = await refreshAuthStatus();
+    if (ok) await _resumeAfterAuth();
+    _notify();
+  }
+
+  /// Retry the status check after the user fixes the token.
+  Future<void> recheckAuth() async {
+    final ok = await refreshAuthStatus();
+    if (ok) await _resumeAfterAuth();
+  }
+
+  Future<void> _resumeAfterAuth() async {
+    await loadSessions();
+    if (sessionId == null && items.isEmpty) await newChat(silent: true);
+  }
+
+  void _noteAuthFailure() {
+    if (authRequired && !authenticated) return;
+    authRequired = true;
+    authenticated = false;
+    _notify();
+  }
+
   // ------------------------------------------------------------- lifecycle
 
   Future<void> bootstrap() async {
     if (ready) return;
+    // Do not open or create a chat that the backend will only answer with 401.
+    if (!await refreshAuthStatus()) {
+      ready = true;
+      offline = false;
+      _notify();
+      return;
+    }
     await loadSessions();
     // The server is the source of truth for which chat was last open. Local
     // storage is only a fallback when the service cannot answer at all.
@@ -336,6 +470,12 @@ class AppState extends ChangeNotifier {
     offline = false;
     unawaited(_prefs.remove(_kSession));
     _notify();
+    if (!await refreshAuthStatus()) {
+      // Nothing else can work until the new server's token is supplied.
+      sessions.clear();
+      _notify();
+      return;
+    }
     await loadSessions();
     String? last;
     try {
@@ -388,21 +528,32 @@ class AppState extends ChangeNotifier {
     unawaited(_prefs.remove(_kSession));
     items.clear();
     _lastFailedText = null;
-    error = null;
     busy = false;
     activityLabel = null;
+    if (authBlocked) {
+      // Keep the 401 explanation visible instead of clearing it.
+      _notify();
+      return;
+    }
+    error = null;
     try {
       sessionId = await api.createSession();
       await _prefs.setString(_kSession, sessionId!);
       offline = false;
     } catch (e) {
       offline = true;
-      if (!silent) error = _friendly(e);
+      // Evaluate even when silent so a 401 still flips the auth state.
+      final message = _friendly(e);
+      if (!silent) error = message;
     }
     _notify();
   }
 
   Future<void> loadSessions() async {
+    if (authBlocked) {
+      _notify();
+      return;
+    }
     try {
       final raw = await api.listSessions();
       final incoming =
@@ -444,6 +595,19 @@ class AppState extends ChangeNotifier {
     if (id.isEmpty) return;
     if (!force && id == sessionId && items.isNotEmpty) return;
     _cancelServerTurn(_abortTurn());
+    if (authBlocked) {
+      // Serve the cached transcript rather than firing a doomed request.
+      final cached = useCache ? _cachedItems(id) : const <ChatItem>[];
+      if (cached.isNotEmpty) {
+        sessionId = id;
+        unawaited(_prefs.setString(_kSession, id));
+        items
+          ..clear()
+          ..addAll(cached);
+      }
+      _notify();
+      return;
+    }
     busy = true;
     if (!silent) error = null;
     _notify();
@@ -474,7 +638,9 @@ class AppState extends ChangeNotifier {
         sessionId = null;
         if (items.isNotEmpty) items.clear();
         unawaited(_prefs.remove(_kSession));
-        if (!silent) error = _friendly(e);
+        // Evaluate even when silent so a 401 still flips the auth state.
+        final message = _friendly(e);
+        if (!silent) error = message;
       }
     } finally {
       busy = false;
@@ -532,6 +698,11 @@ class AppState extends ChangeNotifier {
   Future<void> send(String raw, {bool echoUser = true}) async {
     final text = raw.trim();
     if (text.isEmpty || busy) return;
+    if (authBlocked) {
+      error = 'Authentication required. Add the API token in Settings.';
+      _notify();
+      return;
+    }
     error = null;
     _lastFailedText = null;
     _lastPrompt = text;
@@ -940,6 +1111,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> startRecording() async {
     if (recording || busy) return;
+    if (authBlocked) {
+      error = 'Authentication required. Add the API token in Settings.';
+      _notify();
+      return;
+    }
     String? path;
     try {
       if (!await _recorder.hasPermission()) {
@@ -1102,7 +1278,10 @@ class AppState extends ChangeNotifier {
   }
 
   String _friendly(Object error) {
-    if (error is ApiException) return error.toString();
+    if (error is ApiException) {
+      if (error.statusCode == 401) _noteAuthFailure();
+      return error.toString();
+    }
     final text = error.toString();
     return text.replaceFirst('Exception: ', '');
   }

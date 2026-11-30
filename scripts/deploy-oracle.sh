@@ -221,6 +221,9 @@ env.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 PY
 
 chmod 600 .env
+if ! grep -q '^HERA_API_TOKEN=..' .env; then
+  echo "warning: HERA_API_TOKEN is absent; application API authentication is disabled" >&2
+fi
 if [[ -f data/hera.db ]]; then
   chmod 600 data/hera.db
 fi

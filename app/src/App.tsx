@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createSession,
+  getAuthStatus,
   getAvatar,
   getHealth,
   getHistory,
   getLastSession,
   getVoices,
   listSessions,
+  login,
+  logout,
+  onUnauthorized,
   reportBehaviorFact,
+  type AuthStatus,
   type Health,
   type SessionInfo,
   type VoiceOption,
@@ -17,6 +22,7 @@ import { useTimeline } from "./lib/useTimeline";
 import { ChatPanel, type Companion, type ChatHandle } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
 import { IconRail, type Section } from "./components/IconRail";
+import { LoginScreen } from "./components/LoginScreen";
 import { Presence } from "./components/Presence";
 import {
   AgentsPanel,
@@ -115,6 +121,9 @@ export function App() {
   const [theme, setTheme] = useState<"dark" | "light">(readTheme);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [bootTick, setBootTick] = useState(0);
   const [avatarOnly, setAvatarOnly] = useState(false);
   const [muted, setMuted] = useState(() => readFlag("xera-muted"));
@@ -139,10 +148,33 @@ export function App() {
   const chatsToggleRef = useRef<HTMLButtonElement | null>(null);
   const chatsAsideRef = useRef<HTMLElement | null>(null);
   const chatsWasOpen = useRef(false);
+  const authBlocked = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     async function boot() {
+      // Authentication is checked first, but only a positive "required and not
+      // signed in" gates the app. A service without auth routes, a cold offline
+      // start, or a local no-token setup all keep the old boot path.
+      let authStatus: AuthStatus | null = null;
+      try {
+        authStatus = await getAuthStatus();
+      } catch {
+        // Older service or unreachable probe: continue as before.
+      }
+      if (cancelled) return;
+      setAuthChecked(true);
+      if (authStatus) setAuth(authStatus);
+      authBlocked.current = Boolean(authStatus?.required && !authStatus.authenticated);
+      if (authStatus?.required && !authStatus.authenticated) {
+        setSession(null);
+        setChats([]);
+        setOpen(null);
+        setHealth(null);
+        setOffline(false);
+        return;
+      }
+
       // Health and the avatar are fetched independently: a failed health probe
       // must not stop the saved session from rendering.
       const [status, avatarInfo] = await Promise.all([
@@ -194,7 +226,9 @@ export function App() {
           active = null;
         }
       }
-      if (cancelled) return;
+      // A 401 during boot (an expired cookie) already sent us to the token
+      // screen; do not resurrect the chat behind it.
+      if (cancelled || authBlocked.current) return;
 
       if (status) {
         setHealth(status);
@@ -276,7 +310,34 @@ export function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const timeline = useTimeline(session?.session_id ?? null);
+  // An expired or revoked cookie surfaces as a 401 on any request, or as a
+  // dropped event stream. Drop back to the token screen with an honest reason
+  // instead of leaving a half-working chat on screen. A service that does not
+  // require auth is left alone.
+  const sessionExpired = useCallback(() => {
+    authBlocked.current = true;
+    setAuth((current) =>
+      current && !current.required ? current : { required: true, authenticated: false },
+    );
+    setSession(null);
+    setChats([]);
+    setOpen(null);
+    setAuthNotice("Your session expired. Sign in again to continue.");
+  }, []);
+
+  // EventSource cannot report a status code, so a dropped stream is verified
+  // against the public status probe before it is treated as an expiry.
+  const checkStreamAuth = useCallback(() => {
+    void getAuthStatus()
+      .then((status) => {
+        if (status.required && !status.authenticated) sessionExpired();
+      })
+      .catch(() => undefined);
+  }, [sessionExpired]);
+
+  useEffect(() => onUnauthorized(sessionExpired), [sessionExpired]);
+
+  const timeline = useTimeline(session?.session_id ?? null, checkStreamAuth);
   const ready = (health?.capabilities.brain_ready ?? health?.capabilities.llm_configured) ?? false;
   const activeVoice = selectedVoices[agent];
 
@@ -474,6 +535,43 @@ export function App() {
       .catch(() => setOffline(true));
   }
 
+  /** Sign in, then run the normal boot with the new cookie in place. */
+  async function handleLogin(token: string) {
+    await login(token);
+    // The cookie is set; confirm the service accepts it. If this probe fails
+    // transiently, boot will re-check rather than trapping the owner here.
+    let status: AuthStatus;
+    try {
+      status = await getAuthStatus();
+    } catch {
+      status = { required: true, authenticated: true };
+    }
+    setAuth(status);
+    if (!status.authenticated) {
+      // The service answered the login but still does not accept the cookie.
+      throw new Error("login rejected");
+    }
+    setAuthNotice(null);
+    setAuthChecked(true);
+    setBootTick((value) => value + 1);
+  }
+
+  async function handleLogout() {
+    try {
+      await logout();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not sign out");
+      return;
+    }
+    authBlocked.current = true;
+    setAuth({ required: true, authenticated: false });
+    setAuthNotice("You are signed out.");
+    setSession(null);
+    setChats([]);
+    setOpen(null);
+    setHealth(null);
+  }
+
   const drawer = useMemo(() => {
     if (!open) return null;
     switch (open) {
@@ -508,12 +606,26 @@ export function App() {
             health={health}
             session={session}
             theme={theme}
+            auth={auth}
             onToggleTheme={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
             onRefresh={refreshHealth}
+            onLogout={() => void handleLogout()}
           />
         );
     }
-  }, [open, health, session, theme, timeline.stage, timeline.state, voices, selectedVoices, muted]);
+  }, [open, health, session, theme, auth, timeline.stage, timeline.state, voices, selectedVoices, muted]);
+
+  if (!authChecked) {
+    return (
+      <div className="auth-checking" role="status" aria-live="polite">
+        Checking sign-in…
+      </div>
+    );
+  }
+
+  if (auth?.required && !auth.authenticated) {
+    return <LoginScreen notice={authNotice} compact={AVATAR_WINDOW} onLogin={handleLogin} />;
+  }
 
   if (AVATAR_WINDOW) {
     return (

@@ -26,18 +26,20 @@ as closed, not deleted.
    cannot enforce a dollar budget (`docs/05-cost-model.md`).
 2. **Off-box backup destination.** Choose owner-controlled encrypted storage
    and run one restore from it.
-3. **Android release key.** Create and store the upload keystore; document the
+3. **API token.** Generate and set `HERA_API_TOKEN` before broader VM exposure;
+   share it with Android through a password manager (`docs/18-operations.md`).
+4. **Android release key.** Create and store the upload keystore; document the
    signing steps (`docs/18-operations.md`).
-4. **Barge-in acceptance.** Provide the target mic/speaker pair and accept or
+5. **Barge-in acceptance.** Provide the target mic/speaker pair and accept or
    reject always-open input after echo-cancellation measurements.
-5. **Xeno VRM.** A second licence-cleared model, or keep his avatar text-only.
-6. **Multi-device pairing.** Decide whether phones pair to the VM identity or
+6. **Xeno VRM.** A second licence-cleared model, or keep his avatar text-only.
+7. **Multi-device pairing.** Decide whether phones pair to the VM identity or
    keep separate sessions.
-7. **Release cadence.** Decide how often the VM is redeployed and who runs the
+8. **Release cadence.** Decide how often the VM is redeployed and who runs the
    acceptance pass.
 
 ## Not blocking, but unmeasured
 
 - ASR word error rate on code-switched Urdu/English.
-- First-token latency on the ARM VM and over Tailscale.
+- First-token latency on the phone over Tailscale (VM measurement is recorded).
 - Real disk and memory cost of local models on the VM.

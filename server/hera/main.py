@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from hera import __version__
 from hera.api import (
+    auth,
     avatar,
     behavior,
     documents,
@@ -34,6 +35,7 @@ from hera.api import (
     turns,
     workspaces,
 )
+from hera.auth import AuthMiddleware
 from hera.scheduler import Scheduler
 from hera.settings import settings
 
@@ -113,6 +115,10 @@ def create_app() -> FastAPI:
         lifespan=_lifespan,
     )
 
+    # Added before CORS so CORS stays outermost: preflights and auth failures
+    # still get their CORS headers in dev.
+    app.add_middleware(AuthMiddleware)
+
     if settings.is_dev:
         app.add_middleware(
             CORSMiddleware,
@@ -123,6 +129,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(health.router)
+    app.include_router(auth.router)
     app.include_router(sessions.router)
     app.include_router(behavior.router)
     app.include_router(events.router)

@@ -49,6 +49,7 @@ HERA_VOICE_MODEL=gemma-4-12b-it-starry-ocean
 HERA_GEMINI_KEY_FILE=~/.config/xera/gemini.key
 HERA_GEMINI_MODEL=gemini-3.5-flash-lite
 HERA_WORKER_MODEL=openai/gpt-oss-120b
+HERA_API_TOKEN=                     # optional; required before broader exposure
 HERA_TTS_VOICE=/abs/path/voice.onnx  # optional local speech (Piper)
 HERA_ASR_MODEL=base.en               # optional local speech-to-text (faster-whisper)
 ```
@@ -114,7 +115,10 @@ crashes (D-042).
 Start the server with `HERA_HOST=0.0.0.0` and open the Tailscale/LAN URL.
 Browser push-to-talk records on the phone and uploads to
 `/api/v1/speech/transcribe`; continuous live mode remains desktop-only.
-Microphone access needs HTTPS (Tailscale Serve) or localhost.
+Microphone access needs HTTPS (Tailscale Serve) or localhost. Before exposing the
+service beyond localhost, set `HERA_API_TOKEN` in the protected environment file;
+web uses a login cookie and Android uses a bearer token. See
+[Operations](docs/18-operations.md#enable-application-authentication).
 
 The native client in `mobile/` uses the same FastAPI contract:
 

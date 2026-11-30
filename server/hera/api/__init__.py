@@ -1,6 +1,7 @@
 """HTTP surface."""
 
 from hera.api import (
+    auth,
     avatar,
     behavior,
     documents,
@@ -18,6 +19,7 @@ from hera.api import (
 )
 
 __all__ = [
+    "auth",
     "avatar",
     "behavior",
     "documents",

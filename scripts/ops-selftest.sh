@@ -130,7 +130,9 @@ grep -q 'XERA_DEST' "$ROOT/scripts/deploy-oracle.sh" || fail "deploy ignores XER
 grep -q -- "--exclude '.env'" "$ROOT/scripts/deploy-oracle.sh" || fail "deploy may copy .env"
 grep -q -- "--exclude 'data/'" "$ROOT/scripts/deploy-oracle.sh" || fail "deploy may copy state"
 grep -q 'app/dist/' "$ROOT/scripts/deploy-oracle.sh" || fail "deploy does not preserve the server UI dist path"
-pass "deploy destination, UI layout and exclusions"
+grep -q 'HERA_API_TOKEN is absent' "$ROOT/scripts/deploy-oracle.sh" \
+  || fail "deploy does not warn when application authentication is disabled"
+pass "deploy destination, UI layout, auth warning and exclusions"
 
 # 6. package builds the sidecar before Tauri and ships no state
 sidecar_line=$(grep -n 'assembling the app tree' "$ROOT/scripts/package.sh" | cut -d: -f1)

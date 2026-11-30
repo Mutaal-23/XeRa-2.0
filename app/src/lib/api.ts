@@ -86,11 +86,48 @@ export interface AvatarInfo {
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
+/** A failed HTTP response, carrying the status so callers can tell 401 apart. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+const unauthorizedHandlers = new Set<() => void>();
+
+/**
+ * Subscribe to authenticated requests the service answered with 401.
+ *
+ * This is how an expired web session finds its way back to the login screen:
+ * the cookie is HttpOnly, so the UI can only learn about it from a response.
+ */
+export function onUnauthorized(handler: () => void): () => void {
+  unauthorizedHandlers.add(handler);
+  return () => {
+    unauthorizedHandlers.delete(handler);
+  };
+}
+
+function notifyUnauthorized(): void {
+  for (const handler of unauthorizedHandlers) {
+    try {
+      handler();
+    } catch {
+      // A listener must never break the request that triggered it.
+    }
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { headers: JSON_HEADERS, ...init });
   if (!response.ok) {
+    if (response.status === 401) notifyUnauthorized();
     const detail = await response.text().catch(() => response.statusText);
-    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+    throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
   }
 
   const contentType = response.headers.get("content-type") ?? "";
@@ -104,6 +141,46 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function getHealth(): Promise<Health> {
   return request<Health>("/health");
+}
+
+export interface AuthStatus {
+  required: boolean;
+  authenticated: boolean;
+}
+
+/** Public probe: whether this service needs a token and whether we have one. */
+export function getAuthStatus(): Promise<AuthStatus> {
+  return request<AuthStatus>(`${BASE}/auth/status`);
+}
+
+/**
+ * Exchange an access token for the service's HttpOnly session cookie.
+ *
+ * The token is only ever in this request body; it is never stored in
+ * localStorage, sessionStorage or a log.
+ */
+export async function login(token: string): Promise<void> {
+  const response = await fetch(`${BASE}/auth/login`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ token }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => response.statusText);
+    throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
+  }
+  // Consume an optional body without assuming the service sends one.
+  await response.text().catch(() => "");
+}
+
+/** Ask the service to clear the web session cookie. */
+export async function logout(): Promise<void> {
+  const response = await fetch(`${BASE}/auth/logout`, { method: "POST" });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => response.statusText);
+    throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
+  }
+  await response.text().catch(() => "");
 }
 
 export function createSession(client = "web"): Promise<SessionInfo> {
@@ -149,7 +226,8 @@ export function getHistory(
 }
 
 export async function closeSession(sessionId: string): Promise<void> {
-  await fetch(`${BASE}/sessions/${sessionId}`, { method: "DELETE" });
+  const response = await fetch(`${BASE}/sessions/${sessionId}`, { method: "DELETE" });
+  if (response.status === 401) notifyUnauthorized();
 }
 
 export interface TurnOptions {
@@ -181,8 +259,9 @@ export async function sendTurn(
     signal,
   });
   if (!response.ok) {
+    if (response.status === 401) notifyUnauthorized();
     const detail = await response.text().catch(() => response.statusText);
-    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+    throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
   }
 
   if (!onEvent || !response.body) {
@@ -266,8 +345,9 @@ export async function resumeApproval(
 ): Promise<void> {
   const response = await fetch(`${BASE}/approvals/${id}/resume`, { method: "POST", signal });
   if (!response.ok || !response.body) {
+    if (response.status === 401) notifyUnauthorized();
     const detail = await response.text().catch(() => response.statusText);
-    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+    throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -312,8 +392,9 @@ export async function synthesizeSpeech(text: string, voice?: string, signal?: Ab
     signal,
   });
   if (!response.ok) {
+    if (response.status === 401) notifyUnauthorized();
     const detail = await response.text().catch(() => response.statusText);
-    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+    throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
   }
   return response.blob();
 }
@@ -358,8 +439,9 @@ export async function uploadDocument(file: File, agent = "hera"): Promise<Docume
     body: file,
   });
   if (!response.ok) {
+    if (response.status === 401) notifyUnauthorized();
     const detail = await response.text().catch(() => response.statusText);
-    throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+    throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
   }
   return (await response.json()) as DocumentInfo;
 }
@@ -400,8 +482,9 @@ export function transcribeSpeech(blob: Blob, filename = "clip.webm"): Promise<{ 
     body: blob,
   }).then(async (response) => {
     if (!response.ok) {
+      if (response.status === 401) notifyUnauthorized();
       const detail = await response.text().catch(() => response.statusText);
-      throw new Error(`${response.status}: ${detail.slice(0, 140)}`);
+      throw new ApiError(response.status, `${response.status}: ${detail.slice(0, 140)}`);
     }
     return (await response.json()) as { text: string };
   });

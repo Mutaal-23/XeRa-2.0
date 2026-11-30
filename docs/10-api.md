@@ -1,8 +1,25 @@
 # API contract
 
 The service exposes one contract for every client. It binds to `127.0.0.1` by
-default and has no login: LAN or Tailscale exposure is the owner's explicit
-choice. There is no authentication layer yet.
+default. Authentication is optional for local development and enforced for every
+`/api/**` route when `HERA_API_TOKEN` is configured. LAN or Tailscale exposure
+remains the owner's explicit choice; application auth adds a second boundary.
+
+## Authentication
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/auth/status` | public; returns `required` and `authenticated` |
+| POST | `/api/v1/auth/login` | verify a token and set the web session cookie |
+| POST | `/api/v1/auth/logout` | clear the web session cookie |
+
+Browser clients use the HttpOnly `xera_session` cookie. Native clients may send
+`Authorization: Bearer <token>`; Android also exchanges the token for a signed
+in-memory cookie for its avatar WebView and sends bearer headers on media loads.
+The cookie contains a signed expiry payload,
+not the raw token; it is HttpOnly, SameSite=Strict, path `/`, valid for 12 hours,
+and Secure on HTTPS. Login failures are rate-limited. `/health`, `/ready` and
+static UI assets remain public and secret-free.
 
 ## Sessions and events
 

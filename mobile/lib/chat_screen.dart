@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'api.dart';
 import 'app_state.dart';
 import 'models.dart';
 import 'settings_screen.dart';
@@ -26,6 +27,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _avatarCreated = false;
   bool _avatarOpen = false;
   String _webUrl = '';
+  String? _avatarCookie;
   String? _draftSession;
 
   @override
@@ -87,6 +89,19 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     try {
       final url = state.avatarUrl;
+      final cookie = state.avatarSessionCookie;
+      final cookieChanged = _avatarCookie != cookie;
+      final cookies = WebViewCookieManager();
+      if (cookie != null) {
+        await cookies.setCookie(WebViewCookie(
+          name: xeraSessionCookieName,
+          value: cookie,
+          domain: Uri.parse(state.baseUrl).host,
+          path: '/',
+        ));
+      } else if (state.authRequired) {
+        await cookies.clearCookies();
+      }
       if (!_avatarCreated) {
         _web = WebViewController()
           ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -94,10 +109,11 @@ class _ChatScreenState extends State<ChatScreen> {
           ..loadRequest(Uri.parse(url));
         _avatarCreated = true;
         _webUrl = url;
-      } else if (_webUrl != url) {
+      } else if (_webUrl != url || cookieChanged) {
         _webUrl = url;
         await _web?.loadRequest(Uri.parse(url));
       }
+      _avatarCookie = cookie;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -124,6 +140,7 @@ class _ChatScreenState extends State<ChatScreen> {
               if (state.error != null)
                 _ErrorBanner(
                     message: state.error!, onDismiss: state.clearError),
+              if (state.authBlocked) _AuthBanner(onOpenSettings: _openSettings),
               _buildAvatarPanel(),
               Expanded(child: _buildMessages(state)),
               if (state.canRetry) _RetryBar(onRetry: state.retryLast),
@@ -132,6 +149,14 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         );
       },
+    );
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(state: widget.state),
+      ),
     );
   }
 
@@ -350,6 +375,12 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildMessages(AppState state) {
     final items = state.items;
     if (items.isEmpty) {
+      if (state.authBlocked) {
+        return _AuthRequired(
+          onOpenSettings: _openSettings,
+          onRecheck: state.recheckAuth,
+        );
+      }
       return _EmptyState(
         onPrompt: (text) {
           _input.text = text;
@@ -368,6 +399,7 @@ class _ChatScreenState extends State<ChatScreen> {
           activityStage: state.activityStage,
           activityLabel: state.activityLabel,
           onResolve: state.resolveApproval,
+          imageHeaders: state.api.authHeaders,
         );
       },
     );
@@ -552,10 +584,11 @@ class _MessageBody extends StatelessWidget {
 }
 
 class _GeneratedImage extends StatelessWidget {
-  const _GeneratedImage(this.url, this.alt);
+  const _GeneratedImage(this.url, this.alt, this.headers);
 
   final String url;
   final String alt;
+  final Map<String, String> headers;
 
   @override
   Widget build(BuildContext context) {
@@ -569,6 +602,7 @@ class _GeneratedImage extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             child: Image.network(
               url,
+              headers: headers,
               fit: BoxFit.cover,
               loadingBuilder: (context, child, progress) {
                 if (progress == null) return child;
@@ -660,11 +694,13 @@ class _MessageBubble extends StatelessWidget {
     required this.activityStage,
     required this.activityLabel,
     required this.onResolve,
+    this.imageHeaders = const <String, String>{},
   });
 
   final ChatItem item;
   final String activityStage;
   final String? activityLabel;
+  final Map<String, String> imageHeaders;
   final void Function(ChatItem item, Approval approval, bool approve) onResolve;
 
   @override
@@ -748,7 +784,10 @@ class _MessageBubble extends StatelessWidget {
               if (item.text.isNotEmpty) _MessageBody(item.text, textColor),
               if (item.imageUrl != null)
                 _GeneratedImage(
-                    item.imageUrl!, item.imageAlt ?? 'Generated image'),
+                  item.imageUrl!,
+                  item.imageAlt ?? 'Generated image',
+                  imageHeaders,
+                ),
               if (item.approval != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -1127,6 +1166,91 @@ class _EmptyState extends StatelessWidget {
                     onPressed: () => onPrompt(prompt),
                   ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Persistent strip shown whenever the backend wants a token we do not have.
+class _AuthBanner extends StatelessWidget {
+  const _AuthBanner({required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF2A1B12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+        child: Row(
+          children: [
+            const Icon(Icons.lock_outline_rounded,
+                size: 17, color: Colors.orangeAccent),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Authentication required. Add the API token in Settings.',
+                style: TextStyle(fontSize: 12.5, color: Colors.orangeAccent),
+              ),
+            ),
+            TextButton(
+              onPressed: onOpenSettings,
+              child: const Text('Settings'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-screen honest state used when no transcript is available yet.
+class _AuthRequired extends StatelessWidget {
+  const _AuthRequired({
+    required this.onOpenSettings,
+    required this.onRecheck,
+  });
+
+  final VoidCallback onOpenSettings;
+  final Future<void> Function() onRecheck;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.lock_outline_rounded,
+                size: 48, color: Colors.orangeAccent),
+            const SizedBox(height: 16),
+            const Text(
+              'This server needs a token',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'The backend has authentication enabled. Open Settings and paste '
+              'the API token to start chatting.',
+              textAlign: TextAlign.center,
+              style:
+                  TextStyle(fontSize: 13, height: 1.4, color: Colors.white38),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: onOpenSettings,
+              icon: const Icon(Icons.settings_outlined, size: 18),
+              label: const Text('Open Settings'),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => onRecheck(),
+              child: const Text('Check again'),
             ),
           ],
         ),

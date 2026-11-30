@@ -13,6 +13,7 @@ import {
   synthesizeSpeech,
   type AgentInfo,
   type Approval,
+  type AuthStatus,
   type Fact,
   type Health,
   type JournalEntry,
@@ -566,11 +567,21 @@ interface SettingsProps {
   health: Health | null;
   session: SessionInfo | null;
   theme: "dark" | "light";
+  auth: AuthStatus | null;
   onToggleTheme: () => void;
   onRefresh: () => void;
+  onLogout: () => void;
 }
 
-export function SettingsPanel({ health, session, theme, onToggleTheme, onRefresh }: SettingsProps) {
+export function SettingsPanel({
+  health,
+  session,
+  theme,
+  auth,
+  onToggleTheme,
+  onRefresh,
+  onLogout,
+}: SettingsProps) {
   const caps = health?.capabilities;
   return (
     <div className="stack">
@@ -589,6 +600,30 @@ export function SettingsPanel({ health, session, theme, onToggleTheme, onRefresh
           <li className="row"><span className="row-key">Voice</span><span className="row-value">{caps?.voice_model ?? "—"}</span></li>
           <li className="row"><span className="row-key">Lens</span><span className="row-value">{caps?.lens_shared ? "shared key" : "OpenRouter"}</span></li>
         </ul>
+      </section>
+
+      <section className="block">
+        <h3>Access</h3>
+        {auth?.required ? (
+          <ul className="rows">
+            <li className="row">
+              <span className="row-key">Web session</span>
+              <span className="row-value">{auth.authenticated ? "signed in" : "signed out"}</span>
+              <span className="row-actions">
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={onLogout}
+                  disabled={!auth.authenticated}
+                >
+                  Sign out
+                </button>
+              </span>
+            </li>
+          </ul>
+        ) : (
+          <p className="muted small">No token is required on this machine.</p>
+        )}
       </section>
 
       <section className="block">

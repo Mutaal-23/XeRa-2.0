@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # Schedules and prompt context follow the owner, not the server's UTC clock.
     timezone: str = "Asia/Karachi"
 
+    # Optional application authentication. Empty means auth is disabled, which
+    # is the local/dev default. When set, /api/** needs a session cookie or
+    # `Authorization: Bearer <token>`.
+    api_token: SecretStr = SecretStr("")
+
     # Data. Absolute so the server and scripts are location-independent.
     data_dir: str = str(_DATA_DIR)
     db_path: str = ""
