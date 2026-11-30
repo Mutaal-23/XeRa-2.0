@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from hera.events import bus
 from hera.main import app
 from hera.memory import MemoryStore
-from hera.tools import Tool, _subject, register, run_tool
+from hera.tools import Tool, _approval_subject, register, run_tool
 
 client = TestClient(app)
 
@@ -40,7 +40,7 @@ def test_approved_tool_resumes_and_streams(monkeypatch) -> None:
     session_id = "ses_resume"
     bus.open_session(session_id)
     args = {"path": "README.md"}
-    approval = memory.approval_request("test.change", _subject(args), ttl_seconds=300)
+    approval = memory.approval_request("test.change", _approval_subject(args), ttl_seconds=300)
     memory.approval_resolve(approval, "approve")
     memory.meta_set(
         f"pending_turn:{approval}",
@@ -92,7 +92,7 @@ def test_approval_is_bound_to_arguments_and_consumed_once() -> None:
     )
     memory = MemoryStore(":memory:")
     args = {"path": "README.md"}
-    approval = memory.approval_request("test.once", _subject(args), ttl_seconds=300)
+    approval = memory.approval_request("test.once", _approval_subject(args), ttl_seconds=300)
     memory.approval_resolve(approval, "approve")
 
     mismatch = asyncio.run(
@@ -146,7 +146,7 @@ def test_resumed_turn_is_registered_for_cancellation(monkeypatch) -> None:
     session_id = "ses_resume_cancel"
     bus.open_session(session_id)
     args = {"path": "README.md"}
-    approval = memory.approval_request("test.cancel", _subject(args), ttl_seconds=300)
+    approval = memory.approval_request("test.cancel", _approval_subject(args), ttl_seconds=300)
     memory.approval_resolve(approval, "approve")
     memory.meta_set(
         f"pending_turn:{approval}",
@@ -181,6 +181,38 @@ def test_resumed_turn_is_registered_for_cancellation(monkeypatch) -> None:
         asyncio.run(scenario())
     finally:
         _ACTIVE_TURNS.pop("turn_resume_cancel", None)
+        bus.close_session(session_id)
+
+
+def test_direct_resume_respects_turn_rate_limit(monkeypatch) -> None:
+    memory = MemoryStore(":memory:")
+    monkeypatch.setattr("hera.api.tools.get_memory", lambda: memory)
+    monkeypatch.setattr("hera.api.tools.turn_limiter.allow", lambda *args: False)
+    session_id = "ses_resume_limited"
+    bus.open_session(session_id)
+    args = {"path": "README.md"}
+    approval = memory.approval_request("test.change", _approval_subject(args), ttl_seconds=300)
+    memory.approval_resolve(approval, "approve")
+    memory.meta_set(
+        f"pending_turn:{approval}",
+        json.dumps(
+            {
+                "session_id": session_id,
+                "turn_id": "turn_resume_limited",
+                "question": "change it",
+                "agent": "hera",
+                "lane": "hera",
+                "model": "fake",
+                "messages": [{"role": "user", "content": "change it"}],
+                "tool": "test.change",
+                "args": args,
+            }
+        ),
+    )
+    try:
+        response = client.post(f"/api/v1/approvals/{approval}/resume")
+        assert response.status_code == 429
+    finally:
         bus.close_session(session_id)
 
 

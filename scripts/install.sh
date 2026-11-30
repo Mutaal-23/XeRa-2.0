@@ -17,9 +17,28 @@ APP="$PREFIX/share/xera"
 BIN="$PREFIX/bin"
 DESKTOP_DIR="$PREFIX/share/applications"
 STATE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xera-state"
+PORT="${XERA_INSTALL_PORT:-8787}"
 
 if [[ ! -x "$HERE/xera" || ! -d "$HERE/app/server" ]]; then
   echo "install.sh must sit next to the xera binary and the app/ folder" >&2
+  exit 1
+fi
+
+PYTHON_BIN="$HERE/app/server/.venv/bin/python"
+[[ -x "$PYTHON_BIN" ]] || PYTHON_BIN="$(command -v python3)"
+if "$PYTHON_BIN" - "$PORT" <<'PY'
+import socket
+import sys
+
+try:
+    with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.3):
+        pass
+except OSError:
+    raise SystemExit(1)
+raise SystemExit(0)
+PY
+then
+  echo "XeRa is answering on port $PORT; stop it before installing" >&2
   exit 1
 fi
 

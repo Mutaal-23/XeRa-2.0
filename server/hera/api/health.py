@@ -39,6 +39,22 @@ def _avatar_installed() -> bool:
     return any(path.is_file() for path in candidates)
 
 
+def _lane_usable(lane) -> bool:
+    """A lane can accept a turn only with a base URL, model and a key."""
+    return bool(lane is not None and lane.base_url and lane.model and lane.api_key)
+
+
+def _database_ok() -> bool:
+    """True when the shared store can answer a trivial query."""
+    try:
+        from hera.state import get_memory
+
+        get_memory().conn.execute("SELECT 1").fetchone()
+        return True
+    except Exception:  # noqa: BLE001 - readiness must never raise
+        return False
+
+
 def _capabilities() -> dict[str, object]:
     from hera.lanes import configured
 
@@ -48,13 +64,13 @@ def _capabilities() -> dict[str, object]:
     return {
         "runtime": settings.runtime,
         "runtime_configured": settings.runtime != "none",
-        "llm_configured": brain is not None,
-        "llm_model": brain.model if brain else None,
+        "llm_configured": _lane_usable(brain),
+        "llm_model": brain.model if _lane_usable(brain) else None,
         "brain_fallback_model": brain.fallback.model if brain and brain.fallback else None,
         "llm_key_present": bool(settings.intelligence_key.get_secret_value() or settings.gemini_key),
-        "brain_ready": brain is not None,
-        "voice": "configured" if voice else "not_configured",
-        "voice_model": voice.model if voice else None,
+        "brain_ready": _lane_usable(brain),
+        "voice": "configured" if _lane_usable(voice) else "not_configured",
+        "voice_model": voice.model if _lane_usable(voice) else None,
         "lens_shared": bool(settings.lens_base_url),
         "asr": "configured" if _asr_installed() else "not_configured",
         "asr_model": settings.asr_model,
@@ -71,15 +87,22 @@ def health() -> dict[str, object]:
         "service": "hera-server",
         "version": __version__,
         "env": settings.env,
+        "database": "ok" if _database_ok() else "unavailable",
         "capabilities": _capabilities(),
     }
 
 
 @router.get("/ready")
 def ready(response: Response) -> dict[str, object]:
-    """Ready means at least one Hera conversation lane can accept a turn."""
+    """Ready means a usable conversation lane and a reachable database."""
     caps = _capabilities()
-    ok = bool(caps["brain_ready"] or caps["voice"] == "configured")
+    lane_ok = bool(caps["brain_ready"] or caps["voice"] == "configured")
+    database_ok = _database_ok()
+    ok = lane_ok and database_ok
     if not ok:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return {"ready": ok, "capabilities": caps}
+    return {
+        "ready": ok,
+        "database": "ok" if database_ok else "unavailable",
+        "capabilities": caps,
+    }

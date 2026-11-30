@@ -419,7 +419,9 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            _SendButton(busy: state.busy, onPressed: _submit),
+            state.canStop
+                ? _StopButton(onPressed: state.stop)
+                : _SendButton(busy: state.busy, onPressed: _submit),
           ],
         ),
       ),
@@ -967,6 +969,34 @@ class _SendButton extends StatelessWidget {
                     )
                   : const Icon(Icons.arrow_upward_rounded,
                       size: 20, color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StopButton extends StatelessWidget {
+  const _StopButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 46,
+      height: 46,
+      child: Tooltip(
+        message: 'Stop generating',
+        child: Material(
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          color: const Color(0xFFE5484D),
+          child: InkWell(
+            onTap: onPressed,
+            child: const Center(
+              child: Icon(Icons.stop_rounded, size: 22, color: Colors.white),
             ),
           ),
         ),

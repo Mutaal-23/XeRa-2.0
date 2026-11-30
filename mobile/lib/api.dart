@@ -175,18 +175,44 @@ class ApiClient {
     return _mapList(decoded, const ['approvals', 'items', 'data']);
   }
 
-  Future<void> resolveApproval(String approvalId, bool approve) async {
+  /// Resolve an approval and return the server's authoritative status.
+  ///
+  /// The status can be `approved`, `denied`, `expired` or another value when
+  /// the approval was already settled, so callers must not assume success.
+  Future<String> resolveApproval(String approvalId, bool approve) async {
     final res = await _http
         .post(
           _uri('/api/v1/approvals/$approvalId/resolve'),
           headers: _jsonHeaders,
           body: jsonEncode(<String, dynamic>{
             'decision': approve ? 'approve' : 'deny',
-            'approved': approve,
           }),
         )
         .timeout(const Duration(seconds: 20));
     if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _failure(res.bodyBytes));
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      if (decoded is Map && decoded['status'] is String) {
+        return (decoded['status'] as String).trim().toLowerCase();
+      }
+    } catch (_) {
+      // Fall through to the decision we sent.
+    }
+    return approve ? 'approved' : 'denied';
+  }
+
+  /// Ask the server to stop a turn. A turn that already ended is not an error.
+  Future<void> cancelTurn(String turnId) async {
+    final res = await _http
+        .post(
+          _uri('/api/v1/turns/${Uri.encodeComponent(turnId)}/cancel'),
+          headers: _jsonHeaders,
+          body: jsonEncode(<String, dynamic>{}),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode >= 400 && res.statusCode != 404) {
       throw ApiException(res.statusCode, _failure(res.bodyBytes));
     }
   }

@@ -1,4 +1,7 @@
+import asyncio
 from datetime import datetime
+
+import pytest
 
 from hera.scheduler import Scheduler
 
@@ -81,3 +84,39 @@ def test_compact_journal_applies_configured_retention() -> None:
     result = asyncio.run(Scheduler().compact_journal(memory=memory))
     assert result == {"deleted": 2}
     assert memory.kwargs == {"keep_days": 30, "dry_run": False}
+
+
+@pytest.mark.parametrize("interval", [0, -5])
+def test_non_positive_interval_disables_loop(interval: int) -> None:
+    scheduler = Scheduler(interval=interval)
+    # Returns immediately instead of spinning or sleeping on a bad interval.
+    asyncio.run(asyncio.wait_for(scheduler.loop(), timeout=1.0))
+
+
+def test_slow_maintenance_does_not_delay_reminders(monkeypatch) -> None:
+    scheduler = Scheduler(interval=0.01, nightly_hour=0)
+    calls: list[str] = []
+
+    async def slow_maintenance() -> None:
+        await asyncio.sleep(0.5)
+        calls.append("maintenance")
+
+    async def reminders(*args, **kwargs) -> int:
+        calls.append("reminder")
+        if calls.count("reminder") >= 3:
+            raise asyncio.CancelledError
+        return 0
+
+    async def no_index(*args, **kwargs) -> int:
+        return 0
+
+    monkeypatch.setattr(scheduler, "_run_maintenance", slow_maintenance)
+    monkeypatch.setattr(scheduler, "check_reminders", reminders)
+    monkeypatch.setattr(scheduler, "index_embeddings", no_index)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(scheduler.loop())
+
+    # Reminders keep firing while the slow nightly work is still running.
+    assert calls.count("reminder") >= 3
+    assert "maintenance" not in calls

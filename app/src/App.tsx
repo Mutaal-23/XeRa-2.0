@@ -14,7 +14,7 @@ import {
 } from "./lib/api";
 import { enqueueSpeech, setSpeechReporter, stopSpeech, setMuted as setSpeechMuted } from "./lib/speech";
 import { useTimeline } from "./lib/useTimeline";
-import { ChatPanel, type Companion } from "./components/ChatPanel";
+import { ChatPanel, type Companion, type ChatHandle } from "./components/ChatPanel";
 import { Drawer } from "./components/Drawer";
 import { IconRail, type Section } from "./components/IconRail";
 import { Presence } from "./components/Presence";
@@ -54,6 +54,37 @@ const CLIENT = AVATAR_WINDOW ? "avatar" : "web";
 
 const PLACEHOLDER_TITLES = new Set(["Current Chat", "New Chat", "Untitled chat"]);
 
+const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+function clampZoom(value: number): number {
+  return Math.min(2.2, Math.max(0.6, value));
+}
+
+function readTheme(): "dark" | "light" {
+  try {
+    return localStorage.getItem("xera-theme") === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function readZoom(): number {
+  try {
+    const stored = Number(localStorage.getItem("xera-zoom"));
+    return Number.isFinite(stored) && stored > 0 ? clampZoom(stored) : 1;
+  } catch {
+    return 1;
+  }
+}
+
 const TITLES: Record<Exclude<Section, "chat">, string> = {
   memory: "Memory",
   thinking: "Thinking & routing",
@@ -81,10 +112,12 @@ export function App() {
   const [search, setSearch] = useState("");
   const [chatsOpen, setChatsOpen] = useState(false);
   const [open, setOpen] = useState<Exclude<Section, "chat"> | null>(null);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(readTheme);
   const [error, setError] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [bootTick, setBootTick] = useState(0);
   const [avatarOnly, setAvatarOnly] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => readFlag("xera-muted"));
   const [agent, setAgent] = useState<Companion>(REQUESTED_AGENT);
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [selectedVoices, setSelectedVoices] = useState<Record<Companion, string>>(() => {
@@ -95,31 +128,49 @@ export function App() {
       return { hera: "lessac", xeno: "ryan" };
     }
   });
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(readZoom);
   const [vrmUrl, setVrmUrl] = useState(
     () =>
       (import.meta.env.VITE_AVATAR_VRM as string | undefined) ??
       "/models/hera/blue-dress.vrm",
   );
 
+  const chatRef = useRef<ChatHandle | null>(null);
+  const chatsToggleRef = useRef<HTMLButtonElement | null>(null);
+  const chatsAsideRef = useRef<HTMLElement | null>(null);
+  const chatsWasOpen = useRef(false);
+
   useEffect(() => {
     let cancelled = false;
     async function boot() {
-      try {
-        const [status, avatarInfo] = await Promise.all([
-          getHealth(),
-          getAvatar(REQUESTED_AGENT),
-        ]);
-        if (cancelled) return;
-        let active: SessionInfo;
-        let serverLast: string | null = null;
+      // Health and the avatar are fetched independently: a failed health probe
+      // must not stop the saved session from rendering.
+      const [status, avatarInfo] = await Promise.all([
+        getHealth().catch(() => null),
+        getAvatar(REQUESTED_AGENT).catch(() => null),
+      ]);
+      if (cancelled) return;
+      setOffline(!status);
+      if (!status) setHealth(null);
+
+      let serverLast: string | null = null;
+      if (status) {
         try {
           serverLast = (await getLastSession(CLIENT)).session_id;
         } catch {
           // Local storage remains a fallback when the server is older.
         }
-        const savedSession = REQUESTED_SESSION || serverLast || localStorage.getItem("xera-active-session");
-        if (savedSession) {
+      }
+      if (cancelled) return;
+
+      const savedSession = REQUESTED_SESSION || serverLast || localStorage.getItem("xera-active-session");
+      let active: SessionInfo | null = null;
+      if (savedSession) {
+        if (!status) {
+          // Cold offline start: keep the saved chat so its cached transcript
+          // renders instead of an empty greeting.
+          active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
+        } else {
           try {
             const history = await getHistory(savedSession, CLIENT);
             if (!REQUESTED_SESSION && !serverLast && history.messages.length === 0) {
@@ -128,50 +179,86 @@ export function App() {
               active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
             }
           } catch {
-            active = await createSession(CLIENT);
+            try {
+              active = await createSession(CLIENT);
+            } catch {
+              // Creating failed too; keep the saved id so the cache still shows.
+              active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
+            }
           }
-        } else {
-          active = await createSession(CLIENT);
         }
-        if (cancelled) return;
-        setHealth(status);
-        void getVoices().then(({ voices: options }) => setVoices(options)).catch(() => undefined);
-        setSession(active);
-        setVrmUrl(avatarInfo.url);
-        setChats([{ id: active.session_id, title: "Current Chat" }]);
+      } else if (status) {
+        try {
+          active = await createSession(CLIENT);
+        } catch {
+          active = null;
+        }
+      }
+      if (cancelled) return;
 
-        // Past conversations live on the server; restore them beside the new one.
+      if (status) {
+        setHealth(status);
+        if (avatarInfo) setVrmUrl(avatarInfo.url);
+        void getVoices().then(({ voices: options }) => setVoices(options)).catch(() => undefined);
+      }
+      setSession(active);
+      if (active) setChats([{ id: active.session_id, title: "Current Chat" }]);
+
+      // Past conversations live on the server; restore them beside the new one.
+      if (status && active) {
+        const activeId = active.session_id;
         try {
           const { sessions } = await listSessions();
           if (cancelled) return;
           setChats((prev) => {
-            const activeTitle = sessions.find((entry) => entry.session_id === active.session_id)?.title;
+            const activeTitle = sessions.find((entry) => entry.session_id === activeId)?.title;
             const known = new Set(prev.map((chat) => chat.id));
             const restored = sessions
               .filter((entry) => !known.has(entry.session_id))
               .map((entry) => ({ id: entry.session_id, title: entry.title }));
             const current = activeTitle
-              ? prev.map((chat) => chat.id === active.session_id ? { ...chat, title: activeTitle } : chat)
+              ? prev.map((chat) => chat.id === activeId ? { ...chat, title: activeTitle } : chat)
               : prev;
             return [...current, ...restored];
           });
         } catch {
           // History is a convenience; a failure must not block a new chat.
         }
-      } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "Service unreachable");
       }
     }
     void boot();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [bootTick]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.body.classList.toggle("avatar-window", AVATAR_WINDOW);
+    try {
+      localStorage.setItem("xera-theme", theme);
+    } catch {
+      // Storage can be disabled; the theme still applies for this run.
+    }
   }, [theme]);
+
+  // Mute and zoom are preferences, not per-window state.
+  useEffect(() => {
+    setSpeechMuted(muted);
+    try {
+      localStorage.setItem("xera-muted", muted ? "1" : "0");
+    } catch {
+      // Storage can be disabled.
+    }
+  }, [muted]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("xera-zoom", String(zoom));
+    } catch {
+      // Storage can be disabled.
+    }
+  }, [zoom]);
 
   // Diagnostics for the floating window (open with ?avatar=1&debug=1).
   const [probe, setProbe] = useState<string>("");
@@ -272,12 +359,41 @@ export function App() {
       .catch(() => undefined);
   }
 
+  const activeSessionId = session?.session_id ?? null;
+
+  // An already-open floating avatar follows the chat and companion it mirrors.
+  // It is never created here: only the explicit button owns that.
+  useEffect(() => {
+    if (AVATAR_WINDOW || !IN_TAURI || !activeSessionId) return;
+    void import("@tauri-apps/api/core")
+      .then(({ invoke }) =>
+        invoke<boolean>("sync_avatar_window", { sessionId: activeSessionId, agent }),
+      )
+      .catch(() => undefined);
+  }, [activeSessionId, agent]);
+
+  // Narrow layouts turn the history list into an overlay drawer: Escape closes
+  // it, and focus moves into the drawer then back to the toggle.
+  useEffect(() => {
+    const wasOpen = chatsWasOpen.current;
+    chatsWasOpen.current = chatsOpen;
+    if (chatsOpen && !wasOpen) chatsAsideRef.current?.focus();
+    else if (!chatsOpen && wasOpen) chatsToggleRef.current?.focus();
+  }, [chatsOpen]);
+
+  useEffect(() => {
+    if (!chatsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setChatsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chatsOpen]);
+
   function toggleMuted() {
-    setMuted((value) => {
-      const next = !value;
-      setSpeechMuted(next);
-      return next;
-    });
+    setMuted((value) => !value);
   }
 
   const activeSection: Section = open ?? "chat";
@@ -286,6 +402,12 @@ export function App() {
     if (!query) return chats;
     return chats.filter((chat) => chat.title.toLowerCase().includes(query));
   }, [chats, search]);
+
+  /** Tools & approvals delegates the resume stream to the chat transcript. */
+  async function approveFromTools(id: number) {
+    setOpen(null);
+    await chatRef.current?.resumeApproval(id);
+  }
 
   async function newChat() {
     try {
@@ -344,7 +466,12 @@ export function App() {
   }, [completedTurns]);
 
   function refreshHealth() {
-    void getHealth().then(setHealth);
+    void getHealth()
+      .then((status) => {
+        setHealth(status);
+        setOffline(false);
+      })
+      .catch(() => setOffline(true));
   }
 
   const drawer = useMemo(() => {
@@ -367,7 +494,12 @@ export function App() {
           />
         );
       case "tools":
-        return <ToolsPanel />;
+        return (
+          <ToolsPanel
+            onResume={approveFromTools}
+            canResume={() => chatRef.current?.isBusy() ?? false}
+          />
+        );
       case "workspaces":
         return <WorkspacesPanel />;
       case "settings":
@@ -401,7 +533,7 @@ export function App() {
           zoom={zoom}
           muted={muted}
           onToggleMute={toggleMuted}
-          onZoom={(delta) => setZoom((value) => Math.min(2.2, Math.max(0.6, value + delta)))}
+          onZoom={(delta) => setZoom((value) => clampZoom(value + delta))}
           onExpand={() => undefined}
           floating
         />
@@ -431,7 +563,12 @@ export function App() {
               onClick={() => setChatsOpen(false)}
             />
           ) : null}
-          <aside className={`chats${chatsOpen ? " chats-open" : ""}`} aria-label="Chats">
+          <aside
+            ref={chatsAsideRef}
+            className={`chats${chatsOpen ? " chats-open" : ""}`}
+            aria-label="Chats"
+            tabIndex={-1}
+          >
             <div className="chats-head">
               <h2>Chats</h2>
               <div className="chats-head-actions">
@@ -502,13 +639,16 @@ export function App() {
       {!avatarOnly ? (
         <ChatPanel
           key={session?.session_id ?? "none"}
+          ref={chatRef}
           session={session}
           agent={agent}
           onAgent={switchAgent}
           onChats={() => setChatsOpen((value) => !value)}
+          chatsButtonRef={chatsToggleRef}
           turns={timeline.turns}
           activity={timeline.activity}
           ready={ready}
+          offline={offline}
           reminders={timeline.reminders}
           pendingApproval={timeline.pendingApproval}
           asrReady={health?.capabilities.asr === "configured"}
@@ -546,7 +686,7 @@ export function App() {
         zoom={zoom}
         muted={muted}
         onToggleMute={toggleMuted}
-        onZoom={(delta) => setZoom((value) => Math.min(2.2, Math.max(0.6, value + delta)))}
+        onZoom={(delta) => setZoom((value) => clampZoom(value + delta))}
         onExpand={() => setAvatarOnly((value) => !value)}
       />
 
@@ -554,6 +694,23 @@ export function App() {
         <Drawer title={TITLES[open]} subtitle={SUBTITLES[open]} onClose={() => setOpen(null)}>
           {drawer}
         </Drawer>
+      ) : null}
+
+      {offline ? (
+        <div className="offline-banner" role="status" aria-live="polite">
+          <span>
+            {session
+              ? "Offline. Showing the saved conversation."
+              : "Offline. Her service is unreachable."}
+          </span>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => setBootTick((value) => value + 1)}
+          >
+            Retry
+          </button>
+        </div>
       ) : null}
 
       {error ? <div className="toast">{error}</div> : null}

@@ -42,3 +42,34 @@ def test_last_session_is_server_authoritative_per_client() -> None:
     assert client.get("/api/v1/sessions/last/persist").json()["session_id"] == first
     client.delete(f"/api/v1/sessions/{first}")
     client.delete(f"/api/v1/sessions/{second}")
+
+
+def test_invalid_client_is_rejected_before_opening_session(monkeypatch) -> None:
+    opened: list[tuple] = []
+    monkeypatch.setattr(
+        "hera.api.sessions.bus.open_session", lambda *args, **kwargs: opened.append(args)
+    )
+    response = client.post("/api/v1/sessions", json={"client": "Bad Client!"})
+    assert response.status_code == 422
+    assert opened == []
+
+
+def test_history_rejects_invalid_client_before_opening(monkeypatch) -> None:
+    opened: list[tuple] = []
+    monkeypatch.setattr(
+        "hera.api.sessions.bus.open_session", lambda *args, **kwargs: opened.append(args)
+    )
+    response = client.get("/api/v1/sessions/ses_any/history?client=Bad Client!")
+    assert response.status_code == 422
+    assert opened == []
+
+
+def test_session_list_limit_is_bounded() -> None:
+    assert client.get("/api/v1/sessions?limit=0").status_code == 422
+    assert client.get("/api/v1/sessions?limit=9999").status_code == 422
+    assert client.get("/api/v1/sessions?limit=5").status_code == 200
+
+
+def test_session_history_limit_is_bounded() -> None:
+    assert client.get("/api/v1/sessions/ses_any/history?limit=0").status_code == 422
+    assert client.get("/api/v1/sessions/ses_any/history?limit=1001").status_code == 422

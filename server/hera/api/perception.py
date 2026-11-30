@@ -19,6 +19,7 @@ from hera.events import EventType, bus
 from hera.lanes import build as build_lane
 from hera.llm import ProviderError
 from hera.perception import CaptureError, capture_png, read_screen
+from hera.settings import settings
 from hera.vision import describe_image
 
 log = logging.getLogger("hera.perception")
@@ -54,14 +55,25 @@ async def read_screen_endpoint(body: ScreenRead) -> dict:
     return {"text": text, "chars": len(text)}
 
 
+def _max_image_bytes() -> int:
+    return max(1, settings.vision_max_image_bytes)
+
+
 def _decode_b64(value: str) -> bytes:
     raw = value.strip()
     if raw.startswith("data:") and "," in raw:
         raw = raw.split(",", 1)[1]
+    max_bytes = _max_image_bytes()
+    # Reject an oversized payload before allocating the decoded copy.
+    if len(raw) > (max_bytes * 4 // 3) + 4:
+        raise HTTPException(status_code=413, detail="image too large")
     try:
-        return base64.b64decode(raw, validate=True)
+        decoded = base64.b64decode(raw, validate=True)
     except Exception as exc:
         raise HTTPException(status_code=422, detail="invalid base64 image") from exc
+    if len(decoded) > max_bytes:
+        raise HTTPException(status_code=413, detail="image too large")
+    return decoded
 
 
 def _lens():
@@ -87,6 +99,9 @@ async def describe_endpoint(body: Describe) -> dict:
             raise HTTPException(status_code=502, detail="capture failed") from exc
     else:
         image = _decode_b64(body.image_b64 or "")
+
+    if len(image) > _max_image_bytes():
+        raise HTTPException(status_code=413, detail="image too large")
 
     try:
         text = await asyncio.to_thread(describe_image, image, body.prompt, _lens())

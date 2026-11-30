@@ -1,13 +1,22 @@
 # Owner-defined workspace presets. Desktop IDs are the names of .desktop files
 # without the suffix, for example: firefox, org.gnome.Terminal, code.
 # cwd may use ~. Commands never run through a shell.
-workspaces: []
-#  - id: focus
-#    name: Focus
-#    cwd: ~/Documents
-#    open_cwd: true
-#    apps:
-#      - name: Browser
-#        desktop_id: firefox
-#      - name: Editor
-#        desktop_id: code
+workspaces:
+  - id: focus
+    name: XeRa Focus
+    cwd: ~/Documents/Default Project/XeRa-2.0
+    open_cwd: false
+    apps:
+      - name: Browser
+        desktop_id: chromium
+      - name: Terminal
+        desktop_id: foot
+  - id: files
+    name: Files and Terminal
+    cwd: "~"
+    open_cwd: true
+    apps:
+      - name: Files
+        desktop_id: org.gnome.Nautilus
+      - name: Terminal
+        desktop_id: foot

@@ -1208,6 +1208,28 @@ select {
   z-index: 60;
 }
 
+.offline-banner {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 40px));
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--panel-hi);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  z-index: 60;
+}
+
+.offline-banner span {
+  flex: 1;
+  min-width: 0;
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 1180px) {

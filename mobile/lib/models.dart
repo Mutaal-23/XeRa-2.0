@@ -16,6 +16,26 @@ class SessionSummary {
 
 enum ApprovalStatus { pending, approved, denied, expired, failed }
 
+/// Map the server's approval status text onto the client enum.
+ApprovalStatus? approvalStatusFrom(String raw) {
+  switch (raw.trim().toLowerCase()) {
+    case 'pending':
+      return ApprovalStatus.pending;
+    case 'approved':
+    case 'approve':
+      return ApprovalStatus.approved;
+    case 'denied':
+    case 'deny':
+      return ApprovalStatus.denied;
+    case 'expired':
+      return ApprovalStatus.expired;
+    case 'failed':
+    case 'error':
+      return ApprovalStatus.failed;
+  }
+  return null;
+}
+
 class Approval {
   Approval({
     required this.id,

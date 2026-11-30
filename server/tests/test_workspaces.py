@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -26,6 +28,17 @@ def test_lists_only_valid_presets(tmp_path, monkeypatch) -> None:
     rows = list_workspaces()
     assert [row["id"] for row in rows] == ["focus", "unsafe-app"]
     assert rows[1]["apps"] == []
+
+
+def test_null_yaml_cwd_means_home_not_a_literal_none_directory(tmp_path, monkeypatch) -> None:
+    _config(
+        tmp_path,
+        monkeypatch,
+        {"workspaces": [{"id": "home", "name": "Home", "cwd": None, "apps": []}]},
+    )
+    row = list_workspaces()[0]
+    assert row["cwd"] == str(Path.home())
+    assert row["cwd_available"] is True
 
 
 def test_launch_uses_exact_argv_without_shell(tmp_path, monkeypatch) -> None:

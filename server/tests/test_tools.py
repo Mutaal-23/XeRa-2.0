@@ -213,7 +213,7 @@ def test_run_no_approval_tool_endpoint(monkeypatch) -> None:
 
 
 def test_approval_flow_endpoint(monkeypatch) -> None:
-    _fresh_memory(monkeypatch)
+    memory = _fresh_memory(monkeypatch)
 
     async def fake(args):
         return {"path": "/tmp/x.png", "bytes": 4}
@@ -225,6 +225,7 @@ def test_approval_flow_endpoint(monkeypatch) -> None:
     body1 = r1.json()
     assert body1["status"] == "pending"
     aid = body1["approval_id"]
+    memory.meta_set(f"pending_turn:{aid}", '{"session_id":"ses_direct"}')
 
     r2 = client.post(f"/api/v1/approvals/{aid}/resolve", json={"decision": "approve"})
     assert r2.status_code == 200
@@ -233,6 +234,7 @@ def test_approval_flow_endpoint(monkeypatch) -> None:
     r3 = client.post("/api/v1/tools/camera.capture/run", json={"args": {}, "approval_id": aid})
     assert r3.json()["status"] == "ok"
     assert r3.json()["path"] == "/tmp/x.png"
+    assert memory.meta_get(f"pending_turn:{aid}") is None
 
 
 def test_run_denied_tool_endpoint(monkeypatch) -> None:
@@ -252,3 +254,81 @@ def test_run_denied_tool_endpoint(monkeypatch) -> None:
 
 def test_unknown_tool_endpoint_is_404() -> None:
     assert client.post("/api/v1/tools/nope/run", json={}).status_code == 404
+
+
+def test_approval_binding_covers_full_arguments_beyond_display() -> None:
+    ran: list[dict] = []
+
+    async def action(args):
+        ran.append(args)
+        return {"done": True}
+
+    register(
+        Tool("test.longargs", "d", frozenset({"change"}), requires_approval=True, run=action)
+    )
+    memory = MemoryStore(":memory:")
+    original = {"text": "a" * 300}
+
+    pending = asyncio.run(run_tool("test.longargs", original, memory))
+    assert pending["status"] == "pending"
+    aid = pending["approval_id"]
+    memory.approval_resolve(aid, "approve")
+
+    # Shares the first 200 display characters; the digest must still reject it.
+    tampered = {"text": "a" * 300 + "EVIL"}
+    blocked = asyncio.run(run_tool("test.longargs", tampered, memory, approval_id=aid))
+    assert blocked["status"] == "denied"
+    assert ran == []
+
+    # The exact arguments still run under the same approval.
+    ok = asyncio.run(run_tool("test.longargs", original, memory, approval_id=aid))
+    assert ok["status"] == "ok"
+    assert ran == [original]
+
+
+def test_approval_binding_is_order_independent() -> None:
+    ran: list[dict] = []
+
+    async def action(args):
+        ran.append(args)
+        return {"done": True}
+
+    register(
+        Tool("test.ordered", "d", frozenset({"change"}), requires_approval=True, run=action)
+    )
+    memory = MemoryStore(":memory:")
+    pending = asyncio.run(run_tool("test.ordered", {"a": 1, "b": 2}, memory))
+    memory.approval_resolve(pending["approval_id"], "approve")
+    ok = asyncio.run(
+        run_tool("test.ordered", {"b": 2, "a": 1}, memory, approval_id=pending["approval_id"])
+    )
+    assert ok["status"] == "ok"
+    assert ran == [{"b": 2, "a": 1}]
+
+
+def test_resolve_rejects_repeated_resolution(monkeypatch) -> None:
+    _fresh_memory(monkeypatch)
+
+    async def fake(args):
+        return {}
+
+    register(
+        Tool("camera.capture", "d", frozenset({"read"}), requires_approval=True, run=fake)
+    )
+    pending = client.post("/api/v1/tools/camera.capture/run", json={"args": {}})
+    aid = pending.json()["approval_id"]
+
+    first = client.post(f"/api/v1/approvals/{aid}/resolve", json={"decision": "approve"})
+    assert first.status_code == 200
+    again = client.post(f"/api/v1/approvals/{aid}/resolve", json={"decision": "deny"})
+    assert again.status_code == 409
+
+
+def test_deny_clears_pending_turn_metadata(monkeypatch) -> None:
+    m = _fresh_memory(monkeypatch)
+    aid = m.approval_request("camera.capture", "{}")
+    m.meta_set(f"pending_turn:{aid}", "{}")
+
+    response = client.post(f"/api/v1/approvals/{aid}/resolve", json={"decision": "deny"})
+    assert response.status_code == 200
+    assert m.meta_get(f"pending_turn:{aid}") is None

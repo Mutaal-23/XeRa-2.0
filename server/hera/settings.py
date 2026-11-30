@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     voices_config: str = ""  # optional path to voices.yaml
     tts_command: str = ""  # piper binary; empty means auto-detect
     tts_timeout: float = 30.0
+    tts_max_chars: int = 2000  # reject oversized synthesis requests
 
     # Voice input. Local speech-to-text (faster-whisper, CPU) plus a host-side
     # recorder, so the microphone never depends on browser permissions.
@@ -116,11 +117,13 @@ class Settings(BaseSettings):
     asr_language: str = "en"
     asr_cache_dir: str = ""  # empty -> faster-whisper default cache
     record_command: str = ""  # recorder binary; empty means auto-detect
+    transcribe_max_bytes: int = 25_000_000  # reject larger uploads while streaming
 
     # Perception: local screen OCR. tesseract language pack (urdu needs the
     # `tesseract-data-urd` system package installed).
     ocr_lang: str = "eng"
     capture_timeout: float = 15.0  # seconds; a portal prompt must not hang us
+    vision_max_image_bytes: int = 8_000_000  # cap base64 and decoded vision images
 
     # Tools: camera capture, free image generation and public web access.
     camera_device: str = "/dev/video0"

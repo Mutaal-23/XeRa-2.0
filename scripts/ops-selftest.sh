@@ -99,7 +99,7 @@ HERA_XENO_TTS_VOICE=/old/place/missing.onnx
 HERA_GEMINI_KEY_FILE=/old/place/gemini.key
 ENV
 
-HOME="$home" XDG_DATA_HOME="$TMP/data" PREFIX="$prefix" \
+HOME="$home" XDG_DATA_HOME="$TMP/data" PREFIX="$prefix" XERA_INSTALL_PORT=9 \
   bash "$pkg/install.sh" >/dev/null
 
 env_file="$prefix/share/xera/server/.env"
@@ -113,6 +113,17 @@ state="$TMP/data/xera-state"
 [[ "$(stat -c '%a' "$state")" == "700" ]] || fail "installer left state directory readable by others"
 [[ "$(stat -c '%a' "$state/hera.db")" == "600" ]] || fail "installer left database readable by others"
 pass "installer state migration, permissions and .env rewrite"
+
+timeout 5 "$PY" -c 'import http.server,socketserver; s=socketserver.TCPServer(("127.0.0.1",18787),http.server.SimpleHTTPRequestHandler); s.handle_request()' \
+  >/dev/null 2>&1 &
+live_pid=$!
+sleep 0.2
+if HOME="$home" XDG_DATA_HOME="$TMP/data" PREFIX="$prefix" XERA_INSTALL_PORT=18787 \
+  bash "$pkg/install.sh" >/dev/null 2>&1; then
+  fail "installer replaced state while a backend was answering"
+fi
+wait "$live_pid" 2>/dev/null || true
+pass "installer refuses a live backend"
 
 # 5. deploy invariants: configurable destination, no secret/state copy
 grep -q 'XERA_DEST' "$ROOT/scripts/deploy-oracle.sh" || fail "deploy ignores XERA_DEST"

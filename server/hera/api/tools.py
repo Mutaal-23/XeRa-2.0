@@ -20,10 +20,12 @@ from pydantic import BaseModel, Field
 from hera.behavior import director
 from hera.events import EventType, bus
 from hera.lanes import build as build_lane
+from hera.limits import turn_limiter
 from hera.llm import Message
 from hera.memory import MemoryStore
 from hera.orchestration import TurnPlan, run_turn, tool_status
 from hera.persona import Mode
+from hera.settings import settings
 from hera.state import get_memory
 from hera.tools import all_tools, register_builtin, run_tool, set_tool_enabled
 from hera.tools import get as get_tool
@@ -79,6 +81,11 @@ async def run_tool_endpoint(name: str, body: RunTool) -> dict:
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
+    if body.approval_id is not None and result["status"] in {
+        "ok", "denied", "expired", "consumed"
+    }:
+        memory.meta_delete(f"pending_turn:{body.approval_id}")
+
     if result["status"] == "pending" and body.approval_id is None:
         approval = memory.approval_get(result["approval_id"])
         if body.session_id and bus.has_session(body.session_id):
@@ -111,9 +118,23 @@ async def resolve_approval_endpoint(approval_id: int, body: ResolveApproval) -> 
         raise HTTPException(status_code=422, detail="decision must be approve or deny")
 
     memory = get_memory()
+    current = memory.approval_status(approval_id)
+    if current is None:
+        raise HTTPException(status_code=404, detail="unknown approval") from None
+    if current != "pending":
+        # A consumed, denied or expired approval must not be resolved again.
+        if current in ("denied", "expired"):
+            memory.meta_delete(f"pending_turn:{approval_id}")
+        raise HTTPException(
+            status_code=409, detail=f"approval is not pending ({current})"
+        ) from None
+
     new_status = memory.approval_resolve(approval_id, body.decision)
     if new_status is None:
         raise HTTPException(status_code=404, detail="unknown approval") from None
+    if new_status in ("denied", "expired"):
+        # Drop any interrupted turn so a denied/expired request cannot resume.
+        memory.meta_delete(f"pending_turn:{approval_id}")
 
     memory.audit_append("user", "approval.resolve", f"{approval_id}={new_status}")
     await bus.broadcast(
@@ -125,9 +146,18 @@ async def resolve_approval_endpoint(approval_id: int, body: ResolveApproval) -> 
 
 @router.post("/approvals/{approval_id}/resume")
 async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
+    return await _resume_approval_endpoint(approval_id)
+
+
+async def _resume_approval_endpoint(
+    approval_id: int, *, admitted: bool = False
+) -> StreamingResponse:
     """Run an approved tool and continue the interrupted turn."""
     memory = get_memory()
-    if memory.approval_status(approval_id) != "approved":
+    current = memory.approval_status(approval_id)
+    if current != "approved":
+        if current in ("consumed", "denied", "expired"):
+            memory.meta_delete(f"pending_turn:{approval_id}")
         raise HTTPException(status_code=409, detail="approval is not approved")
 
     raw = memory.meta_get(f"pending_turn:{approval_id}")
@@ -145,8 +175,10 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
     if not bus.has_session(session_id):
         raise HTTPException(status_code=404, detail="session is no longer open")
 
-    from hera.api.turns import _ACTIVE_TURNS
+    from hera.api.turns import _ACTIVE_TURNS, _TURN_SLOTS
 
+    if not admitted and not turn_limiter.allow(session_id, settings.turn_rate_limit):
+        raise HTTPException(status_code=429, detail="too many turns; slow down")
     cancel_event = threading.Event()
     frames: asyncio.Queue[str | None] = asyncio.Queue()
 
@@ -242,7 +274,8 @@ async def resume_approval_endpoint(approval_id: int) -> StreamingResponse:
     async def stream() -> None:
         _ACTIVE_TURNS[turn_id] = (session_id, pending.get("agent", "hera"), cancel_event)
         try:
-            await execute()
+            async with _TURN_SLOTS:
+                await execute()
         except Exception as exc:
             log.exception("approved tool resume failed")
             await publish(EventType.ERROR, {"message": type(exc).__name__})

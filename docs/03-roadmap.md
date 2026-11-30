@@ -47,8 +47,9 @@ were met, which were replaced by a decision, and what is actually left.
   encrypted copy on independent storage.
 - **Token-level cost accounting.** The outbound ledger records lane, model,
   answer size, outcome and latency, not provider token usage (D-030).
-- **Acceptance numbers on the VM and phone.** Latency has not been re-measured
-  on the ARM VM or over Tailscale.
+- **Acceptance numbers on the VM and phone.** VM first-token latency was measured
+  at 1.832s over Tailscale on 2026-11-29; phone latency, ASR accuracy and restore
+  RTO remain unmeasured.
 
 ## Next milestones
 

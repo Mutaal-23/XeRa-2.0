@@ -176,9 +176,9 @@ async def create_turn(body: TurnRequest) -> StreamingResponse:
                 EventType.APPROVAL_RESOLVED,
                 {"approval_id": str(pending_approval), "decision": "approved"},
             )
-            from hera.api.tools import resume_approval_endpoint
+            from hera.api.tools import _resume_approval_endpoint
 
-            return await resume_approval_endpoint(pending_approval)
+            return await _resume_approval_endpoint(pending_approval, admitted=True)
     persona = get_persona()
     turn_id = new_turn_id()
     cancel_event = threading.Event()

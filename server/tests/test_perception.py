@@ -1,3 +1,5 @@
+import base64
+
 from fastapi.testclient import TestClient
 
 from hera.main import app
@@ -73,3 +75,24 @@ def test_screen_endpoint_ignores_unknown_session(monkeypatch) -> None:
     r = client.post("/api/v1/perception/screen", json={"session_id": "ses_nope"})
     assert r.status_code == 200
     assert r.json() == {"text": "ok", "chars": 2}
+
+
+def test_oversized_base64_is_rejected_before_decoding(monkeypatch) -> None:
+    monkeypatch.setattr("hera.api.perception.settings.vision_max_image_bytes", 4)
+    encoded = base64.b64encode(b"x" * 100).decode()
+    r = client.post("/api/v1/perception/describe", json={"image_b64": encoded})
+    assert r.status_code == 413
+
+
+def test_decoded_image_size_is_capped(monkeypatch) -> None:
+    monkeypatch.setattr("hera.api.perception.settings.vision_max_image_bytes", 4)
+    encoded = base64.b64encode(b"12345").decode()  # 8 chars, passes the raw check
+    r = client.post("/api/v1/perception/describe", json={"image_b64": encoded})
+    assert r.status_code == 413
+
+
+def test_oversized_capture_is_rejected(monkeypatch) -> None:
+    monkeypatch.setattr("hera.api.perception.settings.vision_max_image_bytes", 4)
+    monkeypatch.setattr("hera.api.perception.capture_png", lambda region=None: b"12345")
+    r = client.post("/api/v1/perception/describe", json={"region": "0,0 10x10"})
+    assert r.status_code == 413

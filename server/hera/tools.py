@@ -11,8 +11,10 @@ real tools, while tests register fakes under their own names.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import platform
+import shlex
 import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -38,7 +40,18 @@ DENIED = (
     ".env", "data/", "server/.venv/", "node_modules/", "__pycache__/",
     "app/dist/", "app/src-tauri/target/", "dist/",
 )
-ALLOWED_COMMANDS = frozenset({"pytest", "python", "python3", "npm", "npx", "node", "git", "cargo"})
+ALLOWED_COMMANDS = {
+    ("git", "status"): ("git", "--no-pager", "status"),
+    ("git", "status", "--short"): ("git", "--no-pager", "status", "--short"),
+    ("git", "diff", "--stat"): ("git", "--no-pager", "diff", "--stat"),
+    ("git", "log", "-5", "--oneline"): ("git", "--no-pager", "log", "-5", "--oneline"),
+    ("python", "--version"): ("python", "--version"),
+    ("python3", "--version"): ("python3", "--version"),
+    ("pytest", "--version"): ("pytest", "--version"),
+    ("npm", "--version"): ("npm", "--version"),
+    ("node", "--version"): ("node", "--version"),
+    ("cargo", "--version"): ("cargo", "--version"),
+}
 
 
 def denied(path: Path) -> bool:
@@ -139,11 +152,32 @@ def all_tools() -> list[Tool]:
     return list(_REGISTRY.values())
 
 
+def _canonical_args(args: dict) -> str:
+    """Stable, complete serialization of the arguments used for binding."""
+    try:
+        return json.dumps(
+            args, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str
+        )
+    except (TypeError, ValueError):
+        return repr(args)
+
+
+def _args_digest(args: dict) -> str:
+    """Full-argument digest so approval binding never depends on truncation."""
+    return hashlib.sha256(_canonical_args(args).encode("utf-8")).hexdigest()
+
+
 def _subject(args: dict) -> str:
+    """Readable, bounded display subject for audit and approval UI."""
     try:
         return json.dumps(args, sort_keys=True)[:200]
     except (TypeError, ValueError):
         return str(args)[:200]
+
+
+def _approval_subject(args: dict) -> str:
+    """Approval subject bound by digest, prefixed with a readable display."""
+    return f"sha256:{_args_digest(args)} {_subject(args)}"
 
 
 async def run_tool(
@@ -171,7 +205,7 @@ async def run_tool(
     if tool.requires_approval:
         if approval_id is None:
             aid = memory.approval_request(
-                tool.name, _subject(args), ttl_seconds=settings.approval_ttl_seconds
+                tool.name, _approval_subject(args), ttl_seconds=settings.approval_ttl_seconds
             )
             memory.audit_append("tool", "approval.requested", f"{name}:{aid}")
             return {"status": "pending", "approval_id": aid, "tool": tool.name}
@@ -190,7 +224,7 @@ async def run_tool(
             memory.audit_append("tool", "approval.blocked", f"{name}:{approval_id}:{status}")
             return {"status": status, "approval_id": approval_id, "tool": tool.name}
         approval = memory.approval_get(approval_id) or {}
-        if approval.get("tool") != name or approval.get("subject") != _subject(args):
+        if approval.get("tool") != name or approval.get("subject") != _approval_subject(args):
             memory.meta_delete(f"pending_turn:{approval_id}")
             memory.audit_append("tool", "approval.mismatch", f"{name}:{approval_id}")
             return {
@@ -546,11 +580,18 @@ def register_builtin() -> None:
         command = args.get("command", "")
         if not command:
             return {"error": "command is required"}
-        binary = command.split()[0]
-        if binary not in ALLOWED_COMMANDS:
-            return {"error": f"command not allowed: {binary}", "allowed": list(ALLOWED_COMMANDS)}
+        try:
+            requested = tuple(shlex.split(command))
+        except ValueError:
+            return {"error": "command could not be parsed"}
+        argv = ALLOWED_COMMANDS.get(requested)
+        if argv is None:
+            return {
+                "error": f"command not allowed: {requested[0] if requested else ''}",
+                "allowed": [" ".join(command) for command in ALLOWED_COMMANDS],
+            }
         proc = await asyncio.create_subprocess_exec(
-            *command.split(),
+            *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(PROJECT_ROOT),
@@ -604,7 +645,7 @@ def register_builtin() -> None:
     ))
     register(Tool(
         "code.run",
-        "Run a read-only project command (pytest, npm build, git status, …).",
+        "Run an exact allowlisted read-only diagnostic (git status/diff/log or tool --version).",
         frozenset({"execute"}),
         requires_approval=True,
         args_schema={

@@ -33,7 +33,8 @@ def _presets() -> list[dict]:
         name = str(row.get("name", "")).strip()
         if not _SAFE_ID.fullmatch(preset_id) or not name:
             continue
-        cwd = Path(str(row.get("cwd", "~"))).expanduser()
+        raw_cwd = row.get("cwd", "~")
+        cwd = Path("~" if raw_cwd is None else str(raw_cwd)).expanduser()
         apps: list[dict] = []
         for app in row.get("apps", []) if isinstance(row.get("apps", []), list) else []:
             if not isinstance(app, dict):

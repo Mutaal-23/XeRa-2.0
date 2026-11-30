@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import {
   cancelListening,
   cancelTurn,
@@ -102,9 +110,11 @@ interface Props {
   agent: Companion;
   onAgent: (agent: Companion) => void;
   onChats: () => void;
+  chatsButtonRef?: RefObject<HTMLButtonElement | null>;
   turns: Turn[];
   activity: Activity | null;
   ready: boolean;
+  offline: boolean;
   reminders: Array<{ id: number; text: string }>;
   pendingApproval: { id: number; tool: string } | null;
   asrReady: boolean;
@@ -113,21 +123,34 @@ interface Props {
   onListeningChange: (listening: boolean) => void;
 }
 
-export function ChatPanel({
-  session,
-  agent,
-  onAgent,
-  onChats,
-  turns,
-  activity,
-  ready,
-  reminders,
-  pendingApproval,
-  asrReady,
-  onTitle,
-  onEvent,
-  onListeningChange,
-}: Props) {
+/** What a sibling panel (Tools & approvals) may ask the chat to do. */
+export interface ChatHandle {
+  /** Stream the server's `/approvals/{id}/resume` turn into the transcript. */
+  resumeApproval: (id: number) => Promise<void>;
+  /** True while a turn stream owns the chat (resolving then would strand it). */
+  isBusy: () => boolean;
+}
+
+export const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel(
+  {
+    session,
+    agent,
+    onAgent,
+    onChats,
+    chatsButtonRef,
+    turns,
+    activity,
+    ready,
+    offline,
+    reminders,
+    pendingApproval,
+    asrReady,
+    onTitle,
+    onEvent,
+    onListeningChange,
+  }: Props,
+  ref,
+) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
@@ -157,6 +180,7 @@ export function ChatPanel({
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const mediaStream = useRef<MediaStream | null>(null);
   const mediaChunks = useRef<Blob[]>([]);
+  const agentButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // Restore the stored transcript so a reload or an old chat is not empty, and
   // fall back to the local cache when the service is unreachable.
@@ -172,6 +196,9 @@ export function ChatPanel({
       // Storage can be disabled; the composer still works.
       setText("");
     }
+    // Offline: the cached transcript above is all we have; retry the server
+    // copy when the connection comes back.
+    if (offline) return;
     void getHistory(sessionId, "web")
       .then(({ messages }) => {
         if (cancelled) return;
@@ -211,7 +238,7 @@ export function ChatPanel({
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, offline]);
 
   // A local copy means a reload while the service is down still shows the
   // conversation that just happened.
@@ -231,7 +258,7 @@ export function ChatPanel({
   // Pending approvals survive a reload on the server; reconstruct the prompt
   // so it can still be decided from the chat.
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || offline) return;
     let cancelled = false;
     void getApprovals()
       .then(({ approvals }) => {
@@ -248,7 +275,7 @@ export function ChatPanel({
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, offline]);
 
   useEffect(() => {
     setMessages((prev) => {
@@ -316,6 +343,25 @@ export function ChatPanel({
     lastAgent.current = agent;
     abortTurn();
   }, [agent]);
+
+  // Escape closes the agent menu and puts focus back on the chip that opened
+  // it, so a keyboard user is never dropped on <body>.
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setPickerOpen(false);
+      agentButtonRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pickerOpen]);
+
+  useImperativeHandle(ref, () => ({
+    resumeApproval: resumeTurn,
+    isBusy: () => turnController.current !== null,
+  }));
 
   /** Feed a turn-stream event into the shared timeline and track its id. */
   function trackEvent(event: HeraEvent) {
@@ -498,6 +544,12 @@ export function ChatPanel({
   }
 
   async function resumeTurn(id: number) {
+    // One stream at a time; a second would interleave two answers.
+    if (turnController.current) {
+      setError("Wait for the current reply to finish first.");
+      return;
+    }
+    setRecoveredApproval((current) => (current && current.id === id ? null : current));
     const controller = new AbortController();
     turnController.current = controller;
     let lastTurnId: string | null = null;
@@ -723,6 +775,7 @@ export function ChatPanel({
       <div className="composer-top">
         <button
           type="button"
+          ref={chatsButtonRef}
           className="chats-toggle"
           onClick={onChats}
           aria-label="Chat history"
@@ -736,6 +789,7 @@ export function ChatPanel({
         <div className="agent-picker">
           <button
             type="button"
+            ref={agentButtonRef}
             className="agent-chip"
             onClick={() => setPickerOpen((value) => !value)}
             aria-expanded={pickerOpen}
@@ -760,6 +814,7 @@ export function ChatPanel({
                     onClick={() => {
                       onAgent(entry.id);
                       setPickerOpen(false);
+                      agentButtonRef.current?.focus();
                     }}
                   >
                     <span className={`agent-dot agent-${entry.id}`} aria-hidden="true" />
@@ -873,9 +928,11 @@ export function ChatPanel({
                 ? "Listening…"
                 : uploading
                   ? "Uploading document…"
-                  : ready
-                    ? "Type a message…"
-                    : "Brain not configured"
+                  : offline
+                    ? "Offline — service unreachable"
+                    : ready
+                      ? "Type a message…"
+                      : "Brain not configured"
           }
           disabled={!ready}
           aria-label="Message"
@@ -895,4 +952,4 @@ export function ChatPanel({
       </form>
     </section>
   );
-}
+});

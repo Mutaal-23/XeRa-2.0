@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -79,3 +81,52 @@ def test_synthesize_never_speaks_stage_directions() -> None:
 
     synthesize("(go cold. now.)\n\nNah. Not a chance.", voice="en.onnx", runner=fake)
     assert seen["text"] == "Nah. Not a chance."
+
+
+def test_oversized_text_is_rejected(monkeypatch) -> None:
+    called: list[str] = []
+    monkeypatch.setattr("hera.api.speech.settings.tts_max_chars", 10)
+    monkeypatch.setattr(
+        "hera.api.speech.synthesize",
+        lambda text, voice=None: called.append(text) or b"RIFF",
+    )
+    response = client.post("/api/v1/speech/synthesize", json={"text": "a" * 11})
+    assert response.status_code == 413
+    assert called == []
+
+
+def test_unknown_voice_id_is_rejected(monkeypatch) -> None:
+    called: list[str | None] = []
+    monkeypatch.setattr(
+        "hera.api.speech.synthesize",
+        lambda text, voice=None: called.append(voice) or b"RIFF",
+    )
+    response = client.post(
+        "/api/v1/speech/synthesize", json={"text": "hi", "voice": "../../etc/passwd"}
+    )
+    assert response.status_code == 422
+    assert called == []
+
+
+def test_transcribe_rejects_oversized_upload(monkeypatch) -> None:
+    monkeypatch.setattr("hera.api.speech.settings.transcribe_max_bytes", 4)
+    response = client.post("/api/v1/speech/transcribe", content=b"0123456789")
+    assert response.status_code == 413
+
+
+def test_transcribe_cleans_temp_file_on_error(monkeypatch, tmp_path) -> None:
+    from hera import asr
+
+    target = tmp_path / "clip.wav"
+    fd = os.open(target, os.O_CREAT | os.O_WRONLY, 0o600)
+    monkeypatch.setattr(
+        "hera.api.speech.tempfile.mkstemp", lambda suffix="": (fd, str(target))
+    )
+
+    def boom(path):
+        raise asr.AsrUnavailable("no model")
+
+    monkeypatch.setattr("hera.api.speech.asr.transcribe", boom)
+    response = client.post("/api/v1/speech/transcribe", content=b"data")
+    assert response.status_code == 503
+    assert not target.exists()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -19,6 +20,7 @@ from hera.settings import settings
 from hera.speech import SpeechUnavailable, synthesize
 
 router = APIRouter(prefix="/api/v1/speech", tags=["speech"])
+_SAFE_SUFFIX = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
 
 
 class Speak(BaseModel):
@@ -39,11 +41,19 @@ async def list_voices() -> dict[str, object]:
 
 @router.post("/synthesize")
 async def synthesize_endpoint(body: Speak) -> Response:
+    if len(body.text) > settings.tts_max_chars:
+        raise HTTPException(
+            status_code=413,
+            detail=f"text exceeds {settings.tts_max_chars} characters",
+        )
     voice = body.voice
     if voice:
         from hera.voices import voices
 
-        voice = next((v["path"] for v in voices() if v["id"] == voice), voice)
+        matched = next((v["path"] for v in voices() if v["id"] == voice), None)
+        if matched is None:
+            raise HTTPException(status_code=422, detail="unknown voice id")
+        voice = matched
     try:
         audio = await asyncio.to_thread(synthesize, body.text, voice=voice)
     except SpeechUnavailable as exc:
@@ -159,15 +169,28 @@ async def transcribe_endpoint(request: Request) -> Listened:
     The body is the file itself (``audio/wav``, ``audio/webm``, ...); the
     optional ``X-Filename`` header only supplies the extension for decoding.
     """
-    data = await request.body()
+    max_bytes = settings.transcribe_max_bytes
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        raise HTTPException(status_code=413, detail="audio too large")
+
+    data = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        data.extend(chunk)
+        if len(data) > max_bytes:
+            raise HTTPException(status_code=413, detail="audio too large")
     if not data:
         raise HTTPException(status_code=400, detail="empty audio")
 
-    extension = Path(request.headers.get("x-filename", "clip.wav")).suffix or ".wav"
+    extension = Path(request.headers.get("x-filename", "clip.wav")).suffix
+    if not _SAFE_SUFFIX.fullmatch(extension):
+        extension = ".wav"
     fd, name = tempfile.mkstemp(suffix=extension)
     os.close(fd)
     try:
-        await asyncio.to_thread(_write, name, data)
+        await asyncio.to_thread(_write, name, bytes(data))
         text = await asyncio.to_thread(asr.transcribe, Path(name))
     except asr.AsrUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

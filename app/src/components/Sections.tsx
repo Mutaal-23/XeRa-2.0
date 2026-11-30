@@ -452,16 +452,37 @@ function approvalExpiry(approval: Approval): { expired: boolean; label: string }
   return { expired: false, label: minutes <= 90 ? `expires in ${minutes} min` : "" };
 }
 
-export function ToolsPanel() {
+export function ToolsPanel({
+  onResume,
+  canResume,
+}: {
+  onResume: (id: number) => void | Promise<void>;
+  canResume?: () => boolean;
+}) {
   const tools = useLoad(getTools);
   const approvals = useLoad(getApprovals);
   const [note, setNote] = useState<string | null>(null);
 
-  async function decide(id: number, decision: "approve" | "deny") {
+  async function decide(approval: Approval, decision: "approve" | "deny") {
+    if (decision === "approve" && canResume && !canResume()) {
+      // Resolving now would leave the approved turn with no stream to run it.
+      setNote("Wait for the current reply to finish first.");
+      return;
+    }
     try {
-      await resolveApproval(id, decision);
-      setNote(`Approval ${id} ${decision}d.`);
+      const result = await resolveApproval(approval.id, decision);
+      if (result.status === "expired") {
+        setNote("That approval has expired.");
+        approvals.reload();
+        return;
+      }
+      setNote(`Approval ${approval.id} ${decision}d.`);
       approvals.reload();
+      if (decision === "approve") {
+        // Resolving only records the decision; the interrupted turn continues
+        // on the resume stream, which the chat panel renders.
+        await onResume(approval.id);
+      }
     } catch (cause) {
       setNote(cause instanceof Error ? cause.message : "Failed");
     }
@@ -496,7 +517,7 @@ export function ToolsPanel() {
                   <button
                     type="button"
                     className="ghost-btn"
-                    onClick={() => decide(approval.id, "deny")}
+                    onClick={() => decide(approval, "deny")}
                     disabled={expiry.expired}
                   >
                     Deny
@@ -504,7 +525,7 @@ export function ToolsPanel() {
                   <button
                     type="button"
                     className="primary-btn small"
-                    onClick={() => decide(approval.id, "approve")}
+                    onClick={() => decide(approval, "approve")}
                     disabled={expiry.expired}
                   >
                     Approve

@@ -7,7 +7,15 @@ from hera.orchestration import _parse_tool_call, build_plan, run_turn, tool_syst
 from hera.persona import load_persona
 
 persona = load_persona()
-from hera.tools import _subject, all_tools, denied, get, in_scope, register_builtin, run_tool
+from hera.tools import (
+    _approval_subject,
+    all_tools,
+    denied,
+    get,
+    in_scope,
+    register_builtin,
+    run_tool,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +93,7 @@ def test_code_edit_replaces_once_approved(monkeypatch, tmp_path) -> None:
 
     memory = _memory_with_user()
     args = {"path": "probe.md", "old_string": "alpha", "new_string": "beta"}
-    approval = memory.approval_request("code.edit", _subject(args), ttl_seconds=300)
+    approval = memory.approval_request("code.edit", _approval_subject(args), ttl_seconds=300)
     memory.approval_resolve(approval, "approve")
 
     probe = tmp_path / "probe.md"
@@ -111,7 +119,7 @@ def test_code_edit_rejects_ambiguous_replacement(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(tools_mod, "PROJECT_ROOT", tmp_path)
 
     args = {"path": "probe.md", "old_string": "same", "new_string": "X"}
-    approval = memory.approval_request("code.edit", _subject(args), ttl_seconds=300)
+    approval = memory.approval_request("code.edit", _approval_subject(args), ttl_seconds=300)
     memory.approval_resolve(approval, "approve")
 
     async def run():
@@ -127,7 +135,7 @@ def test_code_run_rejects_unknown_commands() -> None:
 
     memory = _memory_with_user()
     args = {"command": "rm -rf /"}
-    approval = memory.approval_request("code.run", _subject(args), ttl_seconds=300)
+    approval = memory.approval_request("code.run", _approval_subject(args), ttl_seconds=300)
     memory.approval_resolve(approval, "approve")
 
     async def run():
@@ -137,13 +145,31 @@ def test_code_run_rejects_unknown_commands() -> None:
     assert "not allowed" in str(out.get("error", ""))
 
 
+def test_code_run_rejects_arbitrary_interpreter_and_package_scripts() -> None:
+    import asyncio
+
+    for command in (
+        "python -c 'print(1)'",
+        "python3 -c 'print(1)'",
+        "npm run deploy",
+        "npx evil-package",
+        "git push origin main",
+    ):
+        memory = _memory_with_user()
+        args = {"command": command}
+        approval = memory.approval_request("code.run", _approval_subject(args), ttl_seconds=300)
+        memory.approval_resolve(approval, "approve")
+        out = asyncio.run(run_tool("code.run", args, memory, approval_id=approval))
+        assert "not allowed" in str(out.get("error", ""))
+
+
 def test_code_run_runs_git_status(monkeypatch) -> None:
     import asyncio
 
 
     memory = _memory_with_user()
     args = {"command": "git status --short"}
-    approval = memory.approval_request("code.run", _subject(args), ttl_seconds=300)
+    approval = memory.approval_request("code.run", _approval_subject(args), ttl_seconds=300)
     memory.approval_resolve(approval, "approve")
 
     async def run():

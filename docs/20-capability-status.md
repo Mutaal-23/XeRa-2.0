@@ -1,17 +1,17 @@
 # Capability status — 100-feature baseline
 
-Audited **2026-11-30** against commit `6eeeb0c`. This is a fresh, evidence-based
-baseline. The original 100-row list was not preserved, so the counts below are
+Audited **2026-11-30** against `6eeeb0c` plus the verified hardening batch in
+this update. This is a fresh, evidence-based baseline. The original 100-row list was not preserved, so the counts below are
 not a row-by-row diff from the earlier 24/27/24/25 summary.
 
 ## Summary
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
-| Working | 30 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
-| Partial | 54 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
-| Broken/degraded | 4 | The path exists but is unusable or unreachable in the current target configuration |
-| Missing/planned | 12 | Not implemented |
+| Working | 41 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
+| Partial | 45 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
+| Broken/degraded | 3 | The path exists but is unusable or unreachable in the current target configuration |
+| Missing/planned | 11 | Not implemented |
 | **Total** | **100** | |
 
 “Partial” is not a euphemism for broken. It means the capability does something
@@ -29,11 +29,11 @@ real, but it is not production-complete under the stated constraints.
 - The stricter audit exposes many partials that were previously counted as
   “working”: process-local limits, non-durable event replay/reminders, unmeasured
   ASR/phone behavior, incomplete input bounds and separate desktop/VM state.
-- Four paths are genuinely degraded: unreachable Live2D, VM screen capture, VM
-  camera capture and workspace launch with an empty preset file.
-- Twelve capabilities remain absent, including application authentication,
-  full-duplex voice, mobile Stop, semantic document retrieval, graph memory,
-  production signing and MCP/skills.
+- Three paths are genuinely degraded: unreachable Live2D, VM screen capture and
+  VM camera capture. Workspace launch now has verified owner presets.
+- Eleven capabilities remain absent, including application authentication,
+  full-duplex voice, semantic document retrieval, graph memory, production
+  signing and MCP/skills. Mobile Stop is now implemented.
 
 ## Core runtime, providers and security
 
@@ -41,24 +41,24 @@ real, but it is not production-complete under the stated constraints.
 | --- | --- | --- | --- |
 | CORE-01 | Service lifespan and session restoration | Working | `server/hera/main.py`, `server/hera/api/sessions.py`; `test_sessions.py`, `test_history.py`; live health recorded. |
 | CORE-02 | Turn admission, rate and concurrency limits | Partial | `server/hera/limits.py`, `server/hera/api/turns.py`; process-local, new sessions bypass the per-session window, and approval resume bypasses both controls. |
-| CORE-03 | Request validation and input bounds | Partial | Turn text is bounded in `server/hera/api/turns.py`; reasoning effort and history/list limits remain loose, and invalid session creation can open a bus session before rejection. |
+| CORE-03 | Request validation and input bounds | Partial | `server/hera/api/turns.py`, `server/hera/api/sessions.py`, `server/hera/api/speech.py`, `server/hera/api/perception.py`; turn/audio/vision sizes and session/history limits are bounded, but reasoning effort and tool-argument envelopes remain loose. |
 | CORE-04 | Provider lane configuration and routing | Partial | `server/hera/lanes.py`, `test_lanes.py`; credentials are not checked before readiness, fallback lanes may have empty keys, and roster `Agent.lane` is not used for routing. |
 | CORE-05 | Daily quota/rate fallback latch | Working | `server/hera/fallback.py`, `test_fallback.py`; persistent same-day latch, pre-token fallback and cancellation suppression. |
 | CORE-06 | Provider streaming transport and timeouts | Partial | `server/hera/llm.py`, `test_llm.py`; lane construction does not apply the configured timeout, and early clean EOF can look like a successful partial answer. |
 | CORE-07 | Turn routing and tool-round orchestration | Partial | `server/hera/orchestration.py`, `test_turns.py`; main routes work, but only one tool round is allowed and a second tool-call JSON can leak as the final answer. |
 | CORE-08 | Cooperative turn and provider cancellation | Partial | `test_cancellation.py`, `test_resume.py`; token streaming stops, but blocking consult completion and tool/subprocess execution cannot be aborted immediately. |
 | CORE-09 | Terminal errors and turn finalization | Partial | `test_turns.py::test_turn_stream_emits_terminal_error_and_end`; disconnect cancellation lacks a shared terminal event, and some non-ok tool results still record outbound success. |
-| CORE-10 | Approval argument binding and one-time consumption | Partial | `server/hera/tools.py`, `test_resume.py`; atomic consumption works, but the canonical approval subject is truncated to 200 characters. |
-| CORE-11 | Approval decision, expiry and audit state | Partial | `server/hera/memory.py`, `test_tools.py`; expiry/deny work, but consumed status can be broadcast outside the event contract and stale pending metadata is not proactively cleared. |
-| CORE-12 | Approval resume and continuation | Partial | `server/hera/api/tools.py`, `test_resume.py`; same-turn continuation and cancellation work, but resume bypasses admission controls and failure paths can leave stale metadata. |
+| CORE-10 | Approval argument binding and one-time consumption | Working | `server/hera/tools.py`, `test_tools.py`, `test_resume.py`; full canonical-argument SHA-256 binding, readable audit subjects and atomic one-time consumption, including long-argument mismatch tests. |
+| CORE-11 | Approval decision, expiry and audit state | Working | `server/hera/memory.py`, `server/hera/api/tools.py`, `test_tools.py`; expiry/deny/consumed re-resolution returns truthful state, and direct/turn paths clear stale pending metadata. |
+| CORE-12 | Approval resume and continuation | Working | `server/hera/api/tools.py`, `test_resume.py`; same-turn continuation, cancellation, metadata cleanup, rate limiting and concurrency slots all apply to direct resume. |
 | CORE-13 | Event envelope and per-session sequencing | Working | `server/hera/events.py`, `contracts/events.schema.json`, `test_events.py`, `test_contract.py`. |
 | CORE-14 | SSE reconnect replay | Partial | `server/hera/api/events.py`, `test_events.py`; bounded `Last-Event-ID` replay works, but history is memory-only, gap loss is not signalled, and replay/live overlap is possible. |
 | CORE-15 | Shared SSE subscriber backpressure | Working | `server/hera/events.py`, `test_events.py`; full queues drop oldest events instead of blocking producers. Direct response-stream queues remain unbounded. |
-| CORE-16 | Scheduler task-failure isolation | Partial | `server/hera/scheduler.py`, `test_scheduler.py`; jobs fail independently, but run sequentially and interval zero creates a busy loop. |
+| CORE-16 | Scheduler task-failure isolation | Working | `server/hera/scheduler.py`, `test_scheduler.py`; maintenance runs independently of reminder ticks, embedding work is single-flight, failures are isolated and nonpositive intervals disable cleanly. |
 | CORE-17 | Reminder parsing, recurrence and due delivery | Partial | `server/hera/reminders.py`, `test_reminders.py`; recurrence works, but delivery is marked before an in-memory broadcast and is not durable. |
-| CORE-18 | Health and readiness probes | Partial | `server/hera/api/health.py`, `test_health.py`; honest capability fields, but readiness checks lane objects rather than credentials, database access or provider reachability. |
+| CORE-18 | Health and readiness probes | Working | `server/hera/api/health.py`, `test_health.py`; readiness requires usable lane credentials/model/base URL and SQLite access, with empty-key and DB-failure tests and no secret leakage. |
 | CORE-19 | Backend authentication and authorization | Missing/planned | `server/hera/main.py`, `docs/10-api.md`; no application auth layer, so network perimeter is the only access control. |
-| CORE-20 | Tool, filesystem and network security boundaries | Partial | `server/hera/web.py`, `server/hera/tools.py`, `test_web.py`; web SSRF guards and path confinement exist, but DNS rebinding remains possible and `code.run` is not sandboxed/read-only. |
+| CORE-20 | Tool, filesystem and network security boundaries | Partial | `server/hera/web.py`, `server/hera/tools.py`, `test_web.py`, `test_code_tools.py`; path confinement, exact diagnostic commands and web SSRF guards exist, but DNS rebinding remains possible. |
 
 ## Memory, recall and documents
 
@@ -116,21 +116,21 @@ real, but it is not production-complete under the stated constraints.
 | --- | --- | --- | --- |
 | CLIENT-01 | Desktop chat streaming and cooperative Stop | Working | `app/src/components/ChatPanel.tsx`, `app/src/lib/api.ts`, `test_cancellation.py`, `test_resume.py`; installed desktop smoke passed. |
 | CLIENT-02 | Android chat streaming and message UI | Partial | `mobile/lib/api.dart`, `mobile/lib/app_state.dart`; APK builds/launches, but tests do not exercise real chat/API interaction and phone behavior is under-validated. |
-| CLIENT-03 | Mobile Stop/cancel control | Missing/planned | `mobile/lib/app_state.dart`, `mobile/lib/chat_screen.dart`; local subscription cancellation exists, but no Stop UI or server cancel call. |
+| CLIENT-03 | Mobile Stop/cancel control | Working | `mobile/lib/app_state.dart`, `mobile/lib/api.dart`, `mobile/lib/chat_screen.dart`, `mobile/test/widget_test.dart`, `mobile/test/api_test.dart`; active turn IDs drive Stop, server cancel, local abort and late-event suppression. |
 | CLIENT-04 | Desktop history and session restoration | Working | `app/src/App.tsx`, `app/src/components/ChatPanel.tsx`, `scripts/ops-selftest.sh`; server-authoritative restore, cache merge and external-state migration. |
 | CLIENT-05 | Android history and session restoration | Partial | `mobile/lib/app_state.dart`; server-first restore/cache fallback exists, but live phone restore and bootstrap/history tests are missing. |
 | CLIENT-06 | Chat lists, search and new-chat navigation | Partial | `app/src/App.tsx`, `mobile/lib/chat_screen.dart`; desktop search exists, but no rename/delete UI; Android lacks search and a durable offline session index. |
 | CLIENT-07 | Desktop timeline reducer and SSE reconnect handling | Working | `app/src/lib/useTimeline.ts`, `test_events.py`, `test_turns.py`; session reset, sequence dedupe, cancellation suppression and terminal errors. |
 | CLIENT-08 | Android timeline and event handling | Partial | `mobile/lib/app_state.dart`; individual turn SSE works, but no shared session timeline, `Last-Event-ID` replay, sequence dedupe or reducer tests. |
-| CLIENT-09 | Desktop approvals and resumed-turn handling | Partial | `app/src/components/ChatPanel.tsx`, `test_resume.py`; inline recovery/resume works, but Tools drawer approval only resolves and never starts `/resume`. |
+| CLIENT-09 | Desktop approvals and resumed-turn handling | Partial | `app/src/App.tsx`, `app/src/components/ChatPanel.tsx`, `app/src/components/Sections.tsx`; inline and Tools approvals now both stream real resume, but a Tools approval from another session cannot render into the current transcript. |
 | CLIENT-10 | Android approvals, expiry, denial and resume | Partial | `mobile/lib/app_state.dart`, `mobile/lib/models.dart`, `mobile/test/widget_test.dart`; flow exists, but only expiry state is tested and live phone approval is unverified. |
 | CLIENT-11 | Desktop voice capture, playback and mic lifecycle | Partial | `app/src/components/ChatPanel.tsx`, `app/src/lib/speech.ts`; local capture/playback/cleanup work, but continuous mode is half-duplex and ASR accuracy/WebKit audio plugins are unverified. |
-| CLIENT-12 | Android voice/mic and audio lifecycle | Partial | `mobile/lib/app_state.dart`, `mobile/lib/main.dart`; AEC/noise/AGC and lifecycle stop exist, but short/failed transcription paths leak temp files and phone ASR is unmeasured. |
-| CLIENT-13 | Desktop/web offline cache, drafts and retry | Partial | `app/src/components/ChatPanel.tsx`, `app/src/App.tsx`; transcript/draft retry exists, but cold offline reload is gated by health and there is no app-shell cache or send outbox. |
+| CLIENT-12 | Android voice/mic and audio lifecycle | Partial | `mobile/lib/app_state.dart`, `mobile/lib/main.dart`; AEC/noise/AGC, lifecycle stop and temp-file cleanup exist, but continuous listening is absent and phone ASR is unmeasured. |
+| CLIENT-13 | Desktop/web offline cache, drafts and retry | Partial | `app/src/components/ChatPanel.tsx`, `app/src/App.tsx`; cold offline reload now renders cached transcripts with retry, but there is no app-shell cache or send outbox. |
 | CLIENT-14 | Android offline cache, drafts and retry | Partial | `mobile/lib/app_state.dart`; cache/draft/retry exist, but no durable outbox, offline New Chat leaves no session and session summaries are memory-only. |
-| CLIENT-15 | Desktop VRM avatar and floating-window lifecycle | Partial | `app/src/components/VrmAvatar.tsx`, `app/src-tauri/src/main.rs`; rendering/binding work, but an open floating avatar does not auto-follow later chat/agent switches. |
+| CLIENT-15 | Desktop VRM avatar and floating-window lifecycle | Working | `app/src/components/VrmAvatar.tsx`, `app/src-tauri/src/main.rs`, `app/src/App.tsx`; rendering/binding work and an existing floating avatar follows session/agent changes without being created unexpectedly. |
 | CLIENT-16 | Android avatar WebView | Partial | `mobile/lib/chat_screen.dart`, `mobile/lib/app_state.dart`; bound WebView exists, but hiding keeps it alive and native audio does not drive WebView lip-sync. |
-| CLIENT-17 | Desktop and Android settings | Partial | `app/src/App.tsx`, `app/src/components/Sections.tsx`, `mobile/lib/settings_screen.dart`; Android persists core settings; desktop theme/mute/zoom do not persist and has no server-URL setting. |
+| CLIENT-17 | Desktop and Android settings | Partial | `app/src/App.tsx`, `mobile/lib/app_state.dart`, `mobile/lib/settings_screen.dart`; theme/mute/zoom and Android core settings persist, and server switches clear stale chats, but desktop has no server-URL setting and Android remains dark-only/cleartext-capable. |
 | CLIENT-18 | Responsive UI, drawer keyboard behavior and Android TV coverage | Partial | `app/src/styles.css`, `app/src/components/Drawer.tsx`, `mobile/android/app/src/main/AndroidManifest.xml`; responsive layouts exist, but chat drawer lacks Escape/focus trap and Android TV is absent. |
 | CLIENT-19 | Release signing and packaging | Partial | `mobile/android/app/build.gradle.kts`, `scripts/package.sh`; artifacts build, but Android release uses the debug certificate and desktop is unsigned. |
 | CLIENT-20 | Cross-client state and database topology | Partial | `app/src-tauri/src/main.rs`, `mobile/lib/app_state.dart`, `docs/01-architecture.md`; desktop uses local SQLite while Android uses the VM, with no pairing/conflict replication. |
@@ -141,12 +141,12 @@ real, but it is not production-complete under the stated constraints.
 | --- | --- | --- | --- |
 | OPS-01 | Tool registry and declarations | Working | `server/hera/tools.py`, `test_tools.py`; registration, schemas, enablement and public declarations. |
 | OPS-02 | Permission gate, approvals and auditing | Partial | `server/hera/tools.py`, `test_resume.py`; argument/approval/audit flow works, but declared permissions are not enforced and no application auth exists. |
-| OPS-03 | Code inspection, editing and execution tools | Partial | `server/hera/tools.py`, `test_code_tools.py`; scoped read/exact edit works, but `code.run` allowlists only the executable and is neither read-only nor sandboxed. |
+| OPS-03 | Code inspection, editing and execution tools | Working | `server/hera/tools.py`, `test_code_tools.py`; scoped read/exact edit and an exact read-only diagnostic allowlist reject arbitrary interpreter, package-script and mutating Git commands. |
 | OPS-04 | Public web search and fetch | Partial | `server/hera/web.py`, `test_web.py`; live search/fetch passed, but DNS validation and connection are separate, leaving a rebinding TOCTOU gap. |
-| OPS-05 | Workspace preset launch | Broken/degraded | `server/hera/workspaces.py`, `test_workspaces.py`; shell-free launch works, but `config/workspaces.yaml` contains `workspaces: []`, so every current launch is unknown. |
+| OPS-05 | Workspace preset launch | Working | `server/hera/workspaces.py`, `config/workspaces.yaml`, `test_workspaces.py`; two verified desktop presets use installed Chromium/Foot/Nautilus IDs, valid directories and exact shell-free argv. |
 | OPS-06 | Reminders and background scheduling | Partial | `server/hera/reminders.py`, `server/hera/scheduler.py`, `test_reminders.py`; parsing/recurrence work, but in-memory delivery is not durable. |
 | OPS-07 | Safe Oracle deployment and state preservation | Working | `scripts/deploy-oracle.sh`, `server/hera/db_maintenance.py`, `test_db_maintenance.py`; live deploy preserved state and fixed the UI path. |
-| OPS-08 | External desktop state and legacy migration | Partial | `scripts/install.sh`, `app/src-tauri/src/main.rs`, `scripts/ops-selftest.sh`; migration/permissions work, but the installer does not enforce that the backend is stopped. |
+| OPS-08 | External desktop state and legacy migration | Working | `scripts/install.sh`, `app/src-tauri/src/main.rs`, `scripts/ops-selftest.sh`; migration/permissions work, and the installer now refuses to replace state while a backend answers on the configured port. |
 | OPS-09 | x86_64 portable package build | Working | `scripts/package.sh`, `scripts/ops-selftest.sh`, `docs/19-reliability-checklist.md`; full package build and reinstall passed. |
 | OPS-10 | Daily backup, integrity and retention | Working | `config/systemd/xera-backup.*`, `scripts/backup-db.sh`; live timer active, newest snapshot valid and integrity-checked. |
 | OPS-11 | Restore drill and recovery | Partial | `scripts/restore-db.sh`, `docs/18-operations.md`; real VM drill passed, but RTO under ten minutes is unmeasured and drills are not recurring. |
@@ -157,7 +157,7 @@ real, but it is not production-complete under the stated constraints.
 | OPS-16 | Spend caps and token-cost governance | Missing/planned | `docs/05-cost-model.md`, `docs/18-operations.md`; no built-in dollar cap, token accounting, budget alert or invoice reconciliation. |
 | OPS-17 | Production signing for Android and desktop | Missing/planned | `mobile/android/app/build.gradle.kts`, `scripts/package.sh`, `docs/18-operations.md`; debug Android certificate and unsigned desktop artifact. |
 | OPS-18 | Encrypted off-box backup | Missing/planned | `config/systemd/xera-backup.service`, `docs/03-roadmap.md`; snapshots stay beside the VM database, with no encrypted off-box copy/restore. |
-| OPS-19 | Health, readiness and operations diagnostics | Partial | `server/hera/api/health.py`, `test_health.py`; live diagnostics are useful, but readiness can report ready for empty/unreachable provider configuration. |
+| OPS-19 | Health, readiness and operations diagnostics | Working | `server/hera/api/health.py`, `test_health.py`; live diagnostics remain secret-free and readiness now rejects empty credentials or inaccessible SQLite. |
 | OPS-20 | MCP, skill lifecycle and automatic task delegation | Missing/planned | `docs/03-roadmap.md`, `docs/11-roamies-analysis.md`, `server/hera/orchestration.py`; no MCP/skills runtime or automatic worker dispatch. |
 
 ## Re-audit triggers

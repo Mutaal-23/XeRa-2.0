@@ -19,9 +19,26 @@ A tool also declares `requires_approval` and `reversible`.
 
 | Tool | Permissions | Approval | Notes |
 | --- | --- | --- | --- |
-| `screen.read` | `read` | no | local OCR, never leaves the device |
-| `camera.capture` | `read` | **yes** | one frame via `ffmpeg`, saved under `data/captures/` |
-| `image.generate` | `network`, `change` | **yes** | free Pollinations API, saved under `data/images/` |
+| `system.status` | `read` | no | reports actual server/model/voice capability state |
+| `screen.read` | `read` | no | local OCR; needs a host display, `grim` and `tesseract` |
+| `camera.capture` | `read` | **yes** | one local frame via `ffmpeg`; needs a host camera |
+| `image.generate` | `network`, `change` | **yes** | free Pollinations with AI Horde fallback |
+| `avatar.selfie` | `network`, `change` | **yes** | face-reference-conditioned Hera portrait; never replaces the VRM |
+| `web.search` | `network` | no | key-free DuckDuckGo search with untrusted-source labeling |
+| `web.fetch` | `network` | no | bounded public HTTP(S) fetch with private-address/redirect guards |
+| `workspace.launch` | `change`, `execute` | **yes** | owner presets from `config/workspaces.yaml`; exact argv, no shell |
+| `avatar.set` | `change` | no | server-selected outfit, emotion or pose |
+| `code.list` | `read` | no | scoped project listing |
+| `code.read` | `read` | no | scoped project file read |
+| `code.edit` | `change` | **yes** | exact-once find/replace inside the project scope |
+| `code.run` | `execute` | **yes** | exact read-only diagnostic allowlist; arbitrary interpreter/package scripts are rejected |
+
+## Current workspace presets
+
+`config/workspaces.yaml` ships two desktop presets verified against this owner's
+installed applications: **XeRa Focus** opens Chromium and Foot in the project,
+and **Files and Terminal** opens the home directory, Nautilus and Foot. Presets
+remain owner-editable; IDs are validated and launches never use a shell.
 
 ## Flow
 
@@ -33,8 +50,12 @@ POST /api/v1/tools/{name}/run        {"args": …, "session_id": …}
 POST /api/v1/approvals/{id}/resolve  {"decision":"approve"|"deny"}
     → sets status, emits approval.resolved
 
+POST /api/v1/approvals/{id}/resume
+    → approved → runs the bound tool once and continues the saved turn
+    → denied/expired/consumed → refused
+
 POST /api/v1/tools/{name}/run        {"args": …, "approval_id": N}
-    → approved → runs; denied/expired → returns {"status":"denied"|"expired"}
+    → direct clients may run the exact approved tool+arguments once
 ```
 
 Approvals expire after `HERA_APPROVAL_TTL_SECONDS` (default 300). A resolved or
@@ -45,12 +66,16 @@ expired approval cannot be re-used.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/v1/tools` | list tools and their declarations |
+| POST | `/api/v1/tools/{name}/enable` | enable or disable a registered tool |
 | POST | `/api/v1/tools/{name}/run` | run a tool behind the gate |
+| GET | `/api/v1/approvals` | list pending approvals with session/expiry metadata |
 | POST | `/api/v1/approvals/{id}/resolve` | approve or deny a pending approval |
+| POST | `/api/v1/approvals/{id}/resume` | execute the approved tool and continue its saved turn |
 
 ## Guarantees
 
-- A tool's declaration is enforced before it runs, not after.
+- Tool schema, approval state and exact bound arguments are checked before execution.
 - Every tool run writes an audit entry; approvals write an entry on resolve.
 - The gate never calls a model — it is deterministic and free.
-- Camera and network are approval-gated by default; the owner is always asked.
+- Camera, network image generation, workspace launch and code changes are approval-gated.
+- Permission labels are currently descriptive; application authentication and caller-role enforcement are still missing.

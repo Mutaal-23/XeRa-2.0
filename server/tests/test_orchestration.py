@@ -205,7 +205,7 @@ def test_new_turn_id_is_unique() -> None:
 def test_tool_status_labels_are_human_readable() -> None:
     assert tool_status("web.search") == ("web_search", "Checking the web…")
     assert tool_status("avatar.selfie") == ("image_generate", "Generating your image…")
-    assert tool_status("code.run") == ("tool_run", "Running tests…")
+    assert tool_status("code.run") == ("tool_run", "Running diagnostics…")
 
 
 def test_image_tool_emits_generated_media_event(monkeypatch) -> None:

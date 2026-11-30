@@ -18,6 +18,49 @@ const String _kBase = 'xera.base_url';
 const String _kSession = 'xera.session_id';
 const String _kAgent = 'xera.agent';
 const String _kMuted = 'xera.muted';
+const String _kSessions = 'xera.sessions';
+
+/// Encode the session drawer so it survives an offline cold start.
+String encodeSessionSummaries(List<SessionSummary> sessions) {
+  final payload = sessions
+      .take(60)
+      .map((summary) => <String, dynamic>{
+            'id': summary.id,
+            'title': summary.title,
+            'agent': summary.agent,
+            'updatedAt': summary.updatedAt,
+          })
+      .toList(growable: false);
+  return jsonEncode(payload);
+}
+
+/// Decode cached summaries, dropping malformed rows instead of throwing.
+List<SessionSummary> decodeSessionSummaries(String raw) {
+  if (raw.isEmpty) return const <SessionSummary>[];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const <SessionSummary>[];
+    final out = <SessionSummary>[];
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      final id = entry['id'];
+      if (id is! String || id.isEmpty) continue;
+      final title = entry['title'];
+      final agent = entry['agent'];
+      final updatedAt = entry['updatedAt'];
+      out.add(SessionSummary(
+        id: id,
+        title: title is String && title.isNotEmpty ? title : 'Untitled chat',
+        agent: agent is String && agent.isNotEmpty ? agent : null,
+        updatedAt:
+            updatedAt is String && updatedAt.isNotEmpty ? updatedAt : null,
+      ));
+    }
+    return out;
+  } catch (_) {
+    return const <SessionSummary>[];
+  }
+}
 
 String spokenText(String text) {
   final lines = text.split('\n').where((line) =>
@@ -74,6 +117,7 @@ class AppState extends ChangeNotifier {
   String agent;
   final Map<String, String> voiceByAgent;
   String? sessionId;
+  String? activeTurnId;
   bool muted;
 
   bool ready = false;
@@ -98,6 +142,9 @@ class AppState extends ChangeNotifier {
   bool get hasConversation => items.isNotEmpty;
 
   bool get canRetry => _lastFailedText != null && !busy;
+
+  /// True while a turn stream is open, so the composer can offer Stop.
+  bool get canStop => _turnSubscription != null;
 
   // ------------------------------------------------------------------ drafts
 
@@ -178,6 +225,32 @@ class AppState extends ChangeNotifier {
         text != 'current chat';
   }
 
+  // -------------------------------------------------------- cached sessions
+
+  /// Summaries are cached per server so a different backend never shows the
+  /// previous backend's drawer.
+  String get _sessionsKey => '$_kSessions.$baseUrl';
+
+  void _cacheSessions() {
+    try {
+      unawaited(
+          _prefs.setString(_sessionsKey, encodeSessionSummaries(sessions)));
+    } catch (_) {
+      // The drawer cache is a convenience; never let it break a turn.
+    }
+  }
+
+  List<SessionSummary> _cachedSessions() {
+    try {
+      final raw = _prefs.getString(_sessionsKey);
+      return raw == null
+          ? const <SessionSummary>[]
+          : decodeSessionSummaries(raw);
+    } catch (_) {
+      return const <SessionSummary>[];
+    }
+  }
+
   // ------------------------------------------------------------- lifecycle
 
   Future<void> bootstrap() async {
@@ -224,6 +297,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    activeTurnId = null;
     _turnToken += 1;
     unawaited(_turnSubscription?.cancel());
     _turnSubscription = null;
@@ -249,21 +323,38 @@ class AppState extends ChangeNotifier {
   Future<void> setBaseUrl(String value) async {
     final clean = _normalize(value);
     if (clean.isEmpty || clean == baseUrl) return;
-    _abortTurn();
+    _cancelServerTurn(_abortTurn());
     baseUrl = clean;
     api.baseUrl = clean;
     unawaited(_prefs.setString(_kBase, clean));
+    // The old transcript belongs to the old server. Never display it while the
+    // new server is asked what it can open.
+    sessionId = null;
+    items.clear();
+    error = null;
+    _lastFailedText = null;
     offline = false;
+    unawaited(_prefs.remove(_kSession));
     _notify();
     await loadSessions();
-    final saved = sessionId;
-    if (saved != null) await openSession(saved, silent: true);
+    String? last;
+    try {
+      last = await api.lastSession();
+    } catch (_) {
+      last = null;
+    }
+    if (last != null && last.isNotEmpty) {
+      await openSession(last, silent: true, force: true, useCache: false);
+      if (sessionId == null && !offline) await newChat(silent: true);
+    } else if (!offline) {
+      await newChat(silent: true);
+    }
     _notify();
   }
 
   Future<void> setAgent(String value) async {
     if (value == agent) return;
-    _abortTurn();
+    _cancelServerTurn(_abortTurn());
     agent = value;
     unawaited(_prefs.setString(_kAgent, value));
     _notify();
@@ -292,7 +383,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> newChat({bool silent = false}) async {
-    _abortTurn();
+    _cancelServerTurn(_abortTurn());
     sessionId = null;
     unawaited(_prefs.remove(_kSession));
     items.clear();
@@ -336,18 +427,23 @@ class AppState extends ChangeNotifier {
           return entry;
         }));
       offline = false;
+      _cacheSessions();
     } catch (e) {
       offline = true;
+      if (sessions.isEmpty) {
+        final cached = _cachedSessions();
+        if (cached.isNotEmpty) sessions.addAll(cached);
+      }
       if (sessions.isEmpty) error = _friendly(e);
     }
     _notify();
   }
 
   Future<void> openSession(String id,
-      {bool silent = false, bool force = false}) async {
+      {bool silent = false, bool force = false, bool useCache = true}) async {
     if (id.isEmpty) return;
     if (!force && id == sessionId && items.isNotEmpty) return;
-    _abortTurn();
+    _cancelServerTurn(_abortTurn());
     busy = true;
     if (!silent) error = null;
     _notify();
@@ -362,8 +458,10 @@ class AppState extends ChangeNotifier {
       _cacheItems();
       await _restoreApprovals(id);
     } catch (e) {
-      // Offline: fall back to the transcript cached on this device.
-      final cached = _cachedItems(id);
+      // Offline: fall back to the transcript cached on this device, unless the
+      // caller is switching servers and the cached copy may belong to another
+      // backend.
+      final cached = useCache ? _cachedItems(id) : const <ChatItem>[];
       if (cached.isNotEmpty) {
         sessionId = id;
         unawaited(_prefs.setString(_kSession, id));
@@ -371,8 +469,12 @@ class AppState extends ChangeNotifier {
           ..clear()
           ..addAll(cached);
         offline = true;
-      } else if (!silent) {
-        error = _friendly(e);
+      } else {
+        // Never leave another chat's transcript on screen after a failed open.
+        sessionId = null;
+        if (items.isNotEmpty) items.clear();
+        unawaited(_prefs.remove(_kSession));
+        if (!silent) error = _friendly(e);
       }
     } finally {
       busy = false;
@@ -461,7 +563,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> resolveApproval(
       ChatItem item, Approval approval, bool approve) async {
-    if (busy || !approval.isPending) {
+    if (!approval.isPending) {
       if (approval.isExpired) {
         approval.status = ApprovalStatus.expired;
         error = 'That approval has expired.';
@@ -469,13 +571,19 @@ class AppState extends ChangeNotifier {
       }
       return;
     }
-    approval.status = approve ? ApprovalStatus.approved : ApprovalStatus.denied;
-    error = null;
+    // Deny only records a decision, so it must work even while another turn is
+    // busy. Approve opens a resume stream and needs the idle path.
+    if (approve && busy) return;
 
     if (!approve) {
-      // Denying records the decision only; nothing may resume from a denial.
+      approval.status = ApprovalStatus.denied;
+      error = null;
       try {
-        await api.resolveApproval(approval.id, false);
+        final status = await api.resolveApproval(approval.id, false);
+        approval.status = approvalStatusFrom(status) ?? ApprovalStatus.denied;
+        if (approval.status == ApprovalStatus.expired) {
+          error = 'That approval has expired.';
+        }
       } catch (e) {
         approval.status = ApprovalStatus.failed;
         error = _friendly(e);
@@ -492,8 +600,20 @@ class AppState extends ChangeNotifier {
     final token = _turnToken;
 
     try {
-      await api.resolveApproval(approval.id, true);
+      final status = await api.resolveApproval(approval.id, true);
       if (token != _turnToken) return;
+      if (status != 'approved') {
+        // Expired, already denied or already consumed: never resume.
+        approval.status = approvalStatusFrom(status) ?? ApprovalStatus.failed;
+        final message = approval.status == ApprovalStatus.expired
+            ? 'That approval has expired.'
+            : 'Approval was not granted.';
+        error = message;
+        reply.failed = true;
+        reply.text = message;
+        return;
+      }
+      approval.status = ApprovalStatus.approved;
       await _consume(token, api.streamResume(approvalId: approval.id), reply);
     } catch (e) {
       if (token != _turnToken) return;
@@ -504,6 +624,7 @@ class AppState extends ChangeNotifier {
           : '${reply.text}\n\n⚠️ ${_friendly(e)}';
     } finally {
       if (token == _turnToken) {
+        activeTurnId = null;
         busy = false;
         activityLabel = null;
         reply.streaming = false;
@@ -532,6 +653,7 @@ class AppState extends ChangeNotifier {
           reply.text.isEmpty ? message : '${reply.text}\n\n⚠️ $message';
     } finally {
       if (token == _turnToken) {
+        activeTurnId = null;
         busy = false;
         activityLabel = null;
         reply.streaming = false;
@@ -546,8 +668,12 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Stop the turn in flight; its late events become harmless.
-  void _abortTurn() {
+  /// Stop the turn in flight. Local streaming ends immediately; late events
+  /// are ignored because the turn token changes. Returns the server turn id so
+  /// the caller can ask the server to stop generating too.
+  String? _abortTurn() {
+    final turnId = activeTurnId;
+    activeTurnId = null;
     _turnToken += 1;
     final subscription = _turnSubscription;
     _turnSubscription = null;
@@ -560,6 +686,25 @@ class AppState extends ChangeNotifier {
     }
     busy = false;
     activityLabel = null;
+    return turnId;
+  }
+
+  /// Stop button: abandon the local stream first, then cancel on the server.
+  Future<void> stop() async {
+    final turnId = _abortTurn();
+    _cacheItems();
+    _notify();
+    if (turnId == null || turnId.isEmpty) return;
+    try {
+      await api.cancelTurn(turnId);
+    } catch (_) {
+      // The turn may have already ended; local state is settled regardless.
+    }
+  }
+
+  void _cancelServerTurn(String? turnId) {
+    if (turnId == null || turnId.isEmpty) return;
+    unawaited(api.cancelTurn(turnId).catchError((_) {}));
   }
 
   Future<void> _consume(int token, Stream<SseEvent> stream, ChatItem reply) {
@@ -593,6 +738,11 @@ class AppState extends ChangeNotifier {
 
   void _handleEvent(SseEvent event, ChatItem reply) {
     final type = event.type;
+    final turnId = event.data['turn_id'];
+    if (turnId is String && turnId.isNotEmpty) {
+      // Normal and resumed streams both carry the server turn id.
+      activeTurnId = turnId;
+    }
     if (type == 'turn.started' || type == 'started') {
       activityStage = 'thinking';
       activityLabel = null;
@@ -649,6 +799,7 @@ class AppState extends ChangeNotifier {
           event.data['text'] ?? event.data['content'] ?? event.data['message'];
       if (finalText is String && reply.text.isEmpty) reply.text = finalText;
       activityLabel = null;
+      activeTurnId = null;
       _notify();
     } else if (type == 'error' || type == 'turn.error') {
       final message =
@@ -789,6 +940,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> startRecording() async {
     if (recording || busy) return;
+    String? path;
     try {
       if (!await _recorder.hasPermission()) {
         error = 'Microphone permission denied. Grant it in Android settings.';
@@ -796,7 +948,7 @@ class AppState extends ChangeNotifier {
         return;
       }
       final dir = await getTemporaryDirectory();
-      final path =
+      path =
           '${dir.path}/xera_ptt_${DateTime.now().millisecondsSinceEpoch}.wav';
       await _recorder.start(
         const RecordConfig(
@@ -824,6 +976,7 @@ class AppState extends ChangeNotifier {
       recording = false;
       error = 'Could not start recording: ${_friendly(e)}';
       _notify();
+      if (path != null) await _deleteTemp(File(path));
     }
   }
 
@@ -837,12 +990,13 @@ class AppState extends ChangeNotifier {
           .catchError((_) {}));
     }
     _notify();
+    File? temp;
     try {
       final path = await _recorder.stop();
       if (path == null) return;
-      final file = File(path);
-      if (!await file.exists()) return;
-      final bytes = await file.readAsBytes();
+      temp = File(path);
+      if (!await temp.exists()) return;
+      final bytes = await temp.readAsBytes();
       if (bytes.lengthInBytes < 1200) return; // too short, ignore
       busy = true;
       if (sid != null) {
@@ -854,12 +1008,26 @@ class AppState extends ChangeNotifier {
       final text = await api.transcribe(bytes);
       busy = false;
       _notify();
-      unawaited(file.delete());
+      await _deleteTemp(temp);
+      temp = null;
       if (text.trim().isNotEmpty) await send(text);
     } catch (e) {
       busy = false;
       error = 'Transcription failed: ${_friendly(e)}';
       _notify();
+    } finally {
+      // Short clips, ASR failures and empty transcripts all leave a temp file
+      // behind unless it is deleted here.
+      await _deleteTemp(temp);
+    }
+  }
+
+  Future<void> _deleteTemp(File? file) async {
+    if (file == null) return;
+    try {
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // A missing or locked temp file is harmless.
     }
   }
 
@@ -872,6 +1040,7 @@ class AppState extends ChangeNotifier {
     } else {
       sessions.insert(0, summary);
     }
+    _cacheSessions();
     _notify();
   }
 

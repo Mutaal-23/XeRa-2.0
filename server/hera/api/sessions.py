@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from hera.behavior import director
@@ -14,12 +14,22 @@ from hera.state import get_memory
 
 router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])
 _CLIENT = re.compile(r"^[a-z0-9_-]{1,32}$")
+MAX_SESSION_LIST = 200
+MAX_HISTORY = 1000
+
+
+def _valid_client(client: str) -> bool:
+    return bool(_CLIENT.fullmatch(client))
+
+
+def _checked_client(client: str) -> str:
+    if not _valid_client(client):
+        raise HTTPException(status_code=422, detail="invalid client")
+    return client
 
 
 def _last_key(client: str) -> str:
-    if not _CLIENT.fullmatch(client):
-        raise HTTPException(status_code=422, detail="invalid client")
-    return f"last_session:{client}"
+    return f"last_session:{_checked_client(client)}"
 
 
 class CreateSessionRequest(BaseModel):
@@ -37,6 +47,8 @@ class SessionResponse(BaseModel):
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=SessionResponse)
 async def create_session(body: CreateSessionRequest | None = None) -> SessionResponse:
     body = body or CreateSessionRequest()
+    # Reject an invalid client before touching the bus or persisting anything.
+    _checked_client(body.client)
     session = Session.create(client=body.client, runtime=body.runtime)
     bus.open_session(session.session_id)
     get_memory().meta_set(_last_key(body.client), session.session_id)
@@ -49,7 +61,7 @@ async def create_session(body: CreateSessionRequest | None = None) -> SessionRes
 
 
 @router.get("")
-def list_sessions(limit: int = 60) -> dict[str, list[dict[str, object]]]:
+def list_sessions(limit: int = Query(60, ge=1, le=MAX_SESSION_LIST)) -> dict[str, list[dict[str, object]]]:
     """Past conversations, most recent first, so the client can restore them."""
     return {"sessions": get_memory().sessions(limit=limit)}
 
@@ -60,10 +72,16 @@ def last_session(client: str) -> dict[str, str | None]:
 
 
 @router.get("/{session_id}/history")
-def session_history(session_id: str, limit: int = 400, client: str | None = None) -> dict[str, object]:
+def session_history(
+    session_id: str,
+    limit: int = Query(400, ge=1, le=MAX_HISTORY),
+    client: str | None = None,
+) -> dict[str, object]:
     """The stored transcript, and re-open the session so it can continue."""
     # A brand-new chat has no transcript yet; that is an empty history, not an
     # error. Opening the session also lets restored chats continue.
+    if client is not None:
+        _checked_client(client)
     memory = get_memory()
     messages = memory.conversation(session_id, limit=limit)
     bus.open_session(session_id, reset_history=not bus.has_session(session_id))

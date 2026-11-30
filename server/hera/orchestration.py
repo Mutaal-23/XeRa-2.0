@@ -299,7 +299,7 @@ def tool_status(name: str) -> tuple[str, str]:
         "web.fetch": ("web_search", "Reading that page…"),
         "image.generate": ("image_generate", "Generating your image…"),
         "avatar.selfie": ("image_generate", "Generating your image…"),
-        "code.run": ("tool_run", "Running tests…"),
+        "code.run": ("tool_run", "Running diagnostics…"),
         "code.edit": ("tool_run", "Editing the project…"),
         "code.read": ("tool_run", "Reading the project…"),
         "code.list": ("tool_run", "Reading the project…"),

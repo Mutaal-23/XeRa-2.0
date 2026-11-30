@@ -77,38 +77,68 @@ class Scheduler:
         memory = memory if memory is not None else get_memory()
         return await asyncio.to_thread(index_pending, memory, embedder)
 
+    async def _run_maintenance(self) -> None:
+        """Nightly pipeline, run off the reminder loop so checks stay timely."""
+        try:
+            written = await self.run_nightly()
+            log.info("nightly extraction wrote %s facts", written)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("nightly extraction failed; other scheduler tasks continue")
+        try:
+            compacted = await self.compact_journal()
+            if compacted["deleted"]:
+                log.info("compacted %s journal rows", compacted["deleted"])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("journal compaction failed; other scheduler tasks continue")
+
+    async def _index_task(self, state: dict[str, bool]) -> None:
+        try:
+            indexed = await self.index_embeddings()
+            if indexed:
+                log.info("embedded %s journal entries", indexed)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("journal embedding failed")
+        finally:
+            state["running"] = False
+
     async def loop(self) -> None:
-        while True:
-            now = owner_now()
-            if self._should_run_nightly(now):
-                try:
-                    written = await self.run_nightly()
+        if self.interval <= 0:
+            log.info("scheduler disabled (interval=%s)", self.interval)
+            return
+        tasks: set[asyncio.Task] = set()
+        index_state = {"running": False}
+
+        def spawn(coro) -> None:
+            task = asyncio.create_task(coro)
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
+        try:
+            while True:
+                now = owner_now()
+                if self._should_run_nightly(now):
+                    # Mark before starting so a slow run cannot spawn duplicates.
                     self._last_nightly_date = now.date()
-                    log.info("nightly extraction wrote %s facts", written)
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
-                    log.exception("nightly extraction failed; other scheduler tasks continue")
+                    spawn(self._run_maintenance())
+                # Reminder checks stay on the fast path; slow work runs beside it.
                 try:
-                    compacted = await self.compact_journal()
-                    if compacted["deleted"]:
-                        log.info("compacted %s journal rows", compacted["deleted"])
+                    await self.check_reminders()
                 except asyncio.CancelledError:
                     raise
                 except Exception:
-                    log.exception("journal compaction failed; other scheduler tasks continue")
-            try:
-                await self.check_reminders()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("reminder check failed")
-            try:
-                indexed = await self.index_embeddings()
-                if indexed:
-                    log.info("embedded %s journal entries", indexed)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("journal embedding failed")
-            await asyncio.sleep(self.interval)
+                    log.exception("reminder check failed")
+                if not index_state["running"]:
+                    index_state["running"] = True
+                    spawn(self._index_task(index_state))
+                await asyncio.sleep(self.interval)
+        finally:
+            pending = list(tasks)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)

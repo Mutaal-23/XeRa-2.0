@@ -148,37 +148,48 @@ fn avatar_url(session_id: Option<&str>, agent: &str) -> String {
     url
 }
 
+fn normalize_agent(agent: Option<&str>) -> &str {
+    match agent {
+        Some("xeno") => "xeno",
+        _ => "hera",
+    }
+}
+
+/// Point an existing floating window at a chat and companion. Navigation only
+/// happens when the target actually changed, so a plain show is cheap.
+fn apply_avatar_target(window: &tauri::WebviewWindow, session_id: Option<&str>, agent: &str) {
+    let title = if agent == "xeno" { "Xeno" } else { "Hera" };
+    let _ = window.set_title(title);
+    if let Ok(url) = avatar_url(session_id, agent).parse::<tauri::Url>() {
+        let changed = window
+            .url()
+            .map(|current| current.as_str() != url.as_str())
+            .unwrap_or(true);
+        if changed {
+            let _ = window.navigate(url);
+        }
+    }
+}
+
 #[tauri::command]
 fn open_avatar_window(
     app: tauri::AppHandle,
     session_id: Option<String>,
     agent: Option<String>,
 ) -> Result<(), String> {
-    let agent = match agent.as_deref() {
-        Some("xeno") => "xeno",
-        _ => "hera",
-    };
+    let agent = normalize_agent(agent.as_deref());
     let title = if agent == "xeno" { "Xeno" } else { "Hera" };
-    let url = avatar_url(session_id.as_deref(), agent)
-        .parse::<tauri::Url>()
-        .map_err(|error| error.to_string())?;
 
     if let Some(existing) = app.get_webview_window("avatar") {
-        let _ = existing.set_title(title);
-        // The floating window follows the chat and companion it was opened
-        // from; reload only when the target actually changed.
-        if existing
-            .url()
-            .map(|current| current.as_str() != url.as_str())
-            .unwrap_or(false)
-        {
-            let _ = existing.navigate(url);
-        }
+        apply_avatar_target(&existing, session_id.as_deref(), agent);
         let _ = existing.show();
         let _ = existing.set_focus();
         return Ok(());
     }
 
+    let url = avatar_url(session_id.as_deref(), agent)
+        .parse::<tauri::Url>()
+        .map_err(|error| error.to_string())?;
     WebviewWindowBuilder::new(&app, "avatar", WebviewUrl::External(url))
         .title(title)
         .inner_size(460.0, 760.0)
@@ -192,6 +203,24 @@ fn open_avatar_window(
     Ok(())
 }
 
+/// Keep an already-open floating window in step with the main window. Never
+/// creates one: the explicit "own window" button owns that decision.
+#[tauri::command]
+fn sync_avatar_window(
+    app: tauri::AppHandle,
+    session_id: Option<String>,
+    agent: Option<String>,
+) -> bool {
+    let agent = normalize_agent(agent.as_deref());
+    match app.get_webview_window("avatar") {
+        Some(existing) => {
+            apply_avatar_target(&existing, session_id.as_deref(), agent);
+            true
+        }
+        None => false,
+    }
+}
+
 #[tauri::command]
 fn close_avatar_window(window: tauri::Window) -> Result<(), String> {
     window.close().map_err(|error| error.to_string())
@@ -199,7 +228,11 @@ fn close_avatar_window(window: tauri::Window) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_avatar_window, close_avatar_window])
+        .invoke_handler(tauri::generate_handler![
+            open_avatar_window,
+            close_avatar_window,
+            sync_avatar_window
+        ])
         .setup(|app| {
             let root = home(&app.handle().clone());
             let installed = root != Path::new(DEFAULT_HOME);
