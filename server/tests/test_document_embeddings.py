@@ -122,7 +122,7 @@ def test_opening_an_older_database_adds_the_embedding_table(tmp_path) -> None:
     version = memory.conn.execute(
         "SELECT value FROM meta WHERE key = 'schema_version'"
     ).fetchone()["value"]
-    assert version == "2"
+    assert version == "3"
     document_id = memory.document_create(
         "notes.txt", ["green dress"], agent="hera", vectors=[[1.0, 0.0]], model=MODEL
     )

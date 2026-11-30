@@ -283,6 +283,7 @@ async def _run(
     )
     memory.mark_recalled([candidate.journal_id for candidate in candidates])
     recalled = [memory.format_recall(candidate) for candidate in candidates]
+    recalled.extend(memory.graph_recall(body.text, agent_id=body.agent, limit=5))
     document_context = await asyncio.to_thread(
         _document_context, memory, body.text, body.agent
     )

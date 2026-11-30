@@ -11,6 +11,7 @@ _RUNTIME_TABLES = (
     "document_chunks_fts",
     "document_chunks",
     "documents",
+    "relations",
     "journal_embeddings",
     "journal_fts",
     "journal",

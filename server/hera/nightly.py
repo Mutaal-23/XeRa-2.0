@@ -136,6 +136,15 @@ def extract_facts(
             written += 1
 
     memory.meta_set(CURSOR_KEY, str(last_id))
+    # Bound the graph on the same cadence: purge retired edges past retention.
+    # Current edges (including every explicit claim) are never touched.
+    graph = memory.relations_compact(dry_run=False)
+    if graph["deleted"] or graph["retired"]:
+        memory.audit_append(
+            "nightly",
+            "memory.compact_relations",
+            f"deleted={graph['deleted']};retired={graph['retired']}",
+        )
     return Result(
         scanned=len(eligible), written=written, cursor=last_id, skipped=skipped
     )

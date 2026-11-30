@@ -201,3 +201,130 @@ def test_correct_fact_rejects_whitespace_only(monkeypatch) -> None:
     )
     assert response.status_code == 422
     assert [fact.value for fact in memory.current_facts(entity)] == ["Lahore"]
+
+
+def test_relation_endpoints_create_list_export_and_audit(monkeypatch) -> None:
+    memory = _memory(monkeypatch)
+    memory.ensure_entity("user")
+    memory.ensure_entity("Ayesha")
+
+    created = client.post(
+        "/api/v1/memory/relations",
+        json={
+            "source": "user",
+            "target": "Ayesha",
+            "relation_type": "Sister Of",
+            "attributes": {"Since": "2019"},
+            "confidence": 0.9,
+        },
+    )
+    assert created.status_code == 200
+    relation_id = created.json()["id"]
+    assert created.json()["created"] is True
+
+    duplicate = client.post(
+        "/api/v1/memory/relations",
+        json={
+            "source": "user",
+            "target": "Ayesha",
+            "relation_type": "sister of",
+            "attributes": {"since": "2019"},
+            "confidence": 0.9,
+        },
+    )
+    assert duplicate.json() == {"id": relation_id, "created": False}
+
+    listed = client.get("/api/v1/memory/relations?entity=user").json()["relations"]
+    assert len(listed) == 1
+    assert listed[0]["relation_type"] == "sister_of"
+    assert listed[0]["attributes"] == {"since": "2019"}
+
+    exported = client.get("/api/v1/memory/export").json()
+    assert [row["relation_type"] for row in exported["relations"]] == ["sister_of"]
+
+    row = memory.conn.execute(
+        "SELECT action FROM audit ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert row["action"] == "memory.relation_add"
+    assert memory.verify_audit_chain() is True
+
+
+def test_relation_endpoint_rejects_unknown_entities(monkeypatch) -> None:
+    memory = _memory(monkeypatch)
+    memory.ensure_entity("user")
+    response = client.post(
+        "/api/v1/memory/relations",
+        json={"source": "user", "target": "Nobody", "relation_type": "knows"},
+    )
+    assert response.status_code == 404
+    assert "Nobody" in response.json()["detail"]
+
+
+def test_retire_and_delete_relation_endpoints(monkeypatch) -> None:
+    memory = _memory(monkeypatch)
+    memory.ensure_entity("user")
+    memory.ensure_entity("Ayesha")
+    relation_id, _ = memory.add_relation("user", "Ayesha", "sister_of")
+
+    retired = client.post(f"/api/v1/memory/relations/{relation_id}/retire")
+    assert retired.json() == {"id": relation_id, "retired": True}
+    assert client.get("/api/v1/memory/relations").json()["relations"] == []
+    assert client.post(
+        f"/api/v1/memory/relations/{relation_id}/retire"
+    ).status_code == 404
+
+    history = client.get(
+        "/api/v1/memory/relations?include_retired=true"
+    ).json()["relations"]
+    assert history[0]["retired"] is True
+
+    assert client.delete(f"/api/v1/memory/relations/{relation_id}").json() == {
+        "id": relation_id,
+        "deleted": True,
+    }
+    assert client.delete(f"/api/v1/memory/relations/{relation_id}").status_code == 404
+    assert client.get(
+        "/api/v1/memory/relations?include_retired=true"
+    ).json()["relations"] == []
+
+
+def test_relation_list_is_agent_scoped(monkeypatch) -> None:
+    memory = _memory(monkeypatch)
+    memory.ensure_entity("user")
+    memory.ensure_entity("Ayesha")
+    memory.add_relation("user", "Ayesha", "sister_of", agent_id="hera")
+    memory.add_relation("user", "Ayesha", "coworker_of", agent_id="xeno")
+
+    hera = client.get("/api/v1/memory/relations?agent_id=hera").json()["relations"]
+    assert [row["relation_type"] for row in hera] == ["sister_of"]
+
+
+def test_compact_relations_endpoint_dry_run_then_apply(monkeypatch) -> None:
+    memory = _memory(monkeypatch)
+    memory.ensure_entity("user")
+    memory.ensure_entity("Ayesha")
+    keep, _ = memory.add_relation("user", "Ayesha", "sister_of")
+    old, _ = memory.add_relation("user", "Ayesha", "roommate_of")
+    memory.retire_relation(old)
+    memory.conn.execute(
+        "UPDATE relations SET valid_to = datetime('now', '-400 days') WHERE id = ?",
+        (old,),
+    )
+    memory.conn.commit()
+
+    preview = client.post("/api/v1/memory/relations/compact")
+    assert preview.json()["dry_run"] is True
+    assert preview.json()["deleted"] == 1
+    assert memory.get_relation(old) is not None
+
+    applied = client.post(
+        "/api/v1/memory/relations/compact", json={"dry_run": False}
+    )
+    assert applied.json()["deleted"] == 1
+    assert memory.get_relation(old) is None
+    assert [row["id"] for row in memory.relations_list()] == [keep]
+
+    row = memory.conn.execute(
+        "SELECT action FROM audit ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert row["action"] == "memory.compact_relations"

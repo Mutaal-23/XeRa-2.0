@@ -470,6 +470,13 @@ lexical search when no embedder or vectors are available. Embedding work is
 atomic on upload and backfilled by the scheduler, so a provider/model change
 cannot block document search.
 
+**D-069 — Graph memory is local, transactional and lexical.** Relations live
+beside entities and facts in SQLite with confidence, provenance and
+validity windows. Adding, retiring, listing and deletion are agent-scoped and
+transactional; recall performs bounded lexical matching over stored edges only,
+with no transitive closure or inference. This keeps graph claims auditable and
+avoids inventing relationships.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

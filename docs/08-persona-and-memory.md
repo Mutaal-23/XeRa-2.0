@@ -71,6 +71,8 @@ journal(id, agent_id, entry, created_at)
 events(at, kind, summary, people, weight)
 outbound(at, lane, model, question_sha, answer_chars, ok, seconds)
 approvals(id, action, payload, status, expires_at)
+relations(id, source_entity_id, target_entity_id, relation_type,
+          attributes, confidence, origin, agent_id, valid_from, valid_to)
 audit(id, ts, actor, action, subject, prev_hash, hash)   -- hash-chained
 ```
 

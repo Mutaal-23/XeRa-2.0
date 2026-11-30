@@ -9,10 +9,10 @@ row-by-row diff from the earlier 24/27/24/25 summary.
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
-| Working | 42 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
+| Working | 43 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
 | Partial | 46 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
 | Broken/degraded | 3 | The path exists but is unusable or unreachable in the current target configuration |
-| Missing/planned | 9 | Not implemented |
+| Missing/planned | 8 | Not implemented |
 | **Total** | **100** | |
 
 “Partial” is not a euphemism for broken. It means the capability does something
@@ -38,10 +38,10 @@ real, but it is not production-complete under the stated constraints.
   ASR/phone behavior, incomplete input bounds and separate desktop/VM state.
 - Three paths are genuinely degraded: unreachable Live2D, VM screen capture and
   VM camera capture. Workspace launch now has verified owner presets.
-- Nine capabilities remain absent, including full-duplex voice, graph memory,
-  production signing and MCP/skills. Application auth, semantic document
-  retrieval and mobile Stop are implemented; the live VM token remains an
-  owner action.
+- Eight capabilities remain absent, including full-duplex voice, production
+  signing and MCP/skills. Application auth, semantic document retrieval, graph
+  memory and mobile Stop are implemented; the live VM token remains an owner
+  action.
 
 ## Core runtime, providers and security
 
@@ -90,7 +90,7 @@ real, but it is not production-complete under the stated constraints.
 | MEM-16 | Protected journal compaction and full runtime reset | Working | `server/hera/memory.py`, `server/hera/scheduler.py`, `server/hera/reset.py`, `test_memory.py`, `test_reset.py`. |
 | MEM-17 | Conversation history persistence and continuity | Partial | `server/hera/api/turns.py`, `server/hera/orchestration.py`, `test_history.py`; history survives restarts, but writes are separate commits and previous-session context is a raw excerpt, not a generated summary. |
 | MEM-18 | Generated media persistence and history linkage | Partial | `server/hera/media.py`, `server/hera/api/media.py`, `test_media.py`; allowlisted persistence works, but file/row/message operations can orphan media and deletion leaves files. |
-| MEM-19 | Graph and relationship memory | Missing/planned | `server/hera/memory.py`; scalar facts and aliases exist, with no edge store, traversal or graph API. |
+| MEM-19 | Graph and relationship memory | Working | `server/hera/memory.py`, `server/hera/api/inspect.py`, `test_relations.py`; transactional, agent-scoped relation add/retire/list/delete with confidence precedence, owner APIs, export and bounded lexical graph recall. |
 | MEM-20 | Persona-rule mining and fidelity releases | Missing/planned | `docs/08-persona-and-memory.md`, `server/hera/persona.py`; owner YAML/prompt compilation exists, but mining, fidelity scoring and versioned releases do not. |
 
 ## Voice, avatar and perception

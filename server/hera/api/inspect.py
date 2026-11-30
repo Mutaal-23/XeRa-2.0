@@ -101,6 +101,126 @@ def memory_journal(limit: int = Query(default=20, ge=1, le=100)) -> dict:
     return {"entries": get_memory().journal_recent(limit)}
 
 
+class RelationCreate(BaseModel):
+    source: str = Field(min_length=1, max_length=200)
+    target: str = Field(min_length=1, max_length=200)
+    relation_type: str = Field(min_length=1, max_length=64)
+    attributes: dict[str, object] | None = None
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    agent_id: str = Field(default="hera", min_length=1, max_length=64)
+
+
+class CompactRelations(BaseModel):
+    retired_keep_days: int = Field(default=365, ge=0, le=3650)
+    stale_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    stale_days: int = Field(default=180, ge=1, le=3650)
+    agent_ids: list[str] | None = None
+    limit: int = Field(default=500, ge=1, le=500)
+    dry_run: bool = True
+
+    def agent_scope(self) -> list[str] | None:
+        if not self.agent_ids:
+            return None
+        return sorted({agent.strip().lower() for agent in self.agent_ids if agent.strip()})
+
+
+@router.get("/memory/relations")
+def list_relations(
+    entity: str | None = None,
+    direction: str = Query(default="both", pattern="^(out|in|both)$"),
+    relation_type: str | None = None,
+    agent_id: str | None = None,
+    include_retired: bool = False,
+    min_confidence: float = Query(default=0.0, ge=0.0, le=1.0),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    """Stored graph edges, filtered and bounded; retired history is opt-in."""
+    try:
+        relations = get_memory().relations_list(
+            entity=entity,
+            direction=direction,
+            relation_type=relation_type,
+            agent_id=agent_id,
+            include_retired=include_retired,
+            min_confidence=min_confidence,
+            limit=limit,
+            offset=offset,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"relations": relations}
+
+
+@router.post("/memory/relations")
+def create_relation(body: RelationCreate) -> dict:
+    memory = get_memory()
+    try:
+        relation_id, changed = memory.add_relation(
+            body.source.strip(),
+            body.target.strip(),
+            body.relation_type,
+            attributes=body.attributes,
+            confidence=body.confidence,
+            origin="explicit",
+            agent_id=body.agent_id.strip(),
+        )
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404, detail=f"unknown entity: {exc.args[0]}"
+        ) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if changed:
+        memory.audit_append(
+            "user",
+            "memory.relation_add",
+            f"{body.source.strip()}-{body.relation_type}->{body.target.strip()}"[:200],
+        )
+    return {"id": relation_id, "created": changed}
+
+
+@router.post("/memory/relations/compact")
+def compact_relations(body: CompactRelations | None = None) -> dict:
+    """Purge retired edges past retention; current explicit edges stay."""
+    request = body or CompactRelations()
+    memory = get_memory()
+    result = memory.relations_compact(
+        retired_keep_days=request.retired_keep_days,
+        stale_confidence=request.stale_confidence,
+        stale_days=request.stale_days,
+        agent_ids=request.agent_scope(),
+        limit=request.limit,
+        dry_run=request.dry_run,
+    )
+    if not request.dry_run and (result["retired"] or result["deleted"]):
+        memory.audit_append(
+            "user",
+            "memory.compact_relations",
+            f"deleted={result['deleted']};retired={result['retired']};"
+            f"keep_days={request.retired_keep_days};agents={result['agent_ids']}",
+        )
+    return result
+
+
+@router.post("/memory/relations/{relation_id}/retire")
+def retire_relation(relation_id: int) -> dict:
+    memory = get_memory()
+    if not memory.retire_relation(relation_id):
+        raise HTTPException(status_code=404, detail="unknown current relation")
+    memory.audit_append("user", "memory.relation_retire", str(relation_id))
+    return {"id": relation_id, "retired": True}
+
+
+@router.delete("/memory/relations/{relation_id}")
+def forget_relation(relation_id: int) -> dict:
+    memory = get_memory()
+    if not memory.delete_relation(relation_id):
+        raise HTTPException(status_code=404, detail="unknown relation")
+    memory.audit_append("user", "memory.relation_delete", str(relation_id))
+    return {"id": relation_id, "deleted": True}
+
+
 @router.delete("/memory/journal/{journal_id}")
 def forget_journal(journal_id: int) -> dict:
     memory = get_memory()

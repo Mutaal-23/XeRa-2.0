@@ -17,7 +17,7 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -32,8 +32,14 @@ JOURNAL_KEEP_RECENT = 200
 JOURNAL_COMPACT_LIMIT = 500
 DURABLE_SQL = "(importance >= 1.0 OR entry LIKE 'explicit memory:%')"
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 EXTRACT_CURSOR_KEY = "extract_cursor"
+
+# Graph memory is deliberately small: one bounded table, no traversal, no
+# model-written edges. These caps keep recall and export predictable.
+RELATION_LIMIT_MAX = 500
+RELATION_EXPORT_LIMIT = 2000
+RELATION_RETIRED_KEEP_DAYS = 365
 
 
 @lru_cache(maxsize=1)
@@ -60,6 +66,13 @@ _STOPWORDS = {
     "out", "get", "got", "will", "would", "could", "should", "can", "just",
 }
 
+# Relation matching needs a wider stop list than FTS: connective words such as
+# "of" and "is" would otherwise match every relation type or entity name.
+_RELATION_STOPWORDS = _STOPWORDS | {
+    "a", "an", "as", "at", "be", "by", "do", "i", "if", "in", "is", "it", "me",
+    "my", "of", "on", "or", "so", "to", "we", "who", "how", "why", "any", "all",
+}
+
 
 def _date_prefix(raw: str) -> str:
     """Format a stored UTC timestamp as the owner's local calendar date."""
@@ -71,6 +84,75 @@ def _date_prefix(raw: str) -> str:
         return local.date().isoformat()
     except (TypeError, ValueError):
         return "undated"
+
+
+def _normalize_relation_type(value: str) -> str:
+    """Lowercase slug for a relation type; ``Sister Of`` becomes ``sister_of``."""
+    slug = re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+    if not slug:
+        raise ValueError("relation_type is required")
+    return slug[:64]
+
+
+def _normalize_relation_attributes(attributes: Mapping[str, object] | None) -> str:
+    """Canonical JSON for edge attributes, so equal claims deduplicate.
+
+    Only plain data is kept: keys are lowercased slugs, strings are collapsed
+    and length-capped, and unknown objects are stringified. Nothing is derived
+    or inferred; the edge renders exactly what was stored.
+    """
+    if not attributes:
+        return "{}"
+    if not isinstance(attributes, Mapping):
+        raise TypeError("attributes must be a mapping")
+    clean: dict[str, object] = {}
+    for key, value in attributes.items():
+        name = re.sub(r"[^a-z0-9]+", "_", str(key or "").strip().lower()).strip("_")[:64]
+        if not name or value is None:
+            continue
+        if isinstance(value, (bool, int, float)):
+            if isinstance(value, float) and not math.isfinite(value):
+                continue
+            clean[name] = value
+        elif isinstance(value, str):
+            text = " ".join(value.split())[:500]
+            if text:
+                clean[name] = text
+        elif isinstance(value, (list, tuple)):
+            items = [" ".join(str(item).split())[:200] for item in value][:20]
+            clean[name] = [item for item in items if item]
+        else:
+            clean[name] = " ".join(str(value).split())[:500]
+    return json.dumps(clean, sort_keys=True, separators=(",", ":"))
+
+
+def _relation_attributes(raw: str) -> dict:
+    try:
+        data = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _relation_tokens(text: str) -> set[str]:
+    """Words used to match an entity name, alias or relation type in a question."""
+    return {
+        token
+        for token in _WORDS.findall(str(text or "").lower().replace("_", " "))
+        if token not in _RELATION_STOPWORDS and len(token) > 1
+    }
+
+
+_RELATION_SELECT = (
+    "SELECT r.id, r.source_entity_id, r.target_entity_id, r.relation_type, "
+    "r.attributes, r.confidence, r.origin, r.agent_id, r.valid_from, "
+    "r.valid_to, r.created_at, r.updated_at, "
+    "s.name AS source_name, t.name AS target_name "
+    "FROM relations r "
+    "JOIN entities s ON s.id = r.source_entity_id "
+    "JOIN entities t ON t.id = r.target_entity_id"
+)
+
 
 _SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -99,6 +181,32 @@ CREATE TABLE IF NOT EXISTS facts (
     source TEXT NOT NULL DEFAULT 'explicit',
     confidence REAL NOT NULL DEFAULT 1.0
 );
+
+CREATE TABLE IF NOT EXISTS relations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    target_entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    relation_type TEXT NOT NULL,
+    attributes TEXT NOT NULL DEFAULT '{}',
+    confidence REAL NOT NULL DEFAULT 1.0 CHECK(confidence BETWEEN 0 AND 1),
+    origin TEXT NOT NULL DEFAULT 'explicit',
+    agent_id TEXT NOT NULL DEFAULT 'hera',
+    valid_from TEXT NOT NULL DEFAULT (datetime('now')),
+    valid_to TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (source_entity_id != target_entity_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_relations_source
+    ON relations(source_entity_id, valid_to);
+CREATE INDEX IF NOT EXISTS idx_relations_target
+    ON relations(target_entity_id, valid_to);
+CREATE INDEX IF NOT EXISTS idx_relations_agent
+    ON relations(agent_id, valid_to);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_relations_current
+    ON relations(source_entity_id, target_entity_id, relation_type, agent_id)
+    WHERE valid_to IS NULL;
 
 CREATE TABLE IF NOT EXISTS journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -327,6 +435,46 @@ class MemoryStore:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_document_chunk_embeddings_model "
                 "ON document_chunk_embeddings(model)"
+            )
+            # Graph memory arrived after the first release. A database opened by
+            # an older build has no relations table, so create it here as well as
+            # in the schema script above (the script only runs on open).
+            if "relations" not in tables:
+                conn.execute(
+                    "CREATE TABLE relations ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    "source_entity_id INTEGER NOT NULL "
+                    "REFERENCES entities(id) ON DELETE CASCADE,"
+                    "target_entity_id INTEGER NOT NULL "
+                    "REFERENCES entities(id) ON DELETE CASCADE,"
+                    "relation_type TEXT NOT NULL,"
+                    "attributes TEXT NOT NULL DEFAULT '{}',"
+                    "confidence REAL NOT NULL DEFAULT 1.0 "
+                    "CHECK(confidence BETWEEN 0 AND 1),"
+                    "origin TEXT NOT NULL DEFAULT 'explicit',"
+                    "agent_id TEXT NOT NULL DEFAULT 'hera',"
+                    "valid_from TEXT NOT NULL DEFAULT (datetime('now')),"
+                    "valid_to TEXT,"
+                    "created_at TEXT NOT NULL DEFAULT (datetime('now')),"
+                    "updated_at TEXT NOT NULL DEFAULT (datetime('now')),"
+                    "CHECK (source_entity_id != target_entity_id))"
+                )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_relations_source "
+                "ON relations(source_entity_id, valid_to)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_relations_target "
+                "ON relations(target_entity_id, valid_to)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_relations_agent "
+                "ON relations(agent_id, valid_to)"
+            )
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_relations_current "
+                "ON relations(source_entity_id, target_entity_id, relation_type, agent_id) "
+                "WHERE valid_to IS NULL"
             )
             version = conn.execute(
                 "SELECT value FROM meta WHERE key = 'schema_version'"
@@ -569,6 +717,375 @@ class MemoryStore:
                 (entity_id, attribute, value, source, confidence),
             )
             return cur.lastrowid, True
+
+    # -- relations (graph memory) ---------------------------------------------
+
+    def _entity_id(self, entity: str | int) -> int | None:
+        """Resolve an id, name or alias to a canonical entity id."""
+        if isinstance(entity, int):
+            row = self.conn.execute(
+                "SELECT id FROM entities WHERE id = ?", (entity,)
+            ).fetchone()
+            return row["id"] if row else None
+        name = str(entity or "").strip()
+        return self.resolve(name) if name else None
+
+    @staticmethod
+    def _relation_row(row: sqlite3.Row) -> dict:
+        return {
+            "id": row["id"],
+            "source_entity_id": row["source_entity_id"],
+            "target_entity_id": row["target_entity_id"],
+            "source": row["source_name"],
+            "target": row["target_name"],
+            "relation_type": row["relation_type"],
+            "attributes": _relation_attributes(row["attributes"]),
+            "confidence": row["confidence"],
+            "origin": row["origin"],
+            "agent_id": row["agent_id"],
+            "valid_from": row["valid_from"],
+            "valid_to": row["valid_to"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "retired": row["valid_to"] is not None,
+        }
+
+    def add_relation(
+        self,
+        source_entity: str | int,
+        target_entity: str | int,
+        relation_type: str,
+        *,
+        attributes: Mapping[str, object] | None = None,
+        confidence: float = 1.0,
+        origin: str = "explicit",
+        agent_id: str = "hera",
+    ) -> tuple[int, bool]:
+        """Record one current edge, deduplicating equal claims.
+
+        Returns ``(id, changed)``. Confidence precedence mirrors facts: a weaker
+        incoming claim is ignored, a stronger one retires the current edge (the
+        history stays queryable through ``valid_to``), and an equal-confidence
+        claim with different attributes keeps the first-written edge. Entities
+        must already exist; this method never invents a node.
+        """
+        source_id = self._entity_id(source_entity)
+        if source_id is None:
+            raise KeyError(source_entity)
+        target_id = self._entity_id(target_entity)
+        if target_id is None:
+            raise KeyError(target_entity)
+        if source_id == target_id:
+            raise ValueError("a relation needs two different entities")
+        relation_type = _normalize_relation_type(relation_type)
+        payload = _normalize_relation_attributes(attributes)
+        confidence = float(confidence)
+        if not math.isfinite(confidence):
+            raise ValueError("confidence must be a finite number")
+        confidence = max(0.0, min(1.0, confidence))
+        origin = " ".join(str(origin or "explicit").split())[:64] or "explicit"
+        agent_id = " ".join(str(agent_id or "hera").split())[:64].lower() or "hera"
+        with self._write() as conn:
+            row = conn.execute(
+                "SELECT id, attributes, confidence FROM relations "
+                "WHERE source_entity_id = ? AND target_entity_id = ? "
+                "AND relation_type = ? AND agent_id = ? AND valid_to IS NULL",
+                (source_id, target_id, relation_type, agent_id),
+            ).fetchone()
+            if row is not None:
+                if row["attributes"] == payload:
+                    if confidence <= row["confidence"]:
+                        return row["id"], False
+                    conn.execute(
+                        "UPDATE relations SET confidence = ?, origin = ?, "
+                        "updated_at = datetime('now') WHERE id = ?",
+                        (confidence, origin, row["id"]),
+                    )
+                    return row["id"], True
+                if row["confidence"] >= confidence:
+                    return row["id"], False
+                conn.execute(
+                    "UPDATE relations SET valid_to = datetime('now'), "
+                    "updated_at = datetime('now') WHERE id = ?",
+                    (row["id"],),
+                )
+            cur = conn.execute(
+                "INSERT INTO relations (source_entity_id, target_entity_id, "
+                "relation_type, attributes, confidence, origin, agent_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    source_id,
+                    target_id,
+                    relation_type,
+                    payload,
+                    confidence,
+                    origin,
+                    agent_id,
+                ),
+            )
+            return cur.lastrowid, True
+
+    def retire_relation(self, relation_id: int, *, agent_id: str | None = None) -> bool:
+        """Retire the current edge instead of deleting its history."""
+        sql = (
+            "UPDATE relations SET valid_to = datetime('now'), "
+            "updated_at = datetime('now') WHERE id = ? AND valid_to IS NULL"
+        )
+        params: list[object] = [relation_id]
+        if agent_id:
+            sql += " AND agent_id = ?"
+            params.append(" ".join(str(agent_id).split())[:64].lower())
+        with self._write() as conn:
+            return conn.execute(sql, params).rowcount > 0
+
+    def delete_relation(self, relation_id: int, *, agent_id: str | None = None) -> bool:
+        """Forget one edge outright (owner request), history included."""
+        sql = "DELETE FROM relations WHERE id = ?"
+        params: list[object] = [relation_id]
+        if agent_id:
+            sql += " AND agent_id = ?"
+            params.append(" ".join(str(agent_id).split())[:64].lower())
+        with self._write() as conn:
+            return conn.execute(sql, params).rowcount > 0
+
+    def get_relation(self, relation_id: int) -> dict | None:
+        row = self.conn.execute(
+            f"{_RELATION_SELECT} WHERE r.id = ?", (relation_id,)
+        ).fetchone()
+        return self._relation_row(row) if row else None
+
+    def relations_list(
+        self,
+        *,
+        entity: str | int | None = None,
+        direction: str = "both",
+        relation_type: str | None = None,
+        agent_id: str | None = None,
+        include_retired: bool = False,
+        min_confidence: float = 0.0,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        """List edges in one direction, newest and strongest first.
+
+        Every filter and the page size are bounded; an unknown entity yields an
+        empty list rather than an error. ``agent_id`` scopes the graph exactly
+        like journal recall: another agent's edges are never returned.
+        """
+        if direction not in {"out", "in", "both"}:
+            raise ValueError("direction must be out, in or both")
+        limit = max(1, min(int(limit), RELATION_LIMIT_MAX))
+        offset = max(0, int(offset))
+        clauses: list[str] = []
+        params: list[object] = []
+        if not include_retired:
+            clauses.append("r.valid_to IS NULL")
+        if relation_type:
+            clauses.append("r.relation_type = ?")
+            params.append(_normalize_relation_type(relation_type))
+        if agent_id:
+            clauses.append("r.agent_id = ?")
+            params.append(" ".join(str(agent_id).split())[:64].lower())
+        min_confidence = max(0.0, min(1.0, float(min_confidence)))
+        if min_confidence > 0:
+            clauses.append("r.confidence >= ?")
+            params.append(min_confidence)
+        if entity is not None:
+            entity_id = self._entity_id(entity)
+            if entity_id is None:
+                return []
+            if direction == "out":
+                clauses.append("r.source_entity_id = ?")
+                params.append(entity_id)
+            elif direction == "in":
+                clauses.append("r.target_entity_id = ?")
+                params.append(entity_id)
+            else:
+                clauses.append(
+                    "(r.source_entity_id = ? OR r.target_entity_id = ?)"
+                )
+                params.extend([entity_id, entity_id])
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"{_RELATION_SELECT}{where} "
+            "ORDER BY (r.valid_to IS NOT NULL) ASC, r.confidence DESC, r.id DESC "
+            "LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        ).fetchall()
+        return [self._relation_row(row) for row in rows]
+
+    @staticmethod
+    def format_relation(relation: dict) -> str:
+        details = relation.get("attributes") or {}
+        suffix = ""
+        if details:
+            suffix = " [" + ", ".join(
+                f"{key}={value}" for key, value in sorted(details.items())
+            ) + "]"
+        confidence = float(relation.get("confidence") or 0.0)
+        line = (
+            f"{relation['source']} —{relation['relation_type']}→ "
+            f"{relation['target']} (confidence {confidence:.2f}, "
+            f"{relation['origin']}){suffix}"
+        )
+        return line[:300] + ("…" if len(line) > 300 else "")
+
+    def graph_recall(
+        self,
+        question: str,
+        *,
+        agent_id: str | None = None,
+        limit: int = 2,
+        min_confidence: float = 0.3,
+    ) -> list[str]:
+        """Stored edges whose endpoint name or alias matches the question.
+
+        This is a lexical lookup over rows that already exist: no transitive
+        expansion, no inference, and no generated claim. It is bounded by
+        ``RELATION_LIMIT_MAX`` and returns rendered lines ready for a prompt.
+        """
+        limit = max(1, min(int(limit), 5))
+        tokens = _relation_tokens(question)
+        if not tokens:
+            return []
+        scope = None
+        if agent_id:
+            scope = " ".join(str(agent_id).split())[:64].lower()
+        rows = self.relations_list(
+            agent_id=scope,
+            min_confidence=min_confidence,
+            limit=RELATION_LIMIT_MAX,
+        )
+        if not rows:
+            return []
+        entity_ids = {
+            row["source_entity_id"] for row in rows
+        } | {row["target_entity_id"] for row in rows}
+        placeholders = ",".join("?" for _ in entity_ids)
+        alias_rows = self.conn.execute(
+            f"SELECT entity_id, alias FROM aliases "
+            f"WHERE entity_id IN ({placeholders})",
+            list(entity_ids),
+        ).fetchall()
+        aliases: dict[int, list[str]] = {}
+        for row in alias_rows:
+            aliases.setdefault(row["entity_id"], []).append(row["alias"])
+        scored: list[tuple[int, float, int, dict]] = []
+        for row in rows:
+            names = [row["source"], row["target"]]
+            names.extend(aliases.get(row["source_entity_id"], ()))
+            names.extend(aliases.get(row["target_entity_id"], ()))
+            name_tokens: set[str] = set()
+            for name in names:
+                name_tokens |= _relation_tokens(name)
+            # The relation type is part of the stored claim ("sister_of"), so a
+            # question about "my sister" can match the edge without inference.
+            name_tokens |= _relation_tokens(row["relation_type"])
+            overlap = tokens & name_tokens
+            if not overlap:
+                continue
+            scored.append((len(overlap), row["confidence"], row["id"], row))
+        scored.sort(key=lambda item: (-item[0], -item[1], -item[2]))
+        return [self.format_relation(row) for _, _, _, row in scored[:limit]]
+
+    def relations_compact(
+        self,
+        *,
+        retired_keep_days: int = RELATION_RETIRED_KEEP_DAYS,
+        stale_confidence: float | None = None,
+        stale_days: int = 180,
+        agent_ids: Collection[str] | None = None,
+        limit: int = RELATION_LIMIT_MAX,
+        dry_run: bool = True,
+    ) -> dict:
+        """Bound the graph: purge old retired edges, optionally retire stale ones.
+
+        Current explicit edges are never touched. Stale retirement is opt-in via
+        ``stale_confidence`` and only applies to non-explicit origins, so a
+        nightly guess ages out while the owner's own claims do not.
+        """
+        limit = max(0, min(int(limit), RELATION_LIMIT_MAX))
+        keep_days = max(0, int(retired_keep_days))
+        threshold = None
+        if stale_confidence is not None:
+            threshold = max(0.0, min(1.0, float(stale_confidence)))
+        agents = sorted(
+            {
+                " ".join(str(agent).split())[:64].lower()
+                for agent in (agent_ids or ())
+                if str(agent).strip()
+            }
+        )
+        agent_clause = ""
+        agent_params: list[object] = []
+        if agents:
+            placeholders = ",".join("?" for _ in agents)
+            agent_clause = f" AND agent_id IN ({placeholders})"
+            agent_params = list(agents)
+
+        def candidates(conn: sqlite3.Connection) -> tuple[list[int], list[int]]:
+            if limit == 0:
+                return [], []
+            retired = [
+                row["id"]
+                for row in conn.execute(
+                    "SELECT id FROM relations WHERE valid_to IS NOT NULL "
+                    "AND valid_to < datetime('now', ?)" + agent_clause +
+                    " ORDER BY valid_to LIMIT ?",
+                    [f"-{keep_days} days", *agent_params, limit],
+                ).fetchall()
+            ]
+            stale: list[int] = []
+            remaining = limit - len(retired)
+            if threshold is not None and remaining > 0:
+                stale = [
+                    row["id"]
+                    for row in conn.execute(
+                        "SELECT id FROM relations WHERE valid_to IS NULL "
+                        "AND origin != 'explicit' AND confidence < ? "
+                        "AND created_at < datetime('now', ?)" + agent_clause +
+                        " ORDER BY id LIMIT ?",
+                        [
+                            threshold,
+                            f"-{max(1, int(stale_days))} days",
+                            *agent_params,
+                            remaining,
+                        ],
+                    ).fetchall()
+                ]
+            return retired, stale
+
+        result = {
+            "retired": 0,
+            "deleted": 0,
+            "dry_run": dry_run,
+            "retired_keep_days": keep_days,
+            "stale_confidence": threshold,
+            "stale_days": max(1, int(stale_days)),
+            "agent_ids": agents or None,
+        }
+        if dry_run:
+            retired, stale = candidates(self.conn)
+            result["retired"] = len(stale)
+            result["deleted"] = len(retired)
+            return result
+        with self._write() as conn:
+            retired, stale = candidates(conn)
+            if retired:
+                placeholders = ",".join("?" for _ in retired)
+                conn.execute(
+                    f"DELETE FROM relations WHERE id IN ({placeholders})", retired
+                )
+            if stale:
+                placeholders = ",".join("?" for _ in stale)
+                conn.execute(
+                    f"UPDATE relations SET valid_to = datetime('now'), "
+                    f"updated_at = datetime('now') WHERE id IN ({placeholders})",
+                    stale,
+                )
+            result["retired"] = len(stale)
+            result["deleted"] = len(retired)
+            return result
 
     def ensure_entity(self, name: str, kind: str = "person") -> int:
         """Return the canonical id for a name, creating the entity if absent."""
@@ -1079,10 +1596,28 @@ class MemoryStore:
             "SELECT id, agent, prompt, alt, mime_type, bytes, created_at "
             "FROM media ORDER BY id"
         ).fetchall()
+        relation_placeholders = ",".join("?" for _ in scratch) or "''"
+        relations = self.conn.execute(
+            f"""
+            SELECT r.id, s.name AS source, t.name AS target, r.relation_type,
+                   r.attributes, r.confidence, r.origin, r.agent_id,
+                   r.valid_from, r.valid_to, r.created_at, r.updated_at
+            FROM relations r
+            JOIN entities s ON s.id = r.source_entity_id
+            JOIN entities t ON t.id = r.target_entity_id
+            WHERE r.agent_id NOT IN ({relation_placeholders})
+            ORDER BY r.id LIMIT ?
+            """,
+            [*scratch, RELATION_EXPORT_LIMIT],
+        ).fetchall()
         data: dict = {
             "exported_at": datetime.now(UTC).isoformat(),
             "facts": [dict(row) for row in facts],
             "aliases": [dict(row) for row in aliases],
+            "relations": [
+                {**dict(row), "attributes": _relation_attributes(row["attributes"])}
+                for row in relations
+            ],
             "journal": [dict(row) for row in reversed(journal)],
             "documents": self.document_list(limit=500),
             "commitments": [dict(row) for row in commitments],
@@ -1268,12 +1803,32 @@ class MemoryStore:
             for row in rows
         ]
 
-    def recall(self, question: str, limit: int = 2, agent_id: str | None = None) -> list[str]:
-        """Compatibility wrapper for dated keyword recall."""
-        return [
+    def recall(
+        self,
+        question: str,
+        limit: int = 2,
+        agent_id: str | None = None,
+        *,
+        include_relations: bool = True,
+    ) -> list[str]:
+        """Dated keyword recall, plus stored relations when they match.
+
+        The relation lines come from ``graph_recall`` and are exact stored
+        edges, so a turn can mention who or what is connected without the model
+        inventing a graph. Journal hits keep their old order and count; edges
+        are appended, never substituted.
+        """
+        if limit <= 0:
+            return []
+        hits = [
             self.format_recall(candidate)
             for candidate in self.fts_candidates(question, agent_id=agent_id, limit=limit * 8)[:limit]
         ]
+        if include_relations:
+            for line in self.graph_recall(question, agent_id=agent_id, limit=limit):
+                if line not in hits:
+                    hits.append(line)
+        return hits
 
     # -- semantic recall -------------------------------------------------------
 

@@ -70,6 +70,7 @@ cd app && npm run build
 | 54 | Voice doubled/echoed across tabs, avatar WebViews and playback tails | One playback owner per client/engine, silent avatar views, pre-synthesis mute, unique temp files and replay dedupe | `app/tests/*`; `mobile/test/speech_ownership_test.dart`; backend speech tests | pass (code); physical acoustic acceptance pending |
 | 55 | First voice/audio start waited for warmup and a full sentence | Immediate Piper warmup, early first-clause synthesis and a faster measured NanoGPT voice model | `test_speech.py`; `app/tests/speech-text.test.ts`; live VM/browser smoke | pass; 1.591s text TTFT and exactly-once synthesis observed |
 | 56 | Document retrieval was lexical only | Hybrid FTS5 + local vector retrieval with agent scope and safe fallback | `test_document_embeddings.py` | pass |
+| 57 | Memory had no relationship graph | Local transactional graph memory with confidence, provenance, owner APIs and bounded lexical recall | `test_relations.py` | pass |
 
 ## Validation snapshot
 
