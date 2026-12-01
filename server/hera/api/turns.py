@@ -23,7 +23,12 @@ from pydantic import BaseModel, Field
 
 from hera.agents import get as get_agent
 from hera.behavior import director
-from hera.classify import detect_mode, detect_reasoning, requested_selfie_outfit
+from hera.classify import (
+    detect_mode,
+    detect_reasoning,
+    requested_browser_open,
+    requested_selfie_outfit,
+)
 from hera.events import Event, EventType, bus
 from hera.explicit_memory import remember_explicit
 from hera.lanes import build as build_lane
@@ -295,6 +300,11 @@ async def _run(
         if selfie_outfit is not None
         else None
     )
+    browser_url = requested_browser_open(body.text)
+    if forced_tool_call is None and browser_url is not None:
+        # An explicit URL plus an "open" verb is deterministic: the browser
+        # should actually open it instead of the model narrating that it did.
+        forced_tool_call = {"tool": "browser.open", "args": {"url": browser_url}}
     previous_session = (
         memory.previous_session_context(body.session_id) if body.agent == "hera" else None
     )

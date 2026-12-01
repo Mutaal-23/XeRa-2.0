@@ -247,10 +247,11 @@ def test_a_turn_can_call_a_tool_and_answer_with_the_result() -> None:
         for event_type, payload in emitted
         if event_type == "turn.token"
     )
-    assert answer == "Read 3 messages."
+    assert answer == "Read 4 messages."
     # The tool-call JSON is not what she finally says.
     assert "code.read" not in answer
-    # And the tool result really reached the model.
+    # The assistant's request and the tool result are both in the transcript.
+    assert provider.last_messages[-2].role == "assistant"
     assert "Tool `code.read` result" in provider.last_messages[-1].content
 
 

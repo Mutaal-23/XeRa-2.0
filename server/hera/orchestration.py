@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -30,6 +31,13 @@ from hera.tools import all_tools, run_tool
 
 Emit = Callable[[str, dict], Awaitable[None]]
 log = logging.getLogger("hera.orchestration")
+
+# Native tool-call tag used by several small models. The closing tag is
+# optional so a truncated stream is still recognisable.
+_NATIVE_CALL = re.compile(
+    r"<\|tool_call>\s*call:\s*([A-Za-z0-9_.\-]+)\s*(\{.*?\}|\(.*?\))?\s*(?:<tool_call\|>|\Z)",
+    re.DOTALL,
+)
 
 # Privacy scope determines what context may be injected.
 _FULL = "full"   # facts + recall
@@ -103,6 +111,10 @@ def tool_system_block() -> str:
         "You can act on the XeRa project through the tools below. When you want",
         "to use one, output exactly one JSON object and nothing else, then wait",
         'for the result: {"tool": "code.read", "args": {"path": "README.md"}}',
+        "",
+        'Always include the "args" object. Every argument listed as required',
+        "must be present, copied exactly from the user's request; a call without",
+        "them is rejected.",
         "",
         "Tools:",
     ]
@@ -369,8 +381,9 @@ async def run_turn(
                         chunks.append(delta)
                         prefix = "".join(chunks).lstrip()
                         # A tool call is control data, not dialogue. Buffer a JSON
-                        # prefix so raw tool syntax never flashes in the chat.
-                        if prefix and not prefix.startswith("{"):
+                        # object or a native <|tool_call> tag so raw tool syntax
+                        # never flashes in the chat.
+                        if prefix and not prefix.startswith(("{", "<", "```")):
                             streamed = True
                             await emit("turn.token", {"text": delta})
                 except Exception:
@@ -440,11 +453,29 @@ async def run_turn(
                 )
                 break
             if result.get("status") != "ok":
+                error_text = str(result.get("error"))
+                # A malformed call is recoverable: show the model its own
+                # mistake and let it retry inside the same turn instead of
+                # ending on "missing argument".
+                if rounds <= max_tool_rounds and (
+                    "missing required argument" in error_text
+                    or "must be an object" in error_text
+                ):
+                    messages.append(Message("assistant", answer))
+                    messages.append(
+                        Message(
+                            "user",
+                            f"The `{name}` call was rejected: {error_text}. "
+                            "Call it again with every required argument, or answer "
+                            "without a tool.",
+                        )
+                    )
+                    continue
                 await emit(
                     EventType.ERROR,
-                    {"tool": name, "message": f"The `{name}` tool errored: {result.get('error')}"},
+                    {"tool": name, "message": f"The `{name}` tool errored: {error_text}"},
                 )
-                answer = f"The `{name}` tool errored: {result.get('error')}"
+                answer = f"The `{name}` tool errored: {error_text}"
                 break
             media = result.get("media")
             if media:
@@ -461,6 +492,9 @@ async def run_turn(
             summary = _summarize_tool_result(result)
             await emit(EventType.TURN_STATUS, {"stage": "thinking", "label": "Thinking…"})
             await emit(EventType.TOOL_RAN, {"tool": name, "result": summary})
+            # The tool request must stay in the transcript: a result with no
+            # preceding assistant turn makes small models answer with nothing.
+            messages.append(Message("assistant", answer))
             messages.append(
                 Message("user", f"Tool `{name}` result:\n{summary}")
             )
@@ -496,13 +530,27 @@ async def run_turn(
 
 
 def _parse_tool_call(answer: str) -> dict | None:
-    """Return the tool invocation if the whole answer is one JSON tool call."""
+    """Return the tool invocation if the whole answer is one tool call.
+
+    Smaller models do not always emit the requested JSON. The same intent is
+    accepted from the three shapes seen in practice: the documented JSON
+    object, that object inside a ```json fence, and a native call tag such as
+    ``<|tool_call>call:browser.tabs{}<tool_call|>``.
+    """
     text = answer.strip()
-    if not (text.startswith("{") and text.endswith("}")):
-        return None
-    try:
-        data = json.loads(text)
-    except (ValueError, TypeError):
+    if text.startswith("```"):
+        text = text.strip("`").strip()
+        if text.lower().startswith("json"):
+            text = text[4:].strip()
+    native = _NATIVE_CALL.search(answer)
+    if native is not None:
+        data: object = {"tool": native.group(1), "args": _coerce_args(native.group(2))}
+    elif text.startswith("{") and text.endswith("}"):
+        try:
+            data = json.loads(text)
+        except (ValueError, TypeError):
+            return None
+    else:
         return None
     if not isinstance(data, dict):
         return None
@@ -510,7 +558,49 @@ def _parse_tool_call(answer: str) -> dict | None:
         return None
     if not isinstance(data.get("args"), dict):
         data["args"] = {}
+    data["tool"] = _resolve_tool_name(data["tool"])
     return data
+
+
+def _coerce_args(raw: str) -> dict:
+    """Best-effort argument object from a native call's payload."""
+    text = raw.strip()
+    if text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _resolve_tool_name(name: str) -> str:
+    """Map a guessed name back to a registered tool, or keep it unchanged.
+
+    A small model sometimes appends an operation word (``browser.tabs.list``).
+    Only exact registry matches are accepted, trimming at most one trailing
+    segment so an unknown name still fails loudly at run time.
+    """
+    from hera.tools import get
+
+    def registered(name: str) -> bool:
+        try:
+            get(name)
+        except KeyError:
+            return False
+        return True
+
+    candidate = name.strip()
+    if registered(candidate):
+        return candidate
+    if "." in candidate:
+        trimmed = candidate.rsplit(".", 1)[0]
+        if registered(trimmed):
+            return trimmed
+    return candidate
+
 
 
 def _summarize_tool_result(result: dict) -> str:

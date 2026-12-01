@@ -65,6 +65,23 @@ profile or any paid automation service.
 - The `websockets` client (pinned in `server/constraints.txt`) is the only new
   dependency; it is needed for the CDP WebSocket.
 
+### Reliable tool use with small models
+
+The voice lane is a small, fast model, so three guards keep browser work honest:
+
+1. **Deterministic open.** A message containing an explicit `http(s)` URL plus
+   an open verb ("open", "go to", "visit", "navigate", "pull up") becomes a
+   `browser.open` call without asking the model. It still stops at the approval
+   prompt, so the owner always sees the destination first.
+2. **Native call tags are parsed.** Besides the documented
+   `{"tool": …, "args": {…}}` JSON, `<|tool_call>call:name{…}<tool_call|>` is
+   accepted, and a guessed operation suffix (`browser.tabs.list`) resolves to
+   the registered tool.
+3. **Malformed calls are retried, not fatal.** A `missing required argument`
+   rejection is fed back to the model inside the same turn; the assistant turn
+   that requested the tool is kept in the transcript so the follow-up answer is
+   never silently empty.
+
 ## Local skills
 
 `config/skills.yaml` defines owner-written skills. A skill is data, not code:

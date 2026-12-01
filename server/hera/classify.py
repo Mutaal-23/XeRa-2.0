@@ -42,6 +42,9 @@ _TOOL_HINTS = [
     "read this link", "open this url", "latest news", "latest version",
     "current price", "weather", "who won", "http://", "https://",
     "workspace", "launch my", "open my workspace",
+    "browser", "my tabs", "open tabs", "tab open", "in chrome", "my chrome",
+    "my device", "my desktop", "click on", "click the button", "type into",
+    "fill in the form", "open a tab", "new tab",
     "not hearing", "can't hear", "cant hear", "voice service", "piper service",
     "server status", "check status", "audio engine",
 ]
@@ -100,3 +103,24 @@ def requested_selfie_outfit(text: str) -> str | None:
 def needs_tool_context(text: str) -> bool:
     """Whether a conversational turn should see the tool registry."""
     return requested_selfie_outfit(text) is not None or _contains_any(text, _TOOL_HINTS)
+
+
+_URL = re.compile(r"https?://[^\s<>\"'`]+")
+_OPEN_HINTS = (
+    "open", "go to", "goto", "visit", "load", "navigate", "pull up", "bring up",
+)
+
+
+def requested_browser_open(text: str) -> str | None:
+    """Return an explicit URL the owner asked to open, if any.
+
+    Only an explicit http(s) URL counts: guessing a destination from a site
+    name would put the wrong page in the owner's browser.
+    """
+    match = _URL.search(text)
+    if match is None:
+        return None
+    low = text.lower()
+    if not any(hint in low for hint in _OPEN_HINTS):
+        return None
+    return match.group(0).rstrip(".,);:")

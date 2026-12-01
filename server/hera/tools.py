@@ -749,7 +749,12 @@ def register_builtin() -> None:
             rows = await browser_mod.tabs_async()
         except browser_mod.BrowserError as exc:
             return browser_error(exc)
-        return {"tabs": rows, "text": f"{len(rows)} browser tab(s)"}
+        if not rows:
+            return {"tabs": rows, "text": "No browser tabs are open."}
+        listing = "\n".join(
+            f"- {row['title'] or '(untitled)'} — {row['url']}" for row in rows[:20]
+        )
+        return {"tabs": rows, "text": f"{len(rows)} browser tab(s):\n{listing}"}
 
     async def browser_open(args: dict) -> dict:
         from hera import browser as browser_mod
