@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  closeSession,
   createSession,
+  forgetChat,
   getAuthStatus,
   getAvatar,
   getHealth,
@@ -28,15 +30,14 @@ import { acquirePlaybackLease } from "./lib/playbackLease";
 import { unspokenSentences } from "./lib/spokenText";
 import { useTimeline } from "./lib/useTimeline";
 import { ChatPanel, type Companion, type ChatHandle } from "./components/ChatPanel";
+import { ChatsDrawer } from "./components/ChatsDrawer";
 import { Drawer } from "./components/Drawer";
 import { IconRail, type Section } from "./components/IconRail";
 import { LoginScreen } from "./components/LoginScreen";
 import { Presence } from "./components/Presence";
 import {
   AgentsPanel,
-  MemoryPanel,
   SettingsPanel,
-  ThinkingPanel,
   ToolsPanel,
   VoicePanel,
   WorkspacesPanel,
@@ -85,9 +86,7 @@ function readZoom(): number {
   }
 }
 
-const TITLES: Record<Exclude<Section, "chat">, string> = {
-  memory: "Memory",
-  thinking: "Thinking & routing",
+const TITLES: Record<Exclude<Section, "home" | "chats">, string> = {
   agents: "Agents",
   voice: "Voice",
   tools: "Tools & approvals",
@@ -95,14 +94,12 @@ const TITLES: Record<Exclude<Section, "chat">, string> = {
   settings: "Settings",
 };
 
-const SUBTITLES: Record<Exclude<Section, "chat">, string> = {
-  memory: "What she knows and remembers",
-  thinking: "Two minds: brain and voice",
+const SUBTITLES: Record<Exclude<Section, "home" | "chats">, string> = {
   agents: "Hera, Xeno and the interns",
   voice: "Local speech, on this machine",
   tools: "Everything acts through a permission gate",
   workspaces: "Open the apps and folders you use together",
-  settings: "Service and appearance",
+  settings: "Preferences and the emergency stop",
 };
 
 export function App() {
@@ -110,8 +107,8 @@ export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [chats, setChats] = useState<ChatSession[]>([]);
   const [search, setSearch] = useState("");
-  const [chatsOpen, setChatsOpen] = useState(false);
-  const [open, setOpen] = useState<Exclude<Section, "chat"> | null>(null);
+  const [active, setActive] = useState<Section>("chats");
+  const [panel, setPanel] = useState<Section | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">(readTheme);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
@@ -150,9 +147,6 @@ export function App() {
   );
 
   const chatRef = useRef<ChatHandle | null>(null);
-  const chatsToggleRef = useRef<HTMLButtonElement | null>(null);
-  const chatsAsideRef = useRef<HTMLElement | null>(null);
-  const chatsWasOpen = useRef(false);
   const authBlocked = useRef(false);
 
   useEffect(() => {
@@ -174,7 +168,7 @@ export function App() {
       if (authStatus?.required && !authStatus.authenticated) {
         setSession(null);
         setChats([]);
-        setOpen(null);
+        setPanel(null);
         setHealth(null);
         setOffline(false);
         return;
@@ -201,34 +195,34 @@ export function App() {
       if (cancelled) return;
 
       const savedSession = REQUESTED_SESSION || serverLast || localStorage.getItem("xera-active-session");
-      let active: SessionInfo | null = null;
+      let activeSession: SessionInfo | null = null;
       if (savedSession) {
         if (!status) {
           // Cold offline start: keep the saved chat so its cached transcript
           // renders instead of an empty greeting.
-          active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
+          activeSession = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
         } else {
           try {
             const history = await getHistory(savedSession, CLIENT);
             if (!REQUESTED_SESSION && !serverLast && history.messages.length === 0) {
-              active = await createSession(CLIENT);
+              activeSession = await createSession(CLIENT);
             } else {
-              active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
+              activeSession = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
             }
           } catch {
             try {
-              active = await createSession(CLIENT);
+              activeSession = await createSession(CLIENT);
             } catch {
               // Creating failed too; keep the saved id so the cache still shows.
-              active = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
+              activeSession = { session_id: savedSession, created_at: "", client: CLIENT, runtime: "none" };
             }
           }
         }
       } else if (status) {
         try {
-          active = await createSession(CLIENT);
+          activeSession = await createSession(CLIENT);
         } catch {
-          active = null;
+          activeSession = null;
         }
       }
       // A 401 during boot (an expired cookie) already sent us to the token
@@ -240,12 +234,12 @@ export function App() {
         if (avatarInfo) setVrmUrl(avatarInfo.url);
         void getVoices().then(({ voices: options }) => setVoices(options)).catch(() => undefined);
       }
-      setSession(active);
-      if (active) setChats([{ id: active.session_id, title: "Current Chat" }]);
+      setSession(activeSession);
+      if (activeSession) setChats([{ id: activeSession.session_id, title: "Current Chat" }]);
 
       // Past conversations live on the server; restore them beside the new one.
-      if (status && active) {
-        const activeId = active.session_id;
+      if (status && activeSession) {
+        const activeId = activeSession.session_id;
         try {
           const { sessions } = await listSessions();
           if (cancelled) return;
@@ -344,7 +338,8 @@ export function App() {
     );
     setSession(null);
     setChats([]);
-    setOpen(null);
+    setPanel(null);
+    setActive("chats");
     setAuthNotice("Your session expired. Sign in again to continue.");
   }, []);
 
@@ -478,40 +473,64 @@ export function App() {
       .catch(() => undefined);
   }, [activeSessionId, agent]);
 
-  // Narrow layouts turn the history list into an overlay drawer: Escape closes
-  // it, and focus moves into the drawer then back to the toggle.
-  useEffect(() => {
-    const wasOpen = chatsWasOpen.current;
-    chatsWasOpen.current = chatsOpen;
-    if (chatsOpen && !wasOpen) chatsAsideRef.current?.focus();
-    else if (!chatsOpen && wasOpen) chatsToggleRef.current?.focus();
-  }, [chatsOpen]);
+  /** Clicking a nav tab is one click: it opens that panel or falls back to chat. */
+  function selectSection(section: Section) {
+    if (section === "home") {
+      setActive("home");
+      setPanel(null);
+      return;
+    }
+    if (section === "chats") {
+      setActive("chats");
+      setPanel((current) => (current === "chats" ? null : "chats"));
+      return;
+    }
+    setActive(section);
+    setPanel(section);
+  }
 
-  useEffect(() => {
-    if (!chatsOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setChatsOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [chatsOpen]);
+  function closePanel() {
+    const next = active === "home" ? "home" : "chats";
+    setPanel(null);
+    setActive(next);
+    window.requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLButtonElement>(`.rail-btn[data-section="${next}"]`)
+        ?.focus();
+    });
+  }
+
+  /** The composer's Chats button toggles the same drawer as the Chats tab. */
+  function toggleChats() {
+    setActive("chats");
+    setPanel((current) => (current === "chats" ? null : "chats"));
+  }
 
   function toggleMuted() {
     setMuted((value) => !value);
   }
 
-  const activeSection: Section = open ?? "chat";
+  /** Stop everything that can still be running, right now. */
+  async function handleKillSwitch() {
+    stopSpeech();
+    await chatRef.current?.killSwitch();
+  }
+
   const visibleChats = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return chats;
     return chats.filter((chat) => chat.title.toLowerCase().includes(query));
   }, [chats, search]);
 
+  const working =
+    timeline.state === "thinking" ||
+    timeline.state === "speaking" ||
+    timeline.turns.some((turn) => !turn.done);
+
   /** Tools & approvals delegates the resume stream to the chat transcript. */
   async function approveFromTools(id: number) {
-    setOpen(null);
+    setActive("chats");
+    setPanel(null);
     await chatRef.current?.resumeApproval(id);
   }
 
@@ -520,10 +539,60 @@ export function App() {
       const created = await createSession(CLIENT);
       setSession(created);
       setChats((prev) => [{ id: created.session_id, title: "New Chat" }, ...prev]);
-      setOpen(null);
-      setChatsOpen(false);
+      setActive("chats");
+      setPanel("chats");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create a chat");
+    }
+  }
+
+  function openChat(id: string) {
+    setSession((current) =>
+      current && current.session_id === id
+        ? current
+        : { session_id: id, created_at: "", client: CLIENT, runtime: "none" },
+    );
+    setActive("chats");
+    setPanel("chats");
+  }
+
+  async function deleteChat(id: string) {
+    const target = chats.find((chat) => chat.id === id);
+    if (!target) return;
+    try {
+      // Forget the stored transcript, then close the live session if one is
+      // still open on the service.
+      await forgetChat(id);
+      await closeSession(id).catch(() => undefined);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the chat");
+      return;
+    }
+    try {
+      localStorage.removeItem(`xera-messages:${id}`);
+      localStorage.removeItem(`xera-draft:${id}`);
+    } catch {
+      // Storage can be disabled.
+    }
+    const remaining = chats.filter((chat) => chat.id !== id);
+    setChats(remaining);
+    if (session?.session_id === id) {
+      if (remaining[0]) {
+        setSession({
+          session_id: remaining[0].id,
+          created_at: "",
+          client: CLIENT,
+          runtime: "none",
+        });
+      } else {
+        try {
+          const created = await createSession(CLIENT);
+          setSession(created);
+          setChats([{ id: created.session_id, title: "New Chat" }]);
+        } catch {
+          setSession(null);
+        }
+      }
     }
   }
 
@@ -571,15 +640,6 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [completedTurns]);
 
-  function refreshHealth() {
-    void getHealth()
-      .then((status) => {
-        setHealth(status);
-        setOffline(false);
-      })
-      .catch(() => setOffline(true));
-  }
-
   /** Sign in, then run the normal boot with the new cookie in place. */
   async function handleLogin(token: string) {
     await login(token);
@@ -613,19 +673,15 @@ export function App() {
     setAuthNotice("You are signed out.");
     setSession(null);
     setChats([]);
-    setOpen(null);
+    setPanel(null);
+    setActive("chats");
     setHealth(null);
   }
 
-  const drawer = useMemo(() => {
-    if (!open) return null;
-    switch (open) {
-      case "memory":
-        return <MemoryPanel />;
-      case "thinking":
-        return <ThinkingPanel health={health} stage={timeline.stage} state={timeline.state} />;
+  const panelContent = useMemo(() => {
+    switch (panel) {
       case "agents":
-        return <AgentsPanel />;
+        return <AgentsPanel agent={agent} working={working} onAgent={switchAgent} />;
       case "voice":
         return (
           <VoicePanel
@@ -634,6 +690,7 @@ export function App() {
             selected={selectedVoices}
             muted={muted}
             onSelect={(next) => setSelectedVoices((current) => ({ ...current, ...next }))}
+            onToggleMuted={toggleMuted}
           />
         );
       case "tools":
@@ -648,17 +705,20 @@ export function App() {
       case "settings":
         return (
           <SettingsPanel
-            health={health}
-            session={session}
             theme={theme}
+            muted={muted}
             auth={auth}
             onToggleTheme={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
-            onRefresh={refreshHealth}
+            onToggleMuted={toggleMuted}
             onLogout={() => void handleLogout()}
+            onKillSwitch={handleKillSwitch}
           />
         );
+      default:
+        return null;
     }
-  }, [open, health, session, theme, auth, timeline.stage, timeline.state, voices, selectedVoices, muted]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panel, agent, working, health, voices, selectedVoices, muted, theme, auth]);
 
   if (!authChecked) {
     return (
@@ -699,98 +759,27 @@ export function App() {
   }
 
   return (
-    <div className={`app ${avatarOnly ? "app-avatar-only" : ""}`}>
-      {!avatarOnly ? (
-        <IconRail
-          active={activeSection}
-          onSelect={(section) => {
-            if (section === "chat") setOpen(null);
-            else setOpen(section);
-          }}
-        />
-      ) : null}
+    <div className={`app ${avatarOnly ? "app-avatar-only" : ""} ${active === "home" ? "app-home" : ""}`}>
+      {!avatarOnly ? <IconRail active={active} onSelect={selectSection} /> : null}
 
       {!avatarOnly ? (
-        <>
-          {chatsOpen ? (
-            <button
-              type="button"
-              className="chats-backdrop"
-              aria-label="Close chat history"
-              onClick={() => setChatsOpen(false)}
-            />
-          ) : null}
-          <aside
-            ref={chatsAsideRef}
-            className={`chats${chatsOpen ? " chats-open" : ""}`}
-            aria-label="Chats"
-            tabIndex={-1}
-          >
-            <div className="chats-head">
-              <h2>Chats</h2>
-              <div className="chats-head-actions">
-                <button type="button" className="icon-btn" onClick={newChat} aria-label="New chat" title="New Chat">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn chats-close"
-                  onClick={() => setChatsOpen(false)}
-                  aria-label="Close chat history"
-                  title="Close"
-                >
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                    <path d="M6 6l12 12M18 6 6 18" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          <label className="search">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-              <circle cx="11" cy="11" r="6.5" />
-              <path d="m16 16 4 4" />
-            </svg>
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search chats…"
-              aria-label="Search chats"
-            />
-          </label>
-          <ul className="chat-list">
-            {visibleChats.map((chat) => (
-              <li key={chat.id}>
-                <button
-                  type="button"
-                  className={`chat-item ${chat.id === session?.session_id ? "chat-item-active" : ""}`}
-                  onClick={() => {
-                    setSession((current) =>
-                      current && current.session_id === chat.id
-                        ? current
-                        : { session_id: chat.id, created_at: "", client: "web", runtime: "none" },
-                    );
-                    setOpen(null);
-                    setChatsOpen(false);
-                  }}
-                >
-                  <svg className="chat-bubble" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H9l-4 3v-3H6.5A2.5 2.5 0 0 1 4 13.5Z" />
-                  </svg>
-                  <span className="chat-text">
-                    <strong>{chat.title}</strong>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button type="button" className="new-chat" onClick={newChat}>
-            <span aria-hidden="true">+</span> New Chat
-          </button>
-        </aside>
-        </>
+        <Presence
+          state={timeline.state}
+          emotion={timeline.emotion}
+          gesture={timeline.gesture}
+          connected={timeline.connected}
+          health={health}
+          vrmUrl={vrmUrl}
+          name={agent === "xeno" ? "Xeno" : "Hera"}
+          agent={agent}
+          voice={activeVoice}
+          sessionId={session?.session_id ?? null}
+          zoom={zoom}
+          muted={muted}
+          onToggleMute={toggleMuted}
+          onZoom={(delta) => setZoom((value) => clampZoom(value + delta))}
+          onExpand={() => setAvatarOnly((value) => !value)}
+        />
       ) : null}
 
       {!avatarOnly ? (
@@ -800,8 +789,7 @@ export function App() {
           session={session}
           agent={agent}
           onAgent={switchAgent}
-          onChats={() => setChatsOpen((value) => !value)}
-          chatsButtonRef={chatsToggleRef}
+          onChats={toggleChats}
           turns={timeline.turns}
           activity={timeline.activity}
           ready={ready}
@@ -829,28 +817,30 @@ export function App() {
         </button>
       ) : null}
 
-      <Presence
-        state={timeline.state}
-        emotion={timeline.emotion}
-        gesture={timeline.gesture}
-        connected={timeline.connected}
-        health={health}
-        vrmUrl={vrmUrl}
-        name={agent === "xeno" ? "Xeno" : "Hera"}
-        agent={agent}
-        voice={activeVoice}
-        sessionId={session?.session_id ?? null}
-        zoom={zoom}
-        muted={muted}
-        onToggleMute={toggleMuted}
-        onZoom={(delta) => setZoom((value) => clampZoom(value + delta))}
-        onExpand={() => setAvatarOnly((value) => !value)}
-      />
-
-      {open ? (
-        <Drawer title={TITLES[open]} subtitle={SUBTITLES[open]} onClose={() => setOpen(null)}>
-          {drawer}
-        </Drawer>
+      {!avatarOnly && panel ? (
+        panel === "chats" ? (
+          <div className="drawer-scrim" role="presentation" onClick={closePanel}>
+            <ChatsDrawer
+              chats={chats}
+              visibleChats={visibleChats}
+              search={search}
+              onSearch={setSearch}
+              activeId={session?.session_id ?? null}
+              onSelect={openChat}
+              onNew={() => void newChat()}
+              onDelete={(id) => void deleteChat(id)}
+              onClose={closePanel}
+            />
+          </div>
+        ) : (
+          <Drawer
+            title={TITLES[panel as Exclude<Section, "home" | "chats">]}
+            subtitle={SUBTITLES[panel as Exclude<Section, "home" | "chats">]}
+            onClose={closePanel}
+          >
+            {panelContent}
+          </Drawer>
+        )
       ) : null}
 
       {offline ? (

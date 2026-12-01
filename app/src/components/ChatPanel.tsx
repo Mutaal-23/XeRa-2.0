@@ -137,6 +137,8 @@ export interface ChatHandle {
   resumeApproval: (id: number) => Promise<void>;
   /** True while a turn stream owns the chat (resolving then would strand it). */
   isBusy: () => boolean;
+  /** Emergency stop: cancel turns, speech and live listening. */
+  killSwitch: () => Promise<void>;
 }
 
 export const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel(
@@ -422,6 +424,7 @@ export const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel(
   useImperativeHandle(ref, () => ({
     resumeApproval: resumeTurn,
     isBusy: () => turnController.current !== null,
+    killSwitch,
   }));
 
   /** Feed a turn-stream event into the shared timeline and track its id. */
@@ -520,6 +523,53 @@ export const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel(
   function interruptTurn() {
     stopSpeech();
     abortTurn();
+  }
+
+  /**
+   * Emergency stop: cancel every live turn, silence speech, close live
+   * listening and hand the microphone back. Safe to call when nothing runs.
+   */
+  async function killSwitch() {
+    stopSpeech();
+    const turnId = activeTurn.current;
+    const controller = turnController.current;
+    turnController.current = null;
+    activeTurn.current = null;
+    controller?.abort();
+
+    const ids = new Set<string>();
+    if (turnId) ids.add(turnId);
+    for (const turn of turns) if (!turn.done) ids.add(turn.id);
+    for (const id of ids) {
+      markTurnStopped(id);
+      void cancelTurn(id).catch(() => undefined);
+    }
+
+    liveQueue.current = [];
+    if (liveSource.current) {
+      liveSource.current.close();
+      liveSource.current = null;
+    }
+    setLive(false);
+
+    if (listeningRef.current) {
+      listeningRef.current = false;
+      setListening(false);
+      void cancelListening().catch(() => undefined);
+    }
+    const recorder = mediaRecorder.current;
+    if (recorder) {
+      // Never let an emergency stop transcribe and send the clip it cuts off.
+      recorder.onstop = null;
+      if (recorder.state !== "inactive") recorder.stop();
+    }
+    mediaChunks.current = [];
+    mediaStream.current?.getTracks().forEach((track) => track.stop());
+    mediaStream.current = null;
+    mediaRecorder.current = null;
+
+    await stopLive().catch(() => undefined);
+    stopSpeech();
   }
 
   /** Live segments are answered one at a time, in the order spoken. */

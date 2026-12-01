@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 interface Props {
   title: string;
@@ -8,6 +8,12 @@ interface Props {
 }
 
 export function Drawer({ title, subtitle, onClose, children }: Props) {
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    panelRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -19,10 +25,12 @@ export function Drawer({ title, subtitle, onClose, children }: Props) {
   return (
     <div className="drawer-scrim" onClick={onClose} role="presentation">
       <aside
-        className="drawer"
+        ref={panelRef}
+        className="drawer-panel"
         role="dialog"
-        aria-modal="true"
+        aria-modal="false"
         aria-label={title}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="drawer-head">

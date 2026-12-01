@@ -232,6 +232,22 @@ export async function closeSession(sessionId: string): Promise<void> {
   if (response.status === 401) notifyUnauthorized();
 }
 
+/**
+ * Delete one conversation's stored messages.
+ *
+ * `DELETE /sessions/{id}` only closes a live session; the transcript lives in
+ * memory, so deleting a chat means forgetting it there. Durable facts and
+ * documents are intentionally kept by the service.
+ */
+export async function forgetChat(sessionId: string): Promise<void> {
+  const response = await fetch(`${BASE}/memory/chats/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+  if (response.status === 401) notifyUnauthorized();
+  // A 404 means there was nothing stored (an empty chat); that is success
+  // from the caller's point of view.
+}
+
 export interface TurnOptions {
   agent?: string;
   mode?: "normal" | "work" | "gentle";

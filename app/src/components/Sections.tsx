@@ -2,27 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import {
   getAgents,
   getApprovals,
-  getHealth,
-  getJournal,
-  getMemoryProfile,
   getTools,
   getWorkspaces,
-  correctFact,
   launchWorkspace,
   resolveApproval,
   synthesizeSpeech,
   type AgentInfo,
   type Approval,
   type AuthStatus,
-  type Fact,
   type Health,
-  type JournalEntry,
-  type SessionInfo,
   type ToolInfo,
   type VoiceOption,
   type WorkspacePreset,
 } from "../lib/api";
-import type { AvatarState } from "../lib/events";
+import type { Companion } from "./ChatPanel";
 import { isPreviewActive, playClip, stopSpeech } from "../lib/speech";
 
 function useLoad<T>(loader: () => Promise<T>) {
@@ -53,197 +46,74 @@ function Empty({ children }: { children: string }) {
   return <p className="muted small">{children}</p>;
 }
 
-export function MemoryPanel() {
-  const profile = useLoad(getMemoryProfile);
-  const journal = useLoad(() => getJournal(25));
-  const [editing, setEditing] = useState<number | null>(null);
-  const [draft, setDraft] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function saveFact(id: number) {
-    const value = draft.trim();
-    if (!value || saving) return;
-    setSaving(true);
-    try {
-      await correctFact(id, value);
-      setEditing(null);
-      profile.reload();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="stack">
-      <section className="block">
-        <div className="block-head">
-          <h3>Known facts</h3>
-          <button type="button" className="ghost-btn" onClick={profile.reload}>
-            Refresh
-          </button>
-        </div>
-        {profile.error ? <Loading error={profile.error} /> : null}
-        {profile.data && profile.data.facts.length === 0 ? (
-          <Empty>No facts yet. She learns them from conversation.</Empty>
-        ) : null}
-        <ul className="rows">
-          {(profile.data?.facts as Fact[] | undefined)?.map((fact) => (
-            <li key={fact.id} className="row">
-              <span className="row-key">{fact.attribute}</span>
-              {editing === fact.id ? (
-                <>
-                  <input
-                    className="fact-edit"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    aria-label={`Correct ${fact.attribute}`}
-                  />
-                  <button
-                    type="button"
-                    className="ghost-btn"
-                    onClick={() => void saveFact(fact.id)}
-                    disabled={saving || !draft.trim()}
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost-btn"
-                    onClick={() => setEditing(null)}
-                    disabled={saving}
-                  >
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="row-value">{fact.value}</span>
-                  <button
-                    type="button"
-                    className="ghost-btn"
-                    onClick={() => {
-                      setEditing(fact.id);
-                      setDraft(fact.value);
-                    }}
-                  >
-                    Edit
-                  </button>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="block">
-        <div className="block-head">
-          <h3>Journal</h3>
-          <button type="button" className="ghost-btn" onClick={journal.reload}>
-            Refresh
-          </button>
-        </div>
-        {journal.error ? <Loading error={journal.error} /> : null}
-        {journal.data && journal.data.entries.length === 0 ? (
-          <Empty>Nothing journalled yet.</Empty>
-        ) : null}
-        <ul className="journal">
-          {(journal.data?.entries as JournalEntry[] | undefined)?.map((entry) => (
-            <li key={entry.id}>
-              <span className="muted small">{entry.agent_id} · {entry.created_at}</span>
-              <p>{entry.entry.slice(0, 240)}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
+interface AgentsProps {
+  agent: Companion;
+  working: boolean;
+  onAgent: (agent: Companion) => void;
 }
 
-interface ThinkingProps {
-  health: Health | null;
-  stage: "thinking" | "speaking" | null;
-  state: AvatarState;
-}
-
-const ROUTES = [
-  ["gentle", "Voice only", "Her own mind, softest tone."],
-  ["normal", "Voice only", "She answers directly in her voice."],
-  ["work", "Brain → Voice", "The brain reasons; the voice renders."],
-  ["complex", "Brain → Voice", "Auto-detected from the message."],
+const FALLBACK_ROSTER = [
+  { name: "Hera", relation: "main agent", role: "chief_of_staff", lane: "hera", model: "—" },
+  { name: "Xeno", relation: "younger brother", role: "technical_specialist", lane: "xeno", model: "—" },
 ];
 
-export function ThinkingPanel({ health, stage, state }: ThinkingProps) {
-  const caps = health?.capabilities;
-  return (
-    <div className="stack">
-      <section className="block">
-        <h3>Current state</h3>
-        <ul className="rows">
-          <li className="row">
-            <span className="row-key">Stage</span>
-            <span className="row-value">{stage ?? state}</span>
-          </li>
-          <li className="row">
-            <span className="row-key">Brain</span>
-            <span className="row-value">{caps?.llm_model ?? "—"}</span>
-          </li>
-          <li className="row">
-            <span className="row-key">Voice</span>
-            <span className="row-value">{caps?.voice_model ?? "—"}</span>
-          </li>
-          <li className="row">
-            <span className="row-key">Brain ready</span>
-            <span className="row-value">{caps?.brain_ready ?? caps?.llm_configured ? "yes" : "no"}</span>
-          </li>
-        </ul>
-      </section>
-
-      <section className="block">
-        <h3>Routing</h3>
-        <p className="muted small">
-          Two minds: the brain reasons and never speaks; the voice renders and never
-          decides facts. Work and complex turns consult the brain first.
-        </p>
-        <ul className="rows">
-          {ROUTES.map(([mode, path, note]) => (
-            <li key={mode} className="row row-tall">
-              <span className="row-key">{mode}</span>
-              <span>
-                <strong>{path}</strong>
-                <span className="muted small"> — {note}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-export function AgentsPanel() {
+export function AgentsPanel({ agent, working, onAgent }: AgentsProps) {
   const { data, error, reload } = useLoad(getAgents);
+  const roster = (data?.agents as AgentInfo[] | undefined) ?? FALLBACK_ROSTER;
+
   return (
     <div className="stack">
-      <div className="block-head">
-        <h3>Roster</h3>
-        <button type="button" className="ghost-btn" onClick={reload}>
-          Refresh
-        </button>
-      </div>
-      {error ? <Loading error={error} /> : null}
-      <ul className="cards">
-        {(data?.agents as AgentInfo[] | undefined)?.map((agent) => (
-          <li key={agent.name} className="agent-card">
-            <div className="agent-avatar">{agent.name.slice(0, 1)}</div>
-            <div>
-              <strong>{agent.name}</strong>
-              <span className="muted small"> · {agent.role}{agent.relation ? ` · ${agent.relation}` : ""}</span>
-              <p className="mono small">{agent.model}</p>
-            </div>
-            <span className="tag">{agent.lane}</span>
-          </li>
-        ))}
-      </ul>
+      <section className="block">
+        <h3>Talk to</h3>
+        <div className="agent-switch">
+          {(["hera", "xeno"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`agent-switch-btn ${agent === id ? "active" : ""}`}
+              onClick={() => onAgent(id)}
+              aria-pressed={agent === id}
+            >
+              <span className={`agent-dot agent-${id}`} aria-hidden="true" />
+              {id === "hera" ? "Hera" : "Xeno"}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="block">
+        <div className="block-head">
+          <h3>Agent tree</h3>
+          <button type="button" className="ghost-btn" onClick={reload}>
+            Refresh
+          </button>
+        </div>
+        {error ? <Loading error={error} /> : null}
+        <ul className="agent-tree">
+          {roster.map((entry) => {
+            const id = entry.name.toLowerCase();
+            const isActive = id === agent;
+            const status = isActive && working ? "working" : isActive ? "active" : "idle";
+            return (
+              <li key={entry.name} className={`tree-node tree-${status}`}>
+                <span className="tree-avatar" aria-hidden="true">{entry.name.slice(0, 1)}</span>
+                <span className="tree-main">
+                  <strong>{entry.name}</strong>
+                  <span className="muted small">
+                    {entry.role.replace(/_/g, " ")}
+                    {entry.relation ? ` · ${entry.relation.replace(/_/g, " ")}` : ""}
+                  </span>
+                </span>
+                <span className={`state-pill state-${status}`}>{status}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="muted small">
+          Active is the companion you are talking to. Working means a reply is in
+          flight. Everyone else is idle.
+        </p>
+      </section>
     </div>
   );
 }
@@ -254,9 +124,17 @@ interface VoiceProps {
   selected: Record<string, string>;
   muted: boolean;
   onSelect: (next: Record<string, string>) => void;
+  onToggleMuted: () => void;
 }
 
-export function VoicePanel({ health, voices, selected, muted, onSelect }: VoiceProps) {
+export function VoicePanel({
+  health,
+  voices,
+  selected,
+  muted,
+  onSelect,
+  onToggleMuted,
+}: VoiceProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const runRef = useRef(0);
@@ -309,7 +187,19 @@ export function VoicePanel({ health, voices, selected, muted, onSelect }: VoiceP
   return (
     <div className="stack">
       <section className="block">
-        <h3>Voice lane</h3>
+        <div className="block-head">
+          <h3>Voice lane</h3>
+          <button
+            type="button"
+            className={`switch ${muted ? "" : "on"}`}
+            role="switch"
+            aria-label="Voice"
+            aria-checked={!muted}
+            onClick={onToggleMuted}
+          >
+            {muted ? "Muted" : "On"}
+          </button>
+        </div>
         <ul className="rows">
           <li className="row">
             <span className="row-key">Renderer</span>
@@ -321,47 +211,61 @@ export function VoicePanel({ health, voices, selected, muted, onSelect }: VoiceP
           </li>
           <li className="row">
             <span className="row-key">Speech</span>
-            <span className="row-value">{caps ? "Piper (local)" : "—"}</span>
+            <span className="row-value">{caps ? "Piper · local" : "—"}</span>
           </li>
         </ul>
       </section>
-      {(["hera", "xeno"] as const).map((agent) => (
-        <section className="block" key={agent}>
-          <h3>{agent === "hera" ? "Hera voices" : "Xeno voices"}</h3>
-          <ul className="rows">
-            {voices.filter((voice) => voice.agent === agent).map((voice) => (
-              <li className="row" key={voice.id}>
-                <span className="row-value">{voice.name}</span>
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  disabled={!voice.available || busy}
-                  onClick={() => void speak(voice.id)}
-                >
-                  Sample
-                </button>
-                <button
-                  type="button"
-                  className={selected[agent] === voice.id ? "primary-btn" : "ghost-btn"}
-                  disabled={!voice.available}
-                  onClick={() => onSelect({ [agent]: voice.id })}
-                >
-                  {selected[agent] === voice.id ? "Selected" : "Use"}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+
+      {(["hera", "xeno"] as const).map((voiceAgent) => {
+        const options = voices.filter((voice) => voice.agent === voiceAgent);
+        return (
+          <section className="block" key={voiceAgent}>
+            <h3>{voiceAgent === "hera" ? "Hera" : "Xeno"}</h3>
+            {options.length === 0 ? (
+              <Empty>No voices configured for this lane.</Empty>
+            ) : (
+              <ul className="rows">
+                {options.map((voice) => {
+                  const isSelected = selected[voiceAgent] === voice.id;
+                  return (
+                    <li className="row" key={voice.id}>
+                      <button
+                        type="button"
+                        className={`voice-pick ${isSelected ? "voice-pick-active" : ""}`}
+                        disabled={!voice.available}
+                        onClick={() => onSelect({ [voiceAgent]: voice.id })}
+                        aria-pressed={isSelected}
+                      >
+                        {voice.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        disabled={!voice.available || busy || muted}
+                        onClick={() => void speak(voice.id)}
+                      >
+                        Sample
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+
       <section className="block">
-        <h3>Test</h3>
-        <p className="muted small">
-          Renders on this machine with Piper. Audio never leaves the device.
-        </p>
-        <button type="button" className="primary-btn" onClick={() => void speak(selected.hera)} disabled={busy}>
+        <button
+          type="button"
+          className="primary-btn"
+          onClick={() => void speak(selected.hera)}
+          disabled={busy || muted}
+        >
           {busy ? "Rendering…" : "Play a sample"}
         </button>
         {note ? <p className="muted small">{note}</p> : null}
+        <p className="muted small">Renders on this machine. Audio never leaves the device.</p>
       </section>
     </div>
   );
@@ -388,19 +292,32 @@ export function WorkspacesPanel() {
   return (
     <div className="stack">
       <section className="block">
-        <h3>Workspaces</h3>
-        <p className="muted small">Presets live in <code>config/workspaces.yaml</code>.</p>
+        <div className="block-head">
+          <h3>Workspaces</h3>
+          <button type="button" className="ghost-btn" onClick={reload}>
+            Reload
+          </button>
+        </div>
         {error ? <Loading error={error} /> : null}
         {data?.workspaces.length === 0 ? (
           <p className="muted small">No presets yet. Add a workspace to the config file, then reload.</p>
         ) : null}
-        <ul className="rows">
+        <div className="workspace-list">
           {data?.workspaces.map((preset) => (
-            <li className="row" key={preset.id}>
-              <span className="row-value">
-                {preset.name}
-                <small className="muted">{preset.cwd}</small>
-              </span>
+            <article
+              className={`workspace-card ${busy === preset.id ? "is-active" : ""}`}
+              key={preset.id}
+            >
+              <div className="workspace-head">
+                <strong>{preset.name}</strong>
+                <span className="tag">{preset.apps.length} apps</span>
+              </div>
+              <p className="mono small workspace-path">{preset.cwd}</p>
+              <div className="tags">
+                {preset.apps.map((app) => (
+                  <span key={app.desktop_id} className="tag">{app.name}</span>
+                ))}
+              </div>
               <button
                 type="button"
                 className="primary-btn"
@@ -409,11 +326,11 @@ export function WorkspacesPanel() {
               >
                 {busy === preset.id ? "Opening…" : "Open"}
               </button>
-            </li>
+            </article>
           ))}
-        </ul>
+        </div>
         {note ? <p className="muted small">{note}</p> : null}
-        <button type="button" className="ghost-btn" onClick={reload}>Reload presets</button>
+        <p className="muted small">Presets live in <code>config/workspaces.yaml</code>.</p>
       </section>
     </div>
   );
@@ -440,6 +357,7 @@ export function ToolsPanel({
   const tools = useLoad(getTools);
   const approvals = useLoad(getApprovals);
   const [note, setNote] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   async function decide(approval: Approval, decision: "approve" | "deny") {
     if (decision === "approve" && canResume && !canResume()) {
@@ -483,7 +401,10 @@ export function ToolsPanel({
           {(approvals.data?.approvals as Approval[] | undefined)?.map((approval) => {
             const expiry = approvalExpiry(approval);
             return (
-              <li key={approval.id} className="row row-tall">
+              <li
+                key={approval.id}
+                className={`row row-tall approval-row ${expiry.expired ? "is-expired" : "is-active"}`}
+              >
                 <span>
                   <strong>{approval.tool}</strong>
                   <span className="muted small"> — {approval.subject}</span>
@@ -519,21 +440,38 @@ export function ToolsPanel({
       <section className="block">
         <h3>Available tools</h3>
         {tools.error ? <Loading error={tools.error} /> : null}
-        <ul className="cards">
-          {(tools.data?.tools as ToolInfo[] | undefined)?.map((tool) => (
-            <li key={tool.name} className="tool-card">
-              <div>
-                <strong>{tool.name}</strong>
-                <p className="muted small">{tool.description}</p>
-              </div>
-              <div className="tags">
-                {tool.permissions.map((permission) => (
-                  <span key={permission} className="tag">{permission}</span>
-                ))}
-                {tool.requires_approval ? <span className="tag tag-warn">approval</span> : null}
-              </div>
-            </li>
-          ))}
+        <ul className="tool-list">
+          {(tools.data?.tools as ToolInfo[] | undefined)?.map((tool) => {
+            const open = expanded === tool.name;
+            return (
+              <li key={tool.name} className={`tool-item ${open ? "is-active" : ""}`}>
+                <button
+                  type="button"
+                  className="tool-item-head"
+                  aria-expanded={open}
+                  onClick={() => setExpanded(open ? null : tool.name)}
+                >
+                  <span className="tool-item-name">
+                    <strong>{tool.name}</strong>
+                    <span className="muted small">{tool.description}</span>
+                  </span>
+                  <span className={`state-pill ${tool.requires_approval ? "state-active" : "state-idle"}`}>
+                    {tool.requires_approval ? "approval" : "free"}
+                  </span>
+                </button>
+                {open ? (
+                  <div className="tool-item-body">
+                    <div className="tags">
+                      {tool.permissions.map((permission) => (
+                        <span key={permission} className="tag">{permission}</span>
+                      ))}
+                      <span className="tag">{tool.reversible ? "reversible" : "not reversible"}</span>
+                    </div>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       </section>
     </div>
@@ -541,50 +479,87 @@ export function ToolsPanel({
 }
 
 interface SettingsProps {
-  health: Health | null;
-  session: SessionInfo | null;
   theme: "dark" | "light";
+  muted: boolean;
   auth: AuthStatus | null;
   onToggleTheme: () => void;
-  onRefresh: () => void;
+  onToggleMuted: () => void;
   onLogout: () => void;
+  onKillSwitch: () => Promise<void> | void;
 }
 
 export function SettingsPanel({
-  health,
-  session,
   theme,
+  muted,
   auth,
   onToggleTheme,
-  onRefresh,
+  onToggleMuted,
   onLogout,
+  onKillSwitch,
 }: SettingsProps) {
-  const caps = health?.capabilities;
+  const [killing, setKilling] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function kill() {
+    if (killing) return;
+    setKilling(true);
+    setNote(null);
+    try {
+      await onKillSwitch();
+      setNote("Stopped all turns, speech and live listening.");
+    } finally {
+      setKilling(false);
+    }
+  }
+
   return (
     <div className="stack">
       <section className="block">
-        <div className="block-head">
-          <h3>Service</h3>
-          <button type="button" className="ghost-btn" onClick={onRefresh}>
-            Refresh
-          </button>
-        </div>
+        <h3>Preferences</h3>
         <ul className="rows">
-          <li className="row"><span className="row-key">Version</span><span className="row-value">{health?.version ?? "—"}</span></li>
-          <li className="row"><span className="row-key">Env</span><span className="row-value">{health?.env ?? "—"}</span></li>
-          <li className="row"><span className="row-key">Mode</span><span className="row-value">{caps?.upstream_configured ? "Shared VM" : "Local"}</span></li>
-          <li className="row"><span className="row-key">Upstream</span><span className="row-value mono">{caps?.upstream_url ?? "—"}</span></li>
-          <li className="row"><span className="row-key">Session</span><span className="row-value mono">{session?.session_id ?? "—"}</span></li>
-          <li className="row"><span className="row-key">Brain</span><span className="row-value">{caps?.upstream_configured ? "VM" : caps?.llm_model ?? "—"}</span></li>
-          <li className="row"><span className="row-key">Voice</span><span className="row-value">{caps?.voice_model ?? "—"}</span></li>
-          <li className="row"><span className="row-key">Lens</span><span className="row-value">{caps?.lens_shared ? "shared key" : "OpenRouter"}</span></li>
+          <li className="row">
+            <span>Light theme</span>
+            <button
+              type="button"
+              className={`switch ${theme === "light" ? "on" : ""}`}
+              role="switch"
+              aria-label="Light theme"
+              aria-checked={theme === "light"}
+              onClick={onToggleTheme}
+            >
+              {theme === "light" ? "On" : "Off"}
+            </button>
+          </li>
+          <li className="row">
+            <span>Voice</span>
+            <button
+              type="button"
+              className={`switch ${muted ? "" : "on"}`}
+              role="switch"
+              aria-label="Voice"
+              aria-checked={!muted}
+              onClick={onToggleMuted}
+            >
+              {muted ? "Muted" : "On"}
+            </button>
+          </li>
         </ul>
-        {caps?.upstream_configured ? (
-          <p className="muted small">
-            Conversations are shared with the VM. Model-invoked screen, camera,
-            workspace and code tools run there; use Local mode for desktop-host actions.
-          </p>
-        ) : null}
+      </section>
+
+      <section className="block">
+        <h3>Emergency</h3>
+        <p className="muted small">
+          Immediately cancels active turns, stops speech and leaves live mode.
+        </p>
+        <button
+          type="button"
+          className="kill-switch"
+          onClick={() => void kill()}
+          disabled={killing}
+        >
+          {killing ? "Stopping…" : "Kill Switch"}
+        </button>
+        {note ? <p className="muted small">{note}</p> : null}
       </section>
 
       <section className="block">
@@ -610,17 +585,6 @@ export function SettingsPanel({
           <p className="muted small">No token is required on this machine.</p>
         )}
       </section>
-
-      <section className="block">
-        <h3>Appearance</h3>
-        <button type="button" className="primary-btn" onClick={onToggleTheme}>
-          Switch to {theme === "dark" ? "light" : "dark"} mode
-        </button>
-      </section>
     </div>
   );
-}
-
-export function useHealth() {
-  return useLoad(getHealth);
 }

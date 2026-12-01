@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 
 export type Section =
-  | "chat"
-  | "memory"
-  | "thinking"
+  | "home"
+  | "chats"
   | "agents"
   | "voice"
   | "tools"
@@ -34,25 +33,18 @@ function Svg({ children }: { children: ReactNode }) {
 }
 
 const ICONS: Record<Section, ReactNode> = {
-  chat: (
+  home: (
+    <Svg>
+      <path d="M4 11.2 12 4l8 7.2" />
+      <path d="M6 10v9a1 1 0 0 0 1 1h3v-6h4v6h3a1 1 0 0 0 1-1v-9" />
+    </Svg>
+  ),
+  chats: (
     <Svg>
       <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H9l-4 3v-3H6.5A2.5 2.5 0 0 1 4 13.5Z" />
       <circle cx="9" cy="10" r=".9" fill="currentColor" stroke="none" />
       <circle cx="12.5" cy="10" r=".9" fill="currentColor" stroke="none" />
       <circle cx="16" cy="10" r=".9" fill="currentColor" stroke="none" />
-    </Svg>
-  ),
-  memory: (
-    <Svg>
-      <ellipse cx="12" cy="6" rx="6.5" ry="2.6" />
-      <path d="M5.5 6v6c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6V6" />
-      <path d="M5.5 12v6c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6v-6" />
-    </Svg>
-  ),
-  thinking: (
-    <Svg>
-      <path d="M12 3.5 13.6 9l5.4 1.6-5.4 1.6L12 17.6 10.4 12.2 5 10.6 10.4 9Z" />
-      <path d="M18.5 16.5 19.2 18.6 21.3 19.3 19.2 20 18.5 22.1 17.8 20 15.7 19.3 17.8 18.6Z" />
     </Svg>
   ),
   agents: (
@@ -93,9 +85,8 @@ const ICONS: Record<Section, ReactNode> = {
 };
 
 const LABELS: Record<Section, string> = {
-  chat: "Chat",
-  memory: "Memory",
-  thinking: "Thinking",
+  home: "Home",
+  chats: "Chats",
   agents: "Agents",
   voice: "Voice",
   tools: "Tools",
@@ -124,6 +115,7 @@ export function IconRail({ active, onSelect }: Props) {
             className={`rail-btn ${active === section ? "rail-btn-active" : ""}`}
             onClick={() => onSelect(section)}
             aria-pressed={active === section}
+            data-section={section}
             title={LABELS[section]}
           >
             {ICONS[section]}
