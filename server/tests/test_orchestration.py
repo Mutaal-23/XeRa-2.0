@@ -102,12 +102,19 @@ def test_explicit_selfie_request_forces_tool_call() -> None:
     assert '{"tool": "avatar.selfie", "args": {"outfit": "naruto\'s suit"}}' in system
 
 
-def test_tool_schema_is_only_injected_for_action_like_requests() -> None:
+def test_tool_catalog_is_always_injected_and_schemas_only_for_actions() -> None:
+    """A turn that cannot see the tools answers "I can't" even when it can."""
     m = _memory_with_user()
     casual = build_plan(question="what is an image?", persona=persona, memory=m)
     action = build_plan(question="wear your red dress", persona=persona, memory=m)
-    assert "## Tools" not in _system(casual)
-    assert "## Tools" in _system(action)
+    casual_system = _system(casual)
+    action_system = _system(action)
+    # The catalog itself is always present...
+    assert "## Tools" in casual_system
+    assert "browser.tabs" in casual_system or "avatar.set" in casual_system
+    # ...but the argument schemas only when the request looks tool-shaped.
+    assert "permissions:" not in casual_system
+    assert "permissions:" in action_system
 
 
 def test_intern_plan_drops_history() -> None:

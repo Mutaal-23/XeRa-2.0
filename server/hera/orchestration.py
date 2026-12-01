@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
 from hera.agents import get as get_agent
-from hera.classify import needs_tool_context, requested_selfie_outfit
+from hera.classify import needs_tool_context, requested_selfie_outfit, wants_action
 from hera.clock import prompt_context
 from hera.events import EventType
 from hera.llm import Message
@@ -98,28 +98,41 @@ _BRAIN_BRIEF_NOTE = (
 )
 
 
-def tool_system_block() -> str:
+_TOOL_RULES = (
+    "## Tools",
+    "You can act, not only talk. If a tool below can do what the user asked,",
+    "call it by emitting exactly one JSON object and nothing else, then wait",
+    'for the result: {"tool": "browser.tabs", "args": {}}',
+    "",
+    'Always include the "args" object; every argument marked required must be',
+    "present, copied exactly from the user's request.",
+    "",
+    "Never answer that you are unable to do something while a tool can do it,",
+    "and never describe an action you did not take. If no tool fits, name the",
+    "one missing piece in a sentence and take the closest step that is possible.",
+    "",
+    "Tools:",
+)
+
+
+def tool_system_block(compact: bool = False) -> str:
     """List the registered tools as instructions the model can follow.
 
-    The model is told to request a tool by emitting exactly one JSON object
-    (and nothing else): {"tool": "name", "args": {...}}.
+    ``compact`` keeps one line per tool with its required argument names. It is
+    used for every turn so Hera always knows what she can do; the full block
+    (schemas and permissions) is added when the request looks tool-shaped.
     """
     tools = all_tools()
     if not tools:
         return ""
-    lines = [
-        "## Tools",
-        "You can act on the XeRa project through the tools below. When you want",
-        "to use one, output exactly one JSON object and nothing else, then wait",
-        'for the result: {"tool": "code.read", "args": {"path": "README.md"}}',
-        "",
-        'Always include the "args" object. Every argument listed as required',
-        "must be present, copied exactly from the user's request; a call without",
-        "them is rejected.",
-        "",
-        "Tools:",
-    ]
+    lines = list(_TOOL_RULES)
     for tool in tools:
+        if compact:
+            required = tool.args_schema.get("required", [])
+            args = f"({', '.join(required)})" if required else "()"
+            first = tool.description.split(". ")[0].rstrip(".")
+            lines.append(f"- {tool.name}{args}: {first}")
+            continue
         lines.append(f"- {tool.name}: {tool.description}")
         if tool.args_schema:
             lines.append(f"  args: {json.dumps(tool.args_schema)}")
@@ -189,8 +202,10 @@ def build_plan(
                 f"dialogue or markdown: {json.dumps({'tool': 'avatar.selfie', 'args': args})}"
             )
 
-    if needs_tool_context(question):
-        system = f"{system}\n\n{tool_system_block()}"
+    # The catalog is always present: a turn that cannot see the tools answers
+    # "I can't do that" even when she can. The full schemas are only worth the
+    # tokens when the request actually looks tool-shaped.
+    system = f"{system}\n\n{tool_system_block(compact=not needs_tool_context(question))}"
 
     if agent in {"hera", "xeno"}:
         system = f"{system}\n\n{prompt_context()}"
@@ -364,6 +379,14 @@ async def run_turn(
     assistant_media_id = media_id
     try:
         rounds = 0
+        # One tool-first retry: a small model given real tools still tends to
+        # answer an action request with prose. Clearing and asking again costs
+        # one generation and turns "I can't" into an actual call.
+        # Only the chatty persona lane needs it; the brain is already literal.
+        action_expected = (
+            plan.kind == "voice" and wants_action(question) and bool(all_tools())
+        )
+        nudged = False
         while rounds <= max_tool_rounds:
             rounds += 1
             chunks: list[str] = []
@@ -395,6 +418,20 @@ async def run_turn(
             if cancelled:
                 ok = False
                 break
+            if tool_call is None and action_expected and not nudged:
+                nudged = True
+                # Replace the prose with a tool call instead of shipping both.
+                await emit(EventType.TURN_CLEARED, {})
+                messages.append(Message("assistant", answer))
+                messages.append(
+                    Message(
+                        "user",
+                        "Act now instead of describing it. Reply with exactly one JSON "
+                        'tool call from the list above, e.g. {"tool": "system.status", '
+                        '"args": {}}, and nothing else.',
+                    )
+                )
+                continue
             if tool_call is None and not streamed:
                 await emit("turn.token", {"text": answer})
             if tool_call is None or rounds > max_tool_rounds:

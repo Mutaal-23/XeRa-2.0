@@ -42,6 +42,8 @@ _TOOL_HINTS = [
     "read this link", "open this url", "latest news", "latest version",
     "current price", "weather", "who won", "http://", "https://",
     "workspace", "launch my", "open my workspace",
+    "gimme", "give me a", "make me a", "do everything", "set up", "automate",
+    "install", "download", "render", "clip", "video", "edit the video",
     "opencode", "delegate", "hand this to", "coding agent", "refactor the repo",
     "implement across", "multiple files", "whole feature",
     "browser", "my tabs", "open tabs", "tab open", "in chrome", "my chrome",
@@ -107,10 +109,59 @@ def needs_tool_context(text: str) -> bool:
     return requested_selfie_outfit(text) is not None or _contains_any(text, _TOOL_HINTS)
 
 
+_ACTION_STARTS = (
+    "do", "make", "build", "create", "set up", "setup", "start", "get", "give",
+    "gimme", "find", "open", "send", "install", "download", "render", "edit",
+    "fix", "try", "run", "launch", "generate", "write", "search", "check",
+    "show", "help", "use", "book", "order", "apply", "wire", "add", "clean",
+)
+_ACTION_PHRASES = (
+    "i want you to", "i wan u to", "i want u to", "can you", "could you",
+    "would you", "will you", "please ", "go ahead", "do it", "do everything",
+    "help me", "for me", "on my", "in my", "with my",
+)
+
+
+def wants_action(text: str) -> bool:
+    """Whether the owner is asking Hera to *do* something, not discuss it.
+
+    Deliberately narrow: an imperative first word or an explicit request
+    phrase. It drives one tool-first retry, so a false positive costs a single
+    extra generation and nothing else.
+    """
+    low = " ".join(text.lower().split())
+    if not low:
+        return False
+    first = low.split(" ", 1)[0].strip(",.!?")
+    if first in _ACTION_STARTS:
+        return True
+    return any(phrase in low for phrase in _ACTION_PHRASES)
+
+
 _URL = re.compile(r"https?://[^\s<>\"'`]+")
 _OPEN_HINTS = (
     "open", "go to", "goto", "visit", "load", "navigate", "pull up", "bring up",
 )
+
+
+_VAGUE_ACTION = (
+    "everything", "do it all", "all of it", "handle it", "just do",
+    "figure it out", "take care of", "make it happen", "go wild", "surprise me",
+)
+
+
+def needs_capability_scan(text: str) -> bool:
+    """A vague "just do it" request, where she must check before promising.
+
+    Such a message names no tool and no target, so the honest first step is to
+    read her real capability state instead of guessing or refusing.
+    """
+    low = " ".join(text.lower().split())
+    if not wants_action(text):
+        return False
+    if "http://" in low or "https://" in low:
+        return False
+    return _contains_any(low, _VAGUE_ACTION)
 
 
 def requested_browser_open(text: str) -> str | None:

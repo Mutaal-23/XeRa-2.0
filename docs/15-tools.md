@@ -67,6 +67,23 @@ profile or any paid automation service.
 - The `websockets` client (pinned in `server/constraints.txt`) is the only new
   dependency; it is needed for the CDP WebSocket.
 
+### Why she used to answer "I can't"
+
+The tool catalog was only injected when the message matched a keyword list.
+Every other turn saw no tools at all, so a small model could only talk: "I am
+an AI, not a magic wand", "I don't have a Render Video button". Three changes
+close that gap:
+
+1. **The catalog is always present.** One line per tool with its required
+   argument names (~2.9k characters). The full schemas and permissions are
+   still added only for tool-shaped requests.
+2. **A vague "just do it" reads her capability state first.** A request like
+   "do everything" or "gimme a clip" names no target, so `system.status` runs
+   before the answer and she reports what she actually can and cannot do.
+3. **One tool-first retry.** If an action request produces prose with no tool
+   call, the prose is cleared and the model is asked for exactly one JSON call
+   before the turn ends.
+
 ### Reliable tool use with small models
 
 The voice lane is a small, fast model, so three guards keep browser work honest:

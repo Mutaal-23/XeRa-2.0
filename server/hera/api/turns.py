@@ -26,6 +26,7 @@ from hera.behavior import director
 from hera.classify import (
     detect_mode,
     detect_reasoning,
+    needs_capability_scan,
     requested_browser_open,
     requested_selfie_outfit,
 )
@@ -300,6 +301,10 @@ async def _run(
         if selfie_outfit is not None
         else None
     )
+    if forced_tool_call is None and needs_capability_scan(body.text):
+        # "Just do it" names no target. Read the real capability state first so
+        # the answer is grounded instead of a guess or a refusal.
+        forced_tool_call = {"tool": "system.status", "args": {}}
     browser_url = requested_browser_open(body.text)
     if forced_tool_call is None and browser_url is not None:
         # An explicit URL plus an "open" verb is deterministic: the browser
