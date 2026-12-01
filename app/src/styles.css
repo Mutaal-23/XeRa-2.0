@@ -814,6 +814,29 @@ select {
   inset: 0;
 }
 
+/* Optional immersive-VR entry point; only rendered when the browser reports
+   immersive-vr support. */
+.avatar-xr {
+  position: absolute;
+  top: 34px;
+  right: 12px;
+  z-index: 5;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(10, 10, 14, 0.55);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.avatar-xr:hover {
+  border-color: var(--off);
+}
+
 .vrm-avatar canvas {
   display: block;
   width: 100% !important;

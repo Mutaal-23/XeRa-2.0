@@ -52,6 +52,9 @@ const REACTIONS: Record<string, { expression: string }> = {
 export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, onError }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [ready, setReady] = useState(false);
+  const [xrSupported, setXrSupported] = useState(false);
+  const [inVr, setInVr] = useState(false);
+  const xrToggleRef = useRef<(() => void) | null>(null);
   const stateRef = useRef(state);
   const emotionRef = useRef(emotion);
   const zoomRef = useRef(zoom);
@@ -72,6 +75,8 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
     const host = hostRef.current;
     if (!host) return;
     setReady(false);
+    setXrSupported(false);
+    setInVr(false);
 
     let disposed = false;
     let vrm: VRM | null = null;
@@ -98,7 +103,16 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
     renderer.domElement.style.touchAction = "none";
     host.appendChild(renderer.domElement);
 
+    // Optional immersive mode. Nothing changes for the desktop canvas until a
+    // user starts a session; without navigator.xr the button never appears.
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType("local-floor");
+
     const scene = new THREE.Scene();
+    // The avatar lives in its own group so immersive VR can move her in front
+    // of the viewer without disturbing the desktop framing.
+    const avatarRoot = new THREE.Group();
+    scene.add(avatarRoot);
     const camera = new THREE.PerspectiveCamera(
       30,
       Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1),
@@ -135,6 +149,9 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
     let rightArm: THREE.Object3D | null = null;
 
     const resize = () => {
+      // The headset owns the framebuffer while presenting; resizing the canvas
+      // would only fight three's XR viewport.
+      if (renderer.xr.isPresenting) return;
       const w = Math.max(host.clientWidth, 1);
       const h = Math.max(host.clientHeight, 1);
       renderer.setSize(w, h);
@@ -153,6 +170,86 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
       const horizontal = fitWidth / 2 / Math.tan(hFov / 2);
       return Math.max(vertical, horizontal) * 1.12;
     };
+
+    // ---------- optional WebXR ----------
+    // Feature-detect instead of assuming a headset: navigator.xr can be absent
+    // (plain browser, older webview) or present without immersive-vr.
+    const xrSystem = navigator.xr ?? null;
+    if (xrSystem) {
+      xrSystem
+        .isSessionSupported("immersive-vr")
+        .then((supported) => {
+          if (!disposed) setXrSupported(supported);
+        })
+        .catch(() => undefined);
+    }
+
+    // A double click during the permission prompt would otherwise request a
+    // second session.
+    let xrBusy = false;
+
+    const toggleXr = async () => {
+      if (xrBusy) return;
+      if (renderer.xr.isPresenting) {
+        xrBusy = true;
+        try {
+          await renderer.xr.getSession()?.end();
+        } catch (cause) {
+          console.warn("WebXR session end failed", cause);
+        } finally {
+          xrBusy = false;
+        }
+        return;
+      }
+      if (!xrSystem) return;
+      xrBusy = true;
+      try {
+        // Called straight from the click handler so the browser still sees a
+        // user gesture.
+        const session = await xrSystem.requestSession("immersive-vr", {
+          optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"],
+        });
+        await renderer.xr.setSession(session);
+      } catch (cause) {
+        console.warn("WebXR session failed", cause);
+      } finally {
+        xrBusy = false;
+      }
+    };
+    xrToggleRef.current = () => {
+      void toggleXr();
+    };
+
+    // The headset pose is only valid once the first XR frame has arrived, so
+    // placement happens in the animation loop rather than here.
+    let xrPlacePending = false;
+
+    /** Stand her on the floor ~1.6 m in front of where the viewer is standing. */
+    const placeAvatarForViewer = () => {
+      const head = renderer.xr.getCamera();
+      const x = Number.isFinite(head.position.x) ? head.position.x : 0;
+      const z = Number.isFinite(head.position.z) ? head.position.z : 0;
+      // local-floor already puts y = 0 at the floor, so her feet stay level.
+      avatarRoot.position.set(x, 0, z - 1.6);
+    };
+
+    const onXrSessionStart = () => {
+      xrPlacePending = true;
+      setInVr(true);
+    };
+
+    const onXrSessionEnd = () => {
+      xrPlacePending = false;
+      avatarRoot.position.set(0, 0, 0);
+      if (disposed) return;
+      resize();
+      camera.position.set(0, targetY, distanceFor(camera.aspect));
+      camera.lookAt(0, targetY, 0);
+      setInVr(false);
+    };
+
+    renderer.xr.addEventListener("sessionstart", onXrSessionStart);
+    renderer.xr.addEventListener("sessionend", onXrSessionEnd);
 
     let dragging = false;
     let downX = 0;
@@ -257,7 +354,7 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
           object.frustumCulled = false;
         });
 
-        scene.add(vrm.scene);
+        avatarRoot.add(vrm.scene);
         vrm.lookAt && (vrm.lookAt.target = lookTarget);
 
         headBone = vrm.humanoid?.getNormalizedBoneNode("head") ?? null;
@@ -281,9 +378,11 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
         }
         targetY = (fitTop + fitBottom) / 2;
 
-        camera.position.set(0, targetY, distanceFor(camera.aspect));
-        camera.lookAt(0, targetY, 0);
-        lookTarget.position.copy(camera.position);
+        if (!renderer.xr.isPresenting) {
+          camera.position.set(0, targetY, distanceFor(camera.aspect));
+          camera.lookAt(0, targetY, 0);
+          lookTarget.position.copy(camera.position);
+        }
         setReady(true);
 
         renderer.setAnimationLoop(() => {
@@ -298,8 +397,18 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
           }
           const posing = t < gestureUntil;
 
-          camera.position.z = distanceFor(camera.aspect) / Math.max(zoomRef.current, 0.3);
-          camera.lookAt(0, targetY, 0);
+          if (renderer.xr.isPresenting) {
+            if (xrPlacePending) {
+              xrPlacePending = false;
+              placeAvatarForViewer();
+            }
+            // The headset drives the camera. Keep her gaze locked on the
+            // viewer instead of a stale desktop pointer position.
+            lookTarget.position.copy(renderer.xr.getCamera().position);
+          } else {
+            camera.position.z = distanceFor(camera.aspect) / Math.max(zoomRef.current, 0.3);
+            camera.lookAt(0, targetY, 0);
+          }
 
           const reacting = t < reactionUntil;
           const hop = reacting
@@ -402,6 +511,11 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
 
     return () => {
       disposed = true;
+      xrToggleRef.current = null;
+      renderer.xr.removeEventListener("sessionstart", onXrSessionStart);
+      renderer.xr.removeEventListener("sessionend", onXrSessionEnd);
+      const session = renderer.xr.getSession();
+      if (session) void session.end().catch(() => undefined);
       observer.disconnect();
       renderer.setAnimationLoop(null);
       canvas.removeEventListener("pointerdown", onPointerDown);
@@ -413,8 +527,9 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
         (VRMUtils as unknown as { deepDispose?: (root: THREE.Object3D) => void }).deepDispose?.(
           vrm.scene,
         );
-        scene.remove(vrm.scene);
+        avatarRoot.remove(vrm.scene);
       }
+      scene.remove(avatarRoot);
       renderer.dispose();
       renderer.domElement.remove();
       vrm = null;
@@ -423,6 +538,17 @@ export function VrmAvatar({ state, emotion, url, zoom, gesture, onZoom, onPoke, 
 
   return (
     <div className="vrm-avatar" ref={hostRef} aria-label="Hera avatar">
+      {xrSupported ? (
+        <button
+          type="button"
+          className="avatar-xr"
+          onClick={() => xrToggleRef.current?.()}
+          aria-label={inVr ? "Exit immersive VR" : "Enter immersive VR"}
+          title={inVr ? "Exit VR" : "Enter VR"}
+        >
+          {inVr ? "Exit VR" : "Enter VR"}
+        </button>
+      ) : null}
       {!ready ? <AvatarLoader /> : null}
     </div>
   );

@@ -10,9 +10,9 @@ row-by-row diff from the earlier 24/27/24/25 summary.
 | Status | Count | Meaning |
 | --- | ---: | --- |
 | Working | 43 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
-| Partial | 47 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
+| Partial | 48 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
 | Broken/degraded | 3 | The path exists but is unusable or unreachable in the current target configuration |
-| Missing/planned | 7 | Not implemented |
+| Missing/planned | 6 | Not implemented |
 | **Total** | **100** | |
 
 “Partial” is not a euphemism for broken. It means the capability does something
@@ -38,10 +38,11 @@ real, but it is not production-complete under the stated constraints.
   ASR/phone behavior, incomplete input bounds and separate desktop/VM state.
 - Three paths are genuinely degraded: unreachable Live2D, VM screen capture and
   VM camera capture. Workspace launch now has verified owner presets.
-- Seven capabilities remain absent, including full-duplex voice, production
-  signing and external MCP/automatic delegation. Application auth, semantic
-  document retrieval, graph memory, mobile Stop and local skills are
-  implemented; the live VM token remains an owner action.
+- Six capabilities remain absent, including full-duplex voice, production
+  signing and external MCP/automatic delegation. WebXR is implemented but
+  unverified on a headset. Application auth, semantic document retrieval, graph
+  memory, mobile Stop and local skills are implemented; the live VM token remains
+  an owner action.
 
 ## Core runtime, providers and security
 
@@ -108,7 +109,7 @@ real, but it is not production-complete under the stated constraints.
 | VOICE-09 | Affect/behavior direction and touch reactions | Partial | `server/hera/behavior.py`, `server/hera/mood.py`, `test_behavior.py`; policy works, but mood inference is a keyword heuristic and affective accuracy is unvalidated. |
 | VOICE-10 | Floating/WebView avatar bound to session and agent | Working | `app/src-tauri/src/main.rs`, `app/src/components/Presence.tsx`, `mobile/lib/app_state.dart`; URL/title binding and backend-close isolation. |
 | VOICE-11 | Optional Live2D/Cubism renderer | Broken/degraded | `app/src/components/AvatarStage.tsx` exists, but `Presence.tsx` never imports it and no source selects `VITE_AVATAR_MODEL`. |
-| VOICE-12 | WebXR immersive avatar | Missing/planned | `app/src/components/VrmAvatar.tsx`, `app/package.json`; conventional WebGL only, with no XR session or WebXR UI. |
+| VOICE-12 | WebXR immersive avatar | Partial | `app/src/components/VrmAvatar.tsx`, `app/src/styles.css`, `app/tests/*`; optional immersive-vr button, setAnimationLoop and session framing exist; no headset was available to verify, and Tauri/Webkit generally has no WebXR. |
 | VOICE-13 | Camera-based face tracking | Missing/planned | `app/src/components/VrmAvatar.tsx`, `mobile/pubspec.yaml`; pointer `lookAt` only, with no face-landmark/blendshape pipeline. |
 | VOICE-14 | Free prompt-to-image generation with provider fallback | Partial | `server/hera/images.py`, `test_images.py`; Pollinations then anonymous AI Horde, but network/quota availability can still prevent delivery. |
 | VOICE-15 | Face-reference-conditioned Hera selfies | Partial | `server/hera/selfie.py`, `test_selfie.py`; reference img2img is first and live flow passed, but identity fidelity is unmeasured and queue failure drops to text-only generation. |

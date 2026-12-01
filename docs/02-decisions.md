@@ -484,6 +484,13 @@ shell, gates it behind the approval system by default and audits the bound
 arguments. External MCP clients, downloads, sandboxing and automatic
 delegation are separate, later work.
 
+**D-071 — WebXR is opt-in and cannot break the 2D path.** The VRM renderer enables
+`renderer.xr` only when the browser reports `immersive-vr` support. The Enter VR
+button is rendered conditionally, session start/end keep desktop framing and
+camera math untouched, and every XR failure falls back to the existing 2D
+renderer. No WebXR dependency was added; pointer-only controls remain the only
+interaction path.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the
