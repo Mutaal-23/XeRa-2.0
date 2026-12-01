@@ -141,6 +141,27 @@ Two operational facts, both found by testing rather than reading:
 Long delegations re-emit `turn.status` with elapsed seconds every 20 seconds,
 so the chat stream does not look frozen while OpenCode works.
 
+### Work goes to OpenCode, free model first
+
+A work-shaped turn ("fix", "add", "refactor", "find bugs", a failing build, a
+deploy) is no longer answered by the chat model. It becomes an `opencode.run`
+call with the owner's request as the prompt: `mode: build` when the request asks
+for a change, `mode: plan` for read-only analysis. The owner still sees the
+approval prompt, and Hera speaks the result in her own voice.
+
+`config/opencode.yaml` runs a free-first chain:
+
+| Order | Model | Why |
+| --- | --- | --- |
+| 1 | `opencode-go/beam-free` | free; measured 12.4s for a real repo listing at $0.00 |
+| 2 | `opencode-go/deepseek-v4.1-flash` | paid fallback when the free model is blocked, unavailable or too slow |
+| 3 | `opencode-go/minimax-m3.1-flash` | last resort |
+
+A model-availability error or a timeout moves to the next model; a genuine task
+failure is never retried. The result reports which model actually answered
+(`fallback_from` names the one that was skipped), and the default timeout is
+180s with a hard process-group kill.
+
 ## Local skills
 
 `config/skills.yaml` defines owner-written skills. A skill is data, not code:
