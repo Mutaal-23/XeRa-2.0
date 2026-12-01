@@ -84,6 +84,12 @@ class Tool:
     reversible: bool = True
     args_schema: dict = field(default_factory=dict)
     run: Callable[..., Awaitable[dict]] | None = None
+    # Per-invocation overrides. ``approval_for`` lets one tool (e.g. skill.run)
+    # decide approval from its arguments; ``validator`` runs after the JSON
+    # schema check and can reject an unknown or disabled resource before an
+    # approval is ever requested.
+    approval_for: Callable[[dict], bool] | None = None
+    validator: Callable[[dict], str | None] | None = None
 
     def public(self) -> dict:
         return {
@@ -201,8 +207,16 @@ async def run_tool(
     if invalid:
         memory.audit_append("tool", "tool.invalid", f"{name}: {invalid}"[:200])
         return {"status": "invalid", "tool": name, "error": invalid}
+    if tool.validator is not None:
+        invalid = tool.validator(args)
+        if invalid:
+            memory.audit_append("tool", "tool.invalid", f"{name}: {invalid}"[:200])
+            return {"status": "invalid", "tool": name, "error": invalid}
 
-    if tool.requires_approval:
+    needs_approval = tool.requires_approval
+    if tool.approval_for is not None:
+        needs_approval = bool(tool.approval_for(args))
+    if needs_approval:
         if approval_id is None:
             aid = memory.approval_request(
                 tool.name, _approval_subject(args), ttl_seconds=settings.approval_ttl_seconds
@@ -275,6 +289,13 @@ def register_builtin() -> None:
     from hera.media import save_bytes, save_image
     from hera.perception import read_screen
     from hera.selfie import EXTRA_OUTFITS, build_prompt, generate_portrait, normalize
+    from hera.skills import (
+        SkillError,
+        get_skill,
+        list_skills,
+        run_skill,
+        validate_skill_args,
+    )
     from hera.web import fetch_page, search_web
     from hera.workspaces import WorkspaceError, launch_workspace
 
@@ -653,4 +674,61 @@ def register_builtin() -> None:
             "command": {"type": "string", "description": "command to run in the project root"},
         },
         run=code_run,
+    ))
+
+    # --- Owner-defined local skills ----------------------------------------
+    #
+    # A skill is a validated argv from config/skills.yaml. The gate decides
+    # approval per skill: safe read/execute skills may skip it, everything else
+    # (including any change/network skill) still asks the owner.
+
+    def skill_approval_for(args: dict) -> bool:
+        try:
+            return get_skill(str(args.get("id", ""))).requires_approval
+        except SkillError:
+            return True
+
+    def skill_validator(args: dict) -> str | None:
+        try:
+            skill = get_skill(str(args.get("id", "")))
+        except SkillError as exc:
+            return str(exc)
+        if not skill.enabled:
+            return f"skill is disabled: {skill.id}"
+        values = args.get("args", {})
+        return validate_skill_args(skill, values)
+
+    async def skill_list(args: dict) -> dict:
+        skills = [skill.public() for skill in list_skills()]
+        return {"skills": skills, "text": f"{len(skills)} skill(s) available"}
+
+    async def skill_run(args: dict) -> dict:
+        skill_id = str(args.get("id", ""))
+        values = args.get("args", {}) or {}
+        try:
+            result = await run_skill(skill_id, values)
+        except SkillError as exc:
+            return {"error": str(exc), "skill": skill_id}
+        return result
+
+    register(Tool(
+        "skill.list",
+        "List owner-defined local skills from config/skills.yaml with their permissions, arguments and approval requirements.",
+        frozenset({"read"}),
+        requires_approval=False,
+        run=skill_list,
+    ))
+    register(Tool(
+        "skill.run",
+        "Run an owner-defined local skill by id with its exact argv in its declared directory. Approval is required unless the owner marked the skill safe.",
+        frozenset({"execute", "change"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["id"],
+            "id": {"type": "string", "description": "skill id from skill.list"},
+            "args": {"type": "object", "description": "skill arguments matching the skill schema"},
+        },
+        run=skill_run,
+        approval_for=skill_approval_for,
+        validator=skill_validator,
     ))

@@ -30,6 +30,7 @@ from hera.api import (
     reactions,
     reminders,
     sessions,
+    skills,
     speech,
     tools,
     turns,
@@ -140,6 +141,7 @@ def create_app(*, upstream_transport=None) -> FastAPI:
     app.include_router(turns.router)
     app.include_router(documents.router)
     app.include_router(reminders.router)
+    app.include_router(skills.router)
     app.include_router(perception.router)
     app.include_router(tools.router)
     app.include_router(speech.router)

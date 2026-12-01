@@ -1,0 +1,57 @@
+# Owner-defined local skills. This file is data, not code: the runtime never
+# builds a shell string. Each `command` is an exact argv list passed straight to
+# the OS, and each skill runs in its own `cwd` with a bounded `timeout`.
+#
+# Fields
+#   id          lowercase id, `[a-z0-9][a-z0-9_-]{0,40}`
+#   name        short display name
+#   description what the skill does, shown to the model and the owner
+#   permissions subset of read/change/network/execute (default: [execute])
+#   safe        explicit opt-in to running without approval. Only honoured when
+#               permissions are read/execute only; change/network always need
+#               approval. An explicit `approval: true` also wins over `safe`.
+#   approval    optional. `true` forces approval even when `safe: true`.
+#   command     exact argv, a list of strings. `{name}` placeholders are filled
+#               from declared `args`; each placeholder stays a single argv token.
+#   args        optional argument schema: name -> {type, required, description}.
+#               Types are string/integer/number/boolean. Placeholders are
+#               implicitly required.
+#   cwd         working directory; `~` is expanded. Must be a directory to run.
+#   timeout     seconds, integer 1..600 (default 60)
+#   enabled     optional; `false` keeps the skill listed but un-runnable.
+#
+# No skill is adopted automatically, downloaded, or delegated to another model.
+
+skills:
+  - id: git-status
+    name: Git status
+    description: Show the short working-tree status for this project.
+    permissions: [read]
+    safe: true
+    command: ["git", "--no-pager", "status", "--short"]
+    cwd: "~/Documents/Default Project/XeRa-2.0"
+    timeout: 30
+
+  - id: git-log
+    name: Recent commits
+    description: Show the most recent commits, one line each.
+    permissions: [read]
+    safe: true
+    command: ["git", "--no-pager", "log", "-n", "{count}", "--oneline"]
+    args:
+      count:
+        type: integer
+        required: true
+        description: number of commits to show
+    cwd: "~/Documents/Default Project/XeRa-2.0"
+    timeout: 30
+
+  - id: project-tests
+    name: Project tests
+    description: Run the backend test suite.
+    permissions: [execute]
+    approval: true
+    command: ["server/.venv/bin/pytest", "-q"]
+    cwd: "~/Documents/Default Project/XeRa-2.0"
+    timeout: 300
+    enabled: true

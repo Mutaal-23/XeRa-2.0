@@ -477,6 +477,13 @@ transactional; recall performs bounded lexical matching over stored edges only,
 with no transitive closure or inference. This keeps graph claims auditable and
 avoids inventing relationships.
 
+**D-070 — Skills are owner-defined exact-argv tools.** `config/skills.yaml`
+defines declarative skills with exact argument lists, working directories,
+timeouts and permissions. The runtime validates each row, runs it without a
+shell, gates it behind the approval system by default and audits the bound
+arguments. External MCP clients, downloads, sandboxing and automatic
+delegation are separate, later work.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

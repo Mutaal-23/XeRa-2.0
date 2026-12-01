@@ -10,9 +10,9 @@ row-by-row diff from the earlier 24/27/24/25 summary.
 | Status | Count | Meaning |
 | --- | ---: | --- |
 | Working | 43 | Implemented and validated by tests, build, live smoke, or a recorded target-host check |
-| Partial | 46 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
+| Partial | 47 | Implemented, but a material limitation, environment dependency, or missing acceptance check remains |
 | Broken/degraded | 3 | The path exists but is unusable or unreachable in the current target configuration |
-| Missing/planned | 8 | Not implemented |
+| Missing/planned | 7 | Not implemented |
 | **Total** | **100** | |
 
 “Partial” is not a euphemism for broken. It means the capability does something
@@ -38,10 +38,10 @@ real, but it is not production-complete under the stated constraints.
   ASR/phone behavior, incomplete input bounds and separate desktop/VM state.
 - Three paths are genuinely degraded: unreachable Live2D, VM screen capture and
   VM camera capture. Workspace launch now has verified owner presets.
-- Eight capabilities remain absent, including full-duplex voice, production
-  signing and MCP/skills. Application auth, semantic document retrieval, graph
-  memory and mobile Stop are implemented; the live VM token remains an owner
-  action.
+- Seven capabilities remain absent, including full-duplex voice, production
+  signing and external MCP/automatic delegation. Application auth, semantic
+  document retrieval, graph memory, mobile Stop and local skills are
+  implemented; the live VM token remains an owner action.
 
 ## Core runtime, providers and security
 
@@ -166,7 +166,7 @@ real, but it is not production-complete under the stated constraints.
 | OPS-17 | Production signing for Android and desktop | Missing/planned | `mobile/android/app/build.gradle.kts`, `scripts/package.sh`, `docs/18-operations.md`; debug Android certificate and unsigned desktop artifact. |
 | OPS-18 | Encrypted off-box backup | Missing/planned | `config/systemd/xera-backup.service`, `docs/03-roadmap.md`; snapshots stay beside the VM database, with no encrypted off-box copy/restore. |
 | OPS-19 | Health, readiness and operations diagnostics | Working | `server/hera/api/health.py`, `test_health.py`; live diagnostics remain secret-free and readiness now rejects empty credentials or inaccessible SQLite. |
-| OPS-20 | MCP, skill lifecycle and automatic task delegation | Missing/planned | `docs/03-roadmap.md`, `docs/11-roamies-analysis.md`, `server/hera/orchestration.py`; no MCP/skills runtime or automatic worker dispatch. |
+| OPS-20 | MCP, skill lifecycle and automatic task delegation | Partial | `config/skills.yaml`, `server/hera/skills.py`, `server/hera/tools.py`, `test_skills.py`; owner-defined local skills and approval-gated exact-argv execution exist, but external MCP clients, sandboxing and automatic delegation are absent. |
 
 ## Re-audit triggers
 

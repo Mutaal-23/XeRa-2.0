@@ -32,6 +32,41 @@ A tool also declares `requires_approval` and `reversible`.
 | `code.read` | `read` | no | scoped project file read |
 | `code.edit` | `change` | **yes** | exact-once find/replace inside the project scope |
 | `code.run` | `execute` | **yes** | exact read-only diagnostic allowlist; arbitrary interpreter/package scripts are rejected |
+| `skill.list` | `read` | no | list owner-defined skills with permissions, args and approval |
+| `skill.run` | `execute`, `change` | **per skill** | exact argv from `config/skills.yaml`; approval unless the owner marked the skill safe |
+
+## Local skills
+
+`config/skills.yaml` defines owner-written skills. A skill is data, not code:
+it names an exact argv list, a working directory (`cwd`), a `timeout` and a
+permission subset. The runtime loads and validates each row, then runs the argv
+directly — there is no shell, no command from the model and no download.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `[a-z0-9][a-z0-9_-]{0,40}`, unique |
+| `command` | exact argv list; `{name}` placeholders come from `args` and never split |
+| `cwd` | working directory; `~` expands; must be a directory to run |
+| `timeout` | integer seconds, `1..600` (default `60`) |
+| `permissions` | subset of `read`/`change`/`network`/`execute` (default `execute`) |
+| `safe` | explicit opt-in to skip approval; only for `read`/`execute` skills |
+| `approval` | `true` forces approval even when `safe: true` |
+| `args` | `name → {type, required, description}`; types are string/integer/number/boolean |
+| `enabled` | `false` keeps the skill listed but un-runnable |
+
+Approval is the default. A skill runs without asking only when the owner marks
+it `safe: true` and its permissions are `read` and/or `execute`; any `change` or
+`network` skill always asks. `skill.run` is bound to the full `{id, args}`
+payload, so an approval cannot be replayed with different arguments. Invalid
+rows (bad id, string command, unknown permission, bad timeout, undeclared
+placeholder) are skipped at load time; unknown or disabled skills are rejected
+before an approval is created. Every run is audited by the normal gate.
+
+This foundation does not add external MCP clients, network skill downloads,
+sandboxing beyond the declared argv, or automatic delegation beyond exposing the
+tool. A read-only `hera.api.skills` router exists but is not mounted yet; the
+`skill.list` tool is the current listing surface.
+
 
 ## Current workspace presets
 
