@@ -732,3 +732,156 @@ def register_builtin() -> None:
         approval_for=skill_approval_for,
         validator=skill_validator,
     ))
+
+    # --- Desktop Chromium control ------------------------------------------
+    #
+    # These operate the owner's already-running Chromium over the DevTools
+    # protocol. They are separate from web.search/web.fetch: clicks and typing
+    # change the owner's browser, so they are approval-gated.
+
+    def browser_error(exc: Exception) -> dict:
+        return {"error": str(exc)[:300]}
+
+    async def browser_tabs(args: dict) -> dict:
+        from hera import browser as browser_mod
+
+        try:
+            rows = await browser_mod.tabs_async()
+        except browser_mod.BrowserError as exc:
+            return browser_error(exc)
+        return {"tabs": rows, "text": f"{len(rows)} browser tab(s)"}
+
+    async def browser_open(args: dict) -> dict:
+        from hera import browser as browser_mod
+
+        try:
+            result = await browser_mod.open_tab_async(str(args["url"]))
+        except browser_mod.BrowserError as exc:
+            return browser_error(exc)
+        return {**result, "text": f"Opened {result['url']}"}
+
+    async def browser_navigate(args: dict) -> dict:
+        from hera import browser as browser_mod
+
+        try:
+            result = await browser_mod.navigate_async(str(args["tab_id"]), str(args["url"]))
+        except browser_mod.BrowserError as exc:
+            return browser_error(exc)
+        return {**result, "text": f"Opened {result['url']}"}
+
+    async def browser_read(args: dict) -> dict:
+        from hera import browser as browser_mod
+
+        try:
+            result = await browser_mod.read_async(str(args["tab_id"]), str(args.get("selector", "body")))
+        except browser_mod.BrowserError as exc:
+            return browser_error(exc)
+        return {**result, "text": result["text"]}
+
+    async def browser_click(args: dict) -> dict:
+        from hera import browser as browser_mod
+
+        try:
+            result = await browser_mod.click_async(str(args["tab_id"]), str(args["selector"]))
+        except browser_mod.BrowserError as exc:
+            return browser_error(exc)
+        return {**result, "text": f"Clicked {result['clicked']}"}
+
+    async def browser_type(args: dict) -> dict:
+        from hera import browser as browser_mod
+
+        try:
+            result = await browser_mod.type_async(
+                str(args["tab_id"]), str(args["selector"]), str(args["text"])
+            )
+        except browser_mod.BrowserError as exc:
+            return browser_error(exc)
+        return {**result, "text": f"Typed {result['typed']} character(s)"}
+
+    async def browser_screenshot(args: dict) -> dict:
+        from hera import browser as browser_mod
+
+        try:
+            artifact = await browser_mod.screenshot_async(str(args["tab_id"]))
+        except browser_mod.BrowserError as exc:
+            return browser_error(exc)
+        return {"text": "Captured browser screenshot", "media": artifact}
+
+    register(Tool(
+        "browser.tabs",
+        "List the owner's open desktop browser tabs (title, URL, tab id). Read-only.",
+        frozenset({"read"}),
+        requires_approval=False,
+        run=browser_tabs,
+    ))
+    register(Tool(
+        "browser.open",
+        "Open a URL in a new tab in the owner's desktop browser, then wait for it to load.",
+        frozenset({"network"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["url"],
+            "url": {"type": "string", "description": "http(s) URL to open"},
+        },
+        run=browser_open,
+    ))
+    register(Tool(
+        "browser.navigate",
+        "Navigate an existing desktop browser tab to an http(s) URL.",
+        frozenset({"network"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["tab_id", "url"],
+            "tab_id": {"type": "string", "description": "tab id from browser.tabs"},
+            "url": {"type": "string", "description": "http(s) URL"},
+        },
+        run=browser_navigate,
+    ))
+    register(Tool(
+        "browser.read",
+        "Read visible text from the owner's browser page or a CSS selector. Read-only.",
+        frozenset({"read"}),
+        requires_approval=False,
+        args_schema={
+            "required": ["tab_id"],
+            "tab_id": {"type": "string", "description": "tab id from browser.tabs"},
+            "selector": {"type": "string", "description": "CSS selector; defaults to body"},
+        },
+        run=browser_read,
+    ))
+    register(Tool(
+        "browser.click",
+        "Click the first element matching a CSS selector in the owner's browser tab.",
+        frozenset({"change"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["tab_id", "selector"],
+            "tab_id": {"type": "string", "description": "tab id from browser.tabs"},
+            "selector": {"type": "string", "description": "CSS selector to click"},
+        },
+        run=browser_click,
+    ))
+    register(Tool(
+        "browser.type",
+        "Type text into the first input/textarea/contenteditable matching a CSS selector in the owner's browser tab.",
+        frozenset({"change"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["tab_id", "selector", "text"],
+            "tab_id": {"type": "string", "description": "tab id from browser.tabs"},
+            "selector": {"type": "string", "description": "CSS selector for the input"},
+            "text": {"type": "string", "description": "text to enter"},
+        },
+        run=browser_type,
+    ))
+    register(Tool(
+        "browser.screenshot",
+        "Capture a screenshot of the owner's browser tab and save it as generated media.",
+        frozenset({"read"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["tab_id"],
+            "tab_id": {"type": "string", "description": "tab id from browser.tabs"},
+        },
+        run=browser_screenshot,
+    ))

@@ -34,6 +34,36 @@ A tool also declares `requires_approval` and `reversible`.
 | `code.run` | `execute` | **yes** | exact read-only diagnostic allowlist; arbitrary interpreter/package scripts are rejected |
 | `skill.list` | `read` | no | list owner-defined skills with permissions, args and approval |
 | `skill.run` | `execute`, `change` | **per skill** | exact argv from `config/skills.yaml`; approval unless the owner marked the skill safe |
+| `browser.tabs` | `read` | no | list the owner's open desktop Chromium tabs over CDP |
+| `browser.read` | `read` | no | visible text of a tab, or of one CSS selector |
+| `browser.open` | `network` | **yes** | open an http(s) URL in a new tab and wait for load |
+| `browser.navigate` | `network` | **yes** | send an existing tab to an http(s) URL |
+| `browser.click` | `change` | **yes** | click the first element matching a CSS selector |
+| `browser.type` | `change` | **yes** | type into an input, textarea or contenteditable |
+| `browser.screenshot` | `read` | **yes** | capture the tab as generated media |
+
+## Desktop browser control
+
+`server/hera/browser.py` drives the owner's **already-running Chromium** through
+the DevTools Protocol on `HERA_CDP_URL` (default `http://127.0.0.1:9222`). This
+is not a bundled browser: the owner starts Chromium with
+`--remote-debugging-port=9222`, and Hera only attaches to it. That keeps the
+owner's cookies and logins where they already are and avoids a second browser
+profile or any paid automation service.
+
+- Reads (`browser.tabs`, `browser.read`) run without an approval prompt, because
+  they change nothing.
+- Anything that changes the browser (`open`, `navigate`, `click`, `type`) is
+  approval-gated and audited like every other tool. `browser.screenshot` is
+  approval-gated because it saves an artifact.
+- Only `http`/`https` URLs are accepted. JavaScript/`file:`/`chrome:` URLs are
+  rejected before any browser call.
+- Selectors are page-scoped CSS; the action fails with `selector not found`
+  rather than guessing. There is no OCR-and-click coordinate path.
+- Failures are reported as `{"error": …}` tool results, so she can tell the
+  owner the browser is unavailable instead of raising.
+- The `websockets` client (pinned in `server/constraints.txt`) is the only new
+  dependency; it is needed for the CDP WebSocket.
 
 ## Local skills
 

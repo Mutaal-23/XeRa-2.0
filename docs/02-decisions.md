@@ -491,6 +491,18 @@ camera math untouched, and every XR failure falls back to the existing 2D
 renderer. No WebXR dependency was added; pointer-only controls remain the only
 interaction path.
 
+**D-072 — Browser control attaches to the owner's Chromium over CDP, behind
+approvals.** Hera drives the owner's own browser session rather than a bundled
+or hosted automation browser, so the owner's existing logins stay in place and
+nothing is proxied through a paid service. `server/hera/browser.py` speaks the
+DevTools Protocol directly; the `websockets` client is the only added
+dependency and it is pinned in `server/constraints.txt`. Reads (`browser.tabs`,
+`browser.read`) need no approval; `open`, `navigate`, `click`, `type` and
+`screenshot` are approval-gated and audited. Only `http(s)` targets are
+accepted. Chromium must already be running with
+`--remote-debugging-port=9222`; when it is not, the tools return an error
+result instead of raising.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the
