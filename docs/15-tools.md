@@ -41,6 +41,8 @@ A tool also declares `requires_approval` and `reversible`.
 | `browser.click` | `change` | **yes** | click the first element matching a CSS selector |
 | `browser.type` | `change` | **yes** | type into an input, textarea or contenteditable |
 | `browser.screenshot` | `read` | **yes** | capture the tab as generated media |
+| `opencode.status` | `read` | no | local OpenCode CLI version, default model, allowed directories |
+| `opencode.run` | `execute`, `change` | **yes** | delegates a coding task to the local OpenCode agent in one allowed directory |
 
 ## Desktop browser control
 
@@ -81,6 +83,46 @@ The voice lane is a small, fast model, so three guards keep browser work honest:
    rejection is fed back to the model inside the same turn; the assistant turn
    that requested the tool is kept in the transcript so the follow-up answer is
    never silently empty.
+
+## OpenCode delegation
+
+`server/hera/opencode.py` lets Hera hand a whole coding task to the local
+OpenCode CLI: it reads files, edits them and runs commands in one directory,
+then reports what it did. This is deliberately a **separate capability from
+`code.edit`**: one precise find/replace stays in XeRa, multi-file work is
+delegated.
+
+How a call is bounded:
+
+| Control | Rule |
+| --- | --- |
+| Working directory | must resolve inside an allowed root; the first root in `config/opencode.yaml` is the default, and the XeRa project root is always allowed |
+| Model | must be listed in `allowed_models`; an unlisted (possibly expensive) model is rejected before the approval prompt |
+| Agent | must be listed in `allowed_agents` (default `build`, read-only `plan` available); the model asks for it as `mode`, because XeRa already uses `agent` for the speaking agent |
+| Prompt | at most `max_prompt_chars` (4,000 by default) |
+| Time | `30..max_timeout_seconds`, 300s by default; the process group is killed on timeout |
+| Output | capped at `max_output_chars`, ANSI-free |
+| Auto-approval | `--auto` is refused unless `allow_auto: true` in the config |
+
+Every call is approval-gated and audited, and returns the answer text, the
+tool calls OpenCode made, the session id (pass it back to continue the same
+OpenCode conversation), and the measured `cost_usd` and token counts from its
+own `step-finish` events.
+
+Two operational facts, both found by testing rather than reading:
+
+- OpenCode resolves relative paths from the **`PWD` environment variable**, not
+  from the process working directory. XeRa rewrites `PWD` for the child, and
+  runs `opencode run --standalone` so a private server owns that directory; the
+  shared background service otherwise writes into whichever project it started
+  in.
+- OpenCode does **not** prompt for permission when it runs without a terminal.
+  A `write` tool call succeeded unattended. The XeRa approval prompt is the only
+  checkpoint, which is why `--auto` stays off and the directory allowlist is
+  enforced before approval.
+
+Long delegations re-emit `turn.status` with elapsed seconds every 20 seconds,
+so the chat stream does not look frozen while OpenCode works.
 
 ## Local skills
 

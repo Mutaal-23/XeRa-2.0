@@ -11,6 +11,7 @@ emits turn events, and writes the outbound ledger, journal and audit trail.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -404,7 +405,7 @@ async def run_turn(
             args = {**tool_call.get("args", {}), "session_id": session_id, "agent": plan.agent}
             stage, label = tool_status(name)
             await emit(EventType.TURN_STATUS, {"stage": stage, "label": label, "tool": name})
-            result = await run_tool(name, args, memory)
+            result = await _run_tool_with_heartbeat(name, args, memory, emit, label)
             if result.get("status") == "pending":
                 await emit(
                     EventType.TURN_STATUS,
@@ -456,10 +457,11 @@ async def run_turn(
                 error_text = str(result.get("error"))
                 # A malformed call is recoverable: show the model its own
                 # mistake and let it retry inside the same turn instead of
-                # ending on "missing argument".
+                # ending on "missing argument" or a rejected argument.
                 if rounds <= max_tool_rounds and (
                     "missing required argument" in error_text
                     or "must be an object" in error_text
+                    or result.get("status") == "invalid"
                 ):
                     messages.append(Message("assistant", answer))
                     messages.append(
@@ -527,6 +529,41 @@ async def run_turn(
         memory.journal_add(f"user: {question}\n{plan.agent}: {answer}", agent_id=plan.agent)
         memory.audit_append(plan.agent, "turn", question[:120])
     return answer
+
+
+async def _run_tool_with_heartbeat(
+    name: str,
+    args: dict,
+    memory: MemoryStore,
+    emit: Emit,
+    label: str,
+    *,
+    interval: float = 20.0,
+) -> dict:
+    """Run a tool, keeping the turn stream alive while it works.
+
+    A delegated coding task can take minutes. Without a periodic event the
+    client sees a frozen stream, so the same status line is re-emitted with
+    elapsed time until the tool returns.
+    """
+    task = asyncio.ensure_future(run_tool(name, args, memory))
+    started = time.monotonic()
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=interval)
+            if done:
+                return task.result()
+            elapsed = int(time.monotonic() - started)
+            try:
+                await emit(
+                    EventType.TURN_STATUS,
+                    {"stage": "tool_run", "label": f"{label} ({elapsed}s)", "tool": name},
+                )
+            except Exception:
+                log.debug("tool heartbeat failed", exc_info=True)
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
 
 
 def _parse_tool_call(answer: str) -> dict | None:

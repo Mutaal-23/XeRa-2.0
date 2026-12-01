@@ -1,0 +1,36 @@
+# Hera's delegation to the local OpenCode coding agent.
+#
+# `opencode.run` gives Hera a full coding agent (read, edit, run commands) in
+# one directory. Every call is approval-gated and audited by XeRa; OpenCode
+# itself does not prompt when it runs without a terminal, so this file is the
+# only place that limits what it may touch.
+#
+# The model must be listed here: an unlisted (possibly expensive) model is
+# rejected before an approval is ever requested.
+
+command: opencode
+
+default_model: opencode-go/deepseek-v4.1-flash
+allowed_models:
+  - opencode-go/deepseek-v4.1-flash
+  - opencode-go/minimax-m3.1-flash
+  - opencode-go/hy4-flash
+
+default_agent: build
+allowed_agents:
+  - build
+  - plan
+
+# Working directories OpenCode may be pointed at. The XeRa project root is
+# always allowed; relative paths resolve against the first root.
+allowed_roots:
+  - ~/Documents
+
+timeout_seconds: 300
+max_timeout_seconds: 900
+max_output_chars: 8000
+max_prompt_chars: 4000
+
+# `--auto` lets OpenCode approve its own command execution. Leave this false:
+# the XeRa approval prompt is the only checkpoint the owner sees.
+allow_auto: false

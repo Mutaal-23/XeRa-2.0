@@ -42,6 +42,8 @@ _TOOL_HINTS = [
     "read this link", "open this url", "latest news", "latest version",
     "current price", "weather", "who won", "http://", "https://",
     "workspace", "launch my", "open my workspace",
+    "opencode", "delegate", "hand this to", "coding agent", "refactor the repo",
+    "implement across", "multiple files", "whole feature",
     "browser", "my tabs", "open tabs", "tab open", "in chrome", "my chrome",
     "my device", "my desktop", "click on", "click the button", "type into",
     "fill in the form", "open a tab", "new tab",

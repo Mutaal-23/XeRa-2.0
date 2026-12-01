@@ -890,3 +890,110 @@ def register_builtin() -> None:
         },
         run=browser_screenshot,
     ))
+
+    # --- OpenCode delegation ------------------------------------------------
+    #
+    # A full coding agent, not a shell: it reads and edits files in one allowed
+    # directory. The directory, model and agent are validated before an
+    # approval is requested, and OpenCode gets no shell string from the model.
+
+    async def opencode_status(args: dict) -> dict:
+        from hera import opencode as opencode_mod
+
+        info = await asyncio.to_thread(opencode_mod.status)
+        if not info["configured"]:
+            return {"error": "opencode is not installed", **info}
+        return {
+            **info,
+            "text": (
+                f"OpenCode {info['version'] or 'unknown version'} at {info['path']}; "
+                f"default model {info['default_model']}, agent {info['default_agent']}; "
+                f"allowed roots: {', '.join(info['allowed_roots'])}"
+            ),
+        }
+
+    async def opencode_run(args: dict) -> dict:
+        from hera import opencode as opencode_mod
+
+        try:
+            result = await asyncio.to_thread(
+                opencode_mod.run,
+                str(args["prompt"]),
+                directory=args.get("directory"),
+                model=args.get("model"),
+                agent=args.get("mode"),
+                session=args.get("session"),
+                timeout=args.get("timeout"),
+                auto=bool(args.get("auto", False)),
+            )
+        except opencode_mod.OpencodeError as exc:
+            return {"error": str(exc)}
+        if "error" in result:
+            return result
+        tools_used = ", ".join(
+            sorted({entry["tool"] for entry in result.get("tools", [])})
+        )
+        summary = result.get("text") or "(no text answer)"
+        return {
+            **result,
+            "text": (
+                f"OpenCode ({result['model']}) answered in {result['duration_s']}s"
+                + (f" using {tools_used}" if tools_used else "")
+                + f", cost ${result['cost_usd']:.4f}:\n{summary}"
+            ),
+        }
+
+    def opencode_validator(args: dict) -> str | None:
+        from hera import opencode as opencode_mod
+
+        cfg = opencode_mod.load_config()
+        try:
+            opencode_mod.resolve_directory(cfg, args.get("directory"))
+            opencode_mod.resolve_model(cfg, args.get("model"))
+            opencode_mod.resolve_agent(cfg, args.get("mode"))
+        except opencode_mod.OpencodeError as exc:
+            return str(exc)
+        if args.get("auto") and not cfg.allow_auto:
+            return "auto-approval is disabled in config/opencode.yaml"
+        return None
+
+    register(Tool(
+        "opencode.status",
+        "Report whether the local OpenCode coding agent is installed, and which model, agent and directories XeRa allows it to use. Read-only.",
+        frozenset({"read"}),
+        requires_approval=False,
+        run=opencode_status,
+    ))
+    register(Tool(
+        "opencode.run",
+        "Delegate a coding task to the local OpenCode agent in one project directory. It can read files, edit them and run commands there, then returns what it changed. Use for multi-file implementation work; use code.edit for a single precise change.",
+        frozenset({"execute", "change"}),
+        requires_approval=True,
+        args_schema={
+            "required": ["prompt"],
+            "prompt": {
+                "type": "string",
+                "description": "complete task description, including the files or behaviour involved",
+            },
+            "directory": {
+                "type": "string",
+                "description": "project directory inside an allowed root; defaults to the XeRa project",
+            },
+            "model": {"type": "string", "description": "model id from opencode.status"},
+            "mode": {
+                "type": "string",
+                "description": "plan for read-only analysis, build to let it change files",
+            },
+            "session": {
+                "type": "string",
+                "description": "continue a previous OpenCode session id returned by an earlier call",
+            },
+            "timeout": {"type": "integer", "description": "seconds, 30..900"},
+            "auto": {
+                "type": "boolean",
+                "description": "let OpenCode approve its own commands; only if the owner enabled it",
+            },
+        },
+        run=opencode_run,
+        validator=opencode_validator,
+    ))

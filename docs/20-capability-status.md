@@ -167,7 +167,7 @@ real, but it is not production-complete under the stated constraints.
 | OPS-17 | Production signing for Android and desktop | Missing/planned | `mobile/android/app/build.gradle.kts`, `scripts/package.sh`, `docs/18-operations.md`; debug Android certificate and unsigned desktop artifact. |
 | OPS-18 | Encrypted off-box backup | Missing/planned | `config/systemd/xera-backup.service`, `docs/03-roadmap.md`; snapshots stay beside the VM database, with no encrypted off-box copy/restore. |
 | OPS-19 | Health, readiness and operations diagnostics | Working | `server/hera/api/health.py`, `test_health.py`; live diagnostics remain secret-free and readiness now rejects empty credentials or inaccessible SQLite. |
-| OPS-20 | MCP, skill lifecycle and automatic task delegation | Partial | `config/skills.yaml`, `server/hera/skills.py`, `server/hera/tools.py`, `test_skills.py`; owner-defined local skills and approval-gated exact-argv execution exist, but external MCP clients, sandboxing and automatic delegation are absent. |
+| OPS-20 | MCP, skill lifecycle and automatic task delegation | Partial | `config/skills.yaml`, `config/opencode.yaml`, `server/hera/skills.py`, `server/hera/opencode.py`, `server/hera/tools.py`, `test_skills.py`, `test_opencode.py`; owner-defined local skills and approval-gated exact-argv execution exist, and `opencode.run` delegates multi-file coding to the local OpenCode CLI with model/directory allowlists and reported cost; external MCP clients and sandboxing remain absent. |
 
 ## Re-audit triggers
 

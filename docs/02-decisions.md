@@ -503,6 +503,16 @@ accepted. Chromium must already be running with
 `--remote-debugging-port=9222`; when it is not, the tools return an error
 result instead of raising.
 
+**D-073 — Hera delegates coding work to the local OpenCode CLI.** `opencode.run`
+spawns `opencode run --standalone --format json` with an exact argv in a
+directory that must sit inside an allowed root; no shell string and no
+model-chosen command ever reaches the process. The model and agent come from an
+allowlist in `config/opencode.yaml`, `--auto` is refused unless the owner
+enables it, the prompt and timeout are bounded, and every call is approval-gated
+and audited. The run returns OpenCode's own text, tool calls, session id and
+reported cost, so repeated work can continue the same session and its spend is
+visible. No dependency was added; the CLI is invoked as an external tool.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the
