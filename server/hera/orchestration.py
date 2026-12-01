@@ -551,9 +551,12 @@ async def run_turn(
                 await emit(EventType.EMOTION_CHANGED, {"emotion": mood, "mood": mood, "source": "affect"})
             except Exception:
                 log.debug("mood event failed", exc_info=True)
-        memory.message_add(
-            session_id, plan.agent, "assistant", answer, media_id=assistant_media_id
-        )
+        # A cancelled turn can end with no text; an empty bubble in history is
+        # worse than no bubble.
+        if answer.strip() or assistant_media_id:
+            memory.message_add(
+                session_id, plan.agent, "assistant", answer, media_id=assistant_media_id
+            )
         memory.outbound_record(
             lane=lane,
             agent=plan.agent,

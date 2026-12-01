@@ -913,35 +913,57 @@ def register_builtin() -> None:
         }
 
     async def opencode_run(args: dict) -> dict:
-        from hera import opencode as opencode_mod
+        """Start a delegation in the background and return at once.
 
+        Holding the chat stream open for a multi-minute run drops it, so the
+        job reports back as its own turn when it finishes.
+        """
+        from hera import jobs as jobs_mod
+        from hera import opencode as opencode_mod
+        from hera.state import get_memory
+
+        cfg = opencode_mod.load_config()
         try:
-            result = await asyncio.to_thread(
-                opencode_mod.run,
-                str(args["prompt"]),
-                directory=args.get("directory"),
-                model=args.get("model"),
-                agent=args.get("mode"),
-                session=args.get("session"),
-                timeout=args.get("timeout"),
-                auto=bool(args.get("auto", False)),
-            )
+            opencode_mod.resolve_directory(cfg, args.get("directory"))
+            opencode_mod.resolve_model(cfg, args.get("model"))
+            opencode_mod.resolve_agent(cfg, args.get("mode"))
         except opencode_mod.OpencodeError as exc:
             return {"error": str(exc)}
-        if "error" in result:
-            return result
-        tools_used = ", ".join(
-            sorted({entry["tool"] for entry in result.get("tools", [])})
+        prompt = str(args["prompt"])
+        row = jobs_mod.start(
+            get_memory(),
+            session_id=str(args.get("session_id", "")),
+            agent=str(args.get("agent", "hera")),
+            prompt=prompt,
+            mode=str(args.get("mode") or cfg.default_agent),
+            directory=args.get("directory"),
+            model=args.get("model"),
+            timeout=args.get("timeout"),
         )
-        summary = result.get("text") or "(no text answer)"
         return {
-            **result,
+            "status": "ok",
+            "job_id": row["id"],
             "text": (
-                f"OpenCode ({result['model']}) answered in {result['duration_s']}s"
-                + (f" using {tools_used}" if tools_used else "")
-                + f", cost ${result['cost_usd']:.4f}:\n{summary}"
+                f"Started background job {row['id']} on {row['mode']} mode. "
+                "It will report back here when it finishes."
             ),
         }
+
+    async def opencode_jobs(args: dict) -> dict:
+        from hera import jobs as jobs_mod
+        from hera.state import get_memory
+
+        rows = jobs_mod.list_jobs(
+            get_memory(), session_id=args.get("session_id"), limit=5
+        )
+        if not rows:
+            return {"jobs": [], "text": "No delegation jobs yet."}
+        lines = [
+            f"- {row['id']}: {row['status']} ({row['mode']}) {row['prompt'][:80]}"
+            + (f" — {row['summary'][:160]}" if row.get("summary") else "")
+            for row in rows
+        ]
+        return {"jobs": rows, "text": "\n".join(lines)}
 
     def opencode_validator(args: dict) -> str | None:
         from hera import opencode as opencode_mod
@@ -965,8 +987,15 @@ def register_builtin() -> None:
         run=opencode_status,
     ))
     register(Tool(
+        "opencode.jobs",
+        "List recent background delegation jobs with their status and result summary.",
+        frozenset({"read"}),
+        requires_approval=False,
+        run=opencode_jobs,
+    ))
+    register(Tool(
         "opencode.run",
-        "Delegate a coding task to the local OpenCode agent in one project directory. It can read files, edit them and run commands there, then returns what it changed. Use for multi-file implementation work; use code.edit for a single precise change.",
+        "Start a coding task on the local OpenCode agent in one project directory. It runs in the background and reports its result in this chat when it finishes, so continue the conversation instead of waiting. Use for multi-file work; use code.edit for a single precise change.",
         frozenset({"execute", "change"}),
         requires_approval=True,
         args_schema={

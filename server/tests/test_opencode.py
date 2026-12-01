@@ -346,7 +346,7 @@ def test_a_timed_out_free_model_falls_back(tmp_path: Path) -> None:
     binary.write_text(
         "#!/bin/sh\n"
         'case "$*" in\n'
-        '  *fake/slow*) sleep 60 ;;\n'
+        "  *fake/slow*) sleep 60 ;;\n"
         '  *) echo \'{"type":"text","sessionID":"s","part":{"type":"text","text":"fast answer"}}\' ;;\n'
         "esac\n",
         encoding="utf-8",
@@ -364,3 +364,114 @@ def test_a_timed_out_free_model_falls_back(tmp_path: Path) -> None:
     result = oc.run("do it", config=cfg, timeout=30)
     assert result["text"] == "fast answer"
     assert result["fallback_from"] == "fake/slow"
+
+
+# -- background jobs --------------------------------------------------------
+
+
+def test_a_job_starts_immediately_and_reports_back_when_done(monkeypatch) -> None:
+    from hera import jobs
+    from hera.memory import MemoryStore
+
+    memory = MemoryStore(":memory:")
+    memory.message_add("ses", "user", "user", "hi")
+    events: list[tuple[str, str, dict]] = []
+
+    async def fake_publish(event_type, session_id, payload=None, turn_id=None):
+        events.append((str(event_type), session_id, payload or {}))
+
+    def fake_run(prompt, **kwargs):
+        return {
+            "text": "Fixed the parser and ran the tests.",
+            "model": "fake/free",
+            "duration_s": 12.5,
+            "cost_usd": 0.0,
+            "tools": [{"tool": "edit"}],
+        }
+
+    monkeypatch.setattr("hera.opencode.run", fake_run)
+    monkeypatch.setattr("hera.events.bus.publish", fake_publish)
+
+    async def scenario():
+        row = jobs.start(
+            memory,
+            session_id="ses",
+            agent="hera",
+            prompt="fix the parser",
+            mode="build",
+        )
+        assert row["status"] == "running"
+        await jobs._RUNNING[row["id"]]
+        return row
+
+    row = asyncio.run(scenario())
+    stored = json.loads(memory.meta_get(f"job:{row['id']}"))
+    assert stored["status"] == "done"
+    assert "Fixed the parser" in stored["summary"]
+
+    kinds = [kind for kind, _, _ in events]
+    assert kinds == [
+        "EventType.TURN_STARTED",
+        "EventType.TURN_TOKEN",
+        "EventType.TURN_ENDED",
+    ]
+    delivered = events[1][2]["text"]
+    assert "Fixed the parser" in delivered
+    assert "fake/free" in delivered and "12.5s" in delivered
+
+    history = [row[1] for row in memory.recent_messages("ses")]
+    assert any("Fixed the parser" in text for text in history)
+
+
+def test_a_failed_job_reports_the_error(monkeypatch) -> None:
+    from hera import jobs
+    from hera.memory import MemoryStore
+
+    memory = MemoryStore(":memory:")
+
+    async def fake_publish(*args, **kwargs):
+        return None
+
+    def fake_run(prompt, **kwargs):
+        return {"error": "opencode did not finish within 180s"}
+
+    monkeypatch.setattr("hera.opencode.run", fake_run)
+    monkeypatch.setattr("hera.events.bus.publish", fake_publish)
+
+    async def scenario():
+        row = jobs.start(memory, session_id="ses", agent="hera", prompt="slow task")
+        await jobs._RUNNING[row["id"]]
+        return row
+
+    row = asyncio.run(scenario())
+    stored = json.loads(memory.meta_get(f"job:{row['id']}"))
+    assert stored["status"] == "error"
+    assert "did not finish" in stored["summary"]
+
+
+def test_interrupted_jobs_are_recovered_on_startup() -> None:
+    from hera import jobs
+    from hera.memory import MemoryStore
+
+    memory = MemoryStore(":memory:")
+    memory.meta_set(
+        "job:abc",
+        json.dumps(
+            {
+                "id": "abc",
+                "session_id": "ses",
+                "agent": "hera",
+                "prompt": "p",
+                "mode": "build",
+                "status": "running",
+            }
+        ),
+    )
+    assert jobs.recover(memory) == 1
+    assert json.loads(memory.meta_get("job:abc"))["status"] == "interrupted"
+
+
+def test_opencode_run_tool_returns_a_job_immediately(memory: MemoryStore) -> None:
+    out = _tool("opencode.run", {"prompt": "add a test", "mode": "plan"}, memory)
+    assert out["status"] == "pending"
+    assert "approval_id" in out

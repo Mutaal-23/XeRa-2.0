@@ -32,7 +32,7 @@ allowed_agents:
 allowed_roots:
   - ~/Documents
 
-timeout_seconds: 180
+timeout_seconds: 120
 max_timeout_seconds: 900
 max_output_chars: 8000
 max_prompt_chars: 4000

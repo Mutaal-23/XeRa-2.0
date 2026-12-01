@@ -104,6 +104,9 @@ def test_explicit_selfie_request_forces_tool_call() -> None:
 
 def test_tool_catalog_is_always_injected_and_schemas_only_for_actions() -> None:
     """A turn that cannot see the tools answers "I can't" even when it can."""
+    from hera.tools import register_builtin
+
+    register_builtin()
     m = _memory_with_user()
     casual = build_plan(question="what is an image?", persona=persona, memory=m)
     action = build_plan(question="wear your red dress", persona=persona, memory=m)

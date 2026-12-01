@@ -160,7 +160,27 @@ approval prompt, and Hera speaks the result in her own voice.
 A model-availability error or a timeout moves to the next model; a genuine task
 failure is never retried. The result reports which model actually answered
 (`fallback_from` names the one that was skipped), and the default timeout is
-180s with a hard process-group kill.
+120s with a hard process-group kill.
+
+### Delegations run in the background
+
+Holding a chat's SSE connection open for a multi-minute run dropped the stream.
+`opencode.run` now starts the run in the background and returns at once:
+
+1. The tool returns `{"job_id": …}` and the turn ends, so the chat is free.
+2. The job runs `opencode` in a worker thread, with its prompt, mode and model
+   stored in `meta` (`job:<id>`) so it survives a restart.
+3. When it finishes, the result is published as a spontaneous turn in the same
+   session (`turn.started` → `turn.token` → `turn.ended`) and stored as an
+   assistant message. The chat and voice pick it up with no further action from
+   the owner.
+4. `opencode.jobs` lists recent jobs and their state. A run that was in flight
+   when the process stopped is marked `interrupted` at startup, never left
+   `running` forever.
+
+The delivered message names the model, duration and cost, for example
+`Background job finished (opencode-go/beam-free, 12.4s, $0.0000):` followed by
+the result.
 
 ## Local skills
 

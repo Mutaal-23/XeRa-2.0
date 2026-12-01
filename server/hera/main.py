@@ -49,6 +49,15 @@ _RESERVED = ("api/", "health", "ready", "docs", "openapi.json")
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    # A delegation that was in flight when the process stopped cannot still be
+    # running; say so instead of leaving it "running" forever.
+    try:
+        from hera.jobs import recover
+        from hera.state import get_memory
+
+        recover(get_memory())
+    except Exception:
+        log.debug("job recovery failed", exc_info=True)
     scheduler = Scheduler()
     task = asyncio.create_task(scheduler.loop())
     task_warm = asyncio.create_task(_warm_embeddings())

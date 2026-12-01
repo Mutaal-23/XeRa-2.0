@@ -1111,6 +1111,14 @@ class MemoryStore:
         self.conn.execute("DELETE FROM meta WHERE key = ?", (key,))
         self.conn.commit()
 
+    def meta_items(self, prefix: str = "") -> list[tuple[str, str]]:
+        """Every metadata row whose key starts with ``prefix``."""
+        rows = self.conn.execute(
+            "SELECT key, value FROM meta WHERE key LIKE ? ORDER BY key",
+            (f"{prefix}%",),
+        ).fetchall()
+        return [(row["key"], row["value"]) for row in rows]
+
     # -- generated media ------------------------------------------------------
 
     def media_add(
