@@ -27,6 +27,7 @@ from hera.classify import (
     detect_mode,
     detect_reasoning,
     needs_capability_scan,
+    opencode_mode_for,
     requested_browser_open,
     requested_selfie_outfit,
 )
@@ -66,6 +67,16 @@ class TurnRequest(BaseModel):
 _ROUTES = {"auto", "voice", "brain"}
 _ACTIVE_TURNS: dict[str, tuple[str, str, threading.Event]] = {}
 _TURN_SLOTS = asyncio.Semaphore(settings.max_concurrent_turns)
+
+
+def _opencode_ready() -> bool:
+    """True when the local OpenCode CLI can actually be delegated to."""
+    try:
+        from hera import opencode as opencode_mod
+
+        return opencode_mod.available()
+    except Exception:  # noqa: BLE001 - delegation is optional, never fatal
+        return False
 
 
 def _mode(raw: str) -> Mode:
@@ -301,6 +312,24 @@ async def _run(
         if selfie_outfit is not None
         else None
     )
+    # Work is delegated to the coding agent instead of being talked through by
+    # the chat model. It is still approval-gated, and the reply comes back in
+    # Hera's own voice.
+    if (
+        forced_tool_call is None
+        and body.agent == "hera"
+        and mode is Mode.WORK
+        and len(body.text.split()) >= 3
+        and _opencode_ready()
+    ):
+        forced_tool_call = {
+            "tool": "opencode.run",
+            "args": {
+                "prompt": body.text.strip()[:3800],
+                "mode": opencode_mode_for(body.text),
+            },
+        }
+
     if forced_tool_call is None and needs_capability_scan(body.text):
         # "Just do it" names no target. Read the real capability state first so
         # the answer is grounded instead of a guess or a refusal.

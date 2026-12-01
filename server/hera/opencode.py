@@ -44,6 +44,7 @@ class OpencodeConfig:
     allowed_models: tuple[str, ...] = (DEFAULT_MODEL,)
     default_agent: str = "build"
     allowed_agents: tuple[str, ...] = ("build", "plan")
+    fallback_models: tuple[str, ...] = ()
     allowed_roots: tuple[Path, ...] = ()
     timeout: int = DEFAULT_TIMEOUT
     max_timeout: int = MAX_TIMEOUT
@@ -57,6 +58,7 @@ class OpencodeConfig:
             "command": self.command,
             "default_model": self.default_model,
             "allowed_models": list(self.allowed_models),
+            "fallback_models": list(self.fallback_models),
             "default_agent": self.default_agent,
             "allowed_agents": list(self.allowed_agents),
             "allowed_roots": [str(root) for root in self.roots()],
@@ -119,6 +121,7 @@ def load_config(path: Path | None = None) -> OpencodeConfig:
     if not agents:
         agents = (default_agent,)
 
+    fallbacks = tuple(m for m in strings("fallback_models") if m in models)
     command = raw.get("command")
     return OpencodeConfig(
         command=command if isinstance(command, str) and command.strip() else "opencode",
@@ -126,6 +129,7 @@ def load_config(path: Path | None = None) -> OpencodeConfig:
         allowed_models=models,
         default_agent=default_agent.strip(),
         allowed_agents=agents,
+        fallback_models=fallbacks,
         allowed_roots=roots,
         timeout=integer("timeout_seconds", DEFAULT_TIMEOUT, 30, MAX_TIMEOUT),
         max_timeout=integer("max_timeout_seconds", MAX_TIMEOUT, 30, MAX_TIMEOUT),
@@ -302,6 +306,57 @@ def run(
             raise OpencodeError(f"timeout must be an integer 30..{cfg.max_timeout}")
         limit = timeout
 
+    candidates = [chosen_model] + [m for m in cfg.fallback_models if m != chosen_model]
+    result: dict | None = None
+    for index, candidate in enumerate(candidates):
+        result = _run_once(cfg, cwd, candidate, chosen_agent, session, auto, limit, prompt)
+        if "error" not in result or not _model_error(result["error"]):
+            if index and result.get("text"):
+                result["fallback_from"] = chosen_model
+            return result
+    assert result is not None
+    return result
+
+
+def _terminate(process: subprocess.Popen[str]) -> None:
+    """Ask the whole process group to stop, then insist."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except OSError:
+            process.kill()
+        try:
+            process.wait(timeout=5)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+# Conditions that mean "this model cannot serve the request", where trying the
+# next model down the chain is the right move. A genuine task failure is not
+# retried.
+_MODEL_ERRORS = (
+    "unavailable", "trains on request data", "region", "not supported",
+    "no access", "forbidden", "payment", "quota", "rate limit",
+    "did not finish",
+)
+
+
+def _model_error(message: str) -> bool:
+    low = message.lower()
+    return any(marker in low for marker in _MODEL_ERRORS)
+
+
+def _run_once(
+    cfg: OpencodeConfig,
+    cwd: Path,
+    chosen_model: str,
+    chosen_agent: str,
+    session: object,
+    auto: object,
+    limit: int,
+    prompt: str,
+) -> dict:
     argv = [
         cfg.command,
         "run",
@@ -337,10 +392,7 @@ def run(
         timed_out = False
     except subprocess.TimeoutExpired:
         timed_out = True
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except OSError:
-            process.kill()
+        _terminate(process)
         stdout, stderr = process.communicate()
     elapsed = round(time.monotonic() - started, 2)
 
@@ -364,6 +416,11 @@ def run(
             **result,
         }
     return result
+
+
+def available() -> bool:
+    """Cheap check used on the hot path; no subprocess is started."""
+    return shutil.which(load_config().command) is not None
 
 
 def status(config: OpencodeConfig | None = None) -> dict:

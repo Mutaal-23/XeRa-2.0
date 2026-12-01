@@ -10,11 +10,17 @@
 
 command: opencode
 
-default_model: opencode-go/deepseek-v4.1-flash
+# Free first. If beam-free is region-blocked or unavailable, the run is
+# retried down fallback_models before Hera reports a failure.
+default_model: opencode-go/beam-free
 allowed_models:
+  - opencode-go/beam-free
   - opencode-go/deepseek-v4.1-flash
   - opencode-go/minimax-m3.1-flash
   - opencode-go/hy4-flash
+fallback_models:
+  - opencode-go/deepseek-v4.1-flash
+  - opencode-go/minimax-m3.1-flash
 
 default_agent: build
 allowed_agents:
@@ -26,7 +32,7 @@ allowed_agents:
 allowed_roots:
   - ~/Documents
 
-timeout_seconds: 300
+timeout_seconds: 180
 max_timeout_seconds: 900
 max_output_chars: 8000
 max_prompt_chars: 4000

@@ -100,6 +100,7 @@ def test_consult_path_brain_then_voice(monkeypatch) -> None:
 
 def test_work_path_streams_from_the_brain(monkeypatch) -> None:
     """Work answers directly: no brief, no second model before the first token."""
+    monkeypatch.setattr("hera.api.turns._opencode_ready", lambda: False)
     brain = FakeLane("deepseek-v4.1-flash")
     voice = FakeLane("Cydonia-24B")
     body = TurnRequest(session_id="ses_w", text="fix my retry loop", agent="hera")
@@ -137,6 +138,7 @@ def test_gentle_path_voice_only(monkeypatch) -> None:
 
 
 def test_missing_voice_degrades_to_brain(monkeypatch) -> None:
+    monkeypatch.setattr("hera.api.turns._opencode_ready", lambda: False)
     brain = FakeLane("deepseek-v4.1-flash")
     body = TurnRequest(session_id="ses_z", text="why is my code failing", agent="hera")
 

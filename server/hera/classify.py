@@ -150,6 +150,18 @@ _VAGUE_ACTION = (
 )
 
 
+_CHANGE_WORDS = (
+    "fix", "add", "implement", "refactor", "write", "create", "update",
+    "change", "remove", "rename", "migrate", "optimi", "test", "build",
+)
+
+
+def opencode_mode_for(text: str) -> str:
+    """``build`` when the task asks for a change, otherwise read-only ``plan``."""
+    low = text.lower()
+    return "build" if any(word in low for word in _CHANGE_WORDS) else "plan"
+
+
 def needs_capability_scan(text: str) -> bool:
     """A vague "just do it" request, where she must check before promising.
 

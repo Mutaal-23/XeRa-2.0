@@ -287,3 +287,80 @@ def test_the_agent_argument_is_called_mode_to_avoid_the_injected_agent_id(
     pending = memory.approval_get(out["approval_id"])
     assert pending is not None
     assert '"mode": "plan"' in pending["subject"]
+
+
+# -- model fallback ---------------------------------------------------------
+
+FALLBACK_FAKE = """#!/usr/bin/env python3
+import json, sys
+
+model = sys.argv[sys.argv.index("--model") + 1]
+if model != "fake/free":
+    print("Error: Model unavailable: " + model, file=sys.stderr)
+    sys.exit(1)
+print(json.dumps({
+    "type": "text",
+    "sessionID": "ses_fb",
+    "part": {"type": "text", "text": "ran on " + model},
+}))
+"""
+
+
+def test_a_blocked_free_model_falls_back_to_the_next_one(tmp_path: Path) -> None:
+    binary = tmp_path / "opencode"
+    binary.write_text(FALLBACK_FAKE, encoding="utf-8")
+    binary.chmod(binary.stat().st_mode | stat.S_IEXEC)
+    cfg = oc.OpencodeConfig(
+        command=str(binary),
+        allowed_roots=(tmp_path,),
+        default_model="fake/blocked",
+        allowed_models=("fake/blocked", "fake/free"),
+        fallback_models=("fake/free",),
+    )
+    result = oc.run("do the thing", config=cfg)
+    assert result["text"] == "ran on fake/free"
+    assert result["model"] == "fake/free"
+    assert result["fallback_from"] == "fake/blocked"
+
+
+def test_a_real_task_failure_is_not_retried(tmp_path: Path) -> None:
+    binary = tmp_path / "opencode"
+    binary.write_text("#!/bin/sh\necho 'boom: broken pipe' >&2\nexit 2\n", encoding="utf-8")
+    binary.chmod(binary.stat().st_mode | stat.S_IEXEC)
+    cfg = oc.OpencodeConfig(
+        command=str(binary),
+        allowed_roots=(tmp_path,),
+        default_model="fake/blocked",
+        allowed_models=("fake/blocked", "fake/free"),
+        fallback_models=("fake/free",),
+    )
+    result = oc.run("do the thing", config=cfg)
+    assert "exited with 2" in result["error"]
+    assert "model" in result
+    assert "fallback_from" not in result
+
+
+def test_a_timed_out_free_model_falls_back(tmp_path: Path) -> None:
+    """A free model that never answers must not stall the turn."""
+    binary = tmp_path / "opencode"
+    binary.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *fake/slow*) sleep 60 ;;\n'
+        '  *) echo \'{"type":"text","sessionID":"s","part":{"type":"text","text":"fast answer"}}\' ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    binary.chmod(binary.stat().st_mode | stat.S_IEXEC)
+    cfg = oc.OpencodeConfig(
+        command=str(binary),
+        allowed_roots=(tmp_path,),
+        default_model="fake/slow",
+        allowed_models=("fake/slow", "fake/fast"),
+        fallback_models=("fake/fast",),
+        timeout=30,
+        max_timeout=60,
+    )
+    result = oc.run("do it", config=cfg, timeout=30)
+    assert result["text"] == "fast answer"
+    assert result["fallback_from"] == "fake/slow"
