@@ -176,6 +176,19 @@ def needs_capability_scan(text: str) -> bool:
     return _contains_any(low, _VAGUE_ACTION)
 
 
+_PROGRESS_PHRASES = (
+    "update", "status", "how far", "progress", "what's new", "whats new",
+    "done yet", "where are we", "how's it going", "hows it going",
+    "what happened", "any news", "good news",
+)
+
+
+def needs_progress_check(text: str) -> bool:
+    """A question about work already promised: answer it from the task record."""
+    low = " ".join(text.lower().split())
+    return any(phrase in low for phrase in _PROGRESS_PHRASES)
+
+
 def requested_browser_open(text: str) -> str | None:
     """Return an explicit URL the owner asked to open, if any.
 

@@ -45,6 +45,7 @@ def start(
     directory: str | None = None,
     model: str | None = None,
     timeout: int | None = None,
+    task_id: str | None = None,
 ) -> dict:
     """Start a delegation and return its record immediately."""
     job_id = uuid.uuid4().hex[:12]
@@ -60,6 +61,7 @@ def start(
         "started_at": _now(),
         "finished_at": None,
         "summary": None,
+        "task_id": task_id,
     }
     memory.meta_set(_key(job_id), json.dumps(row))
     _RUNNING[job_id] = asyncio.create_task(
@@ -116,6 +118,20 @@ async def _run(
         row["cost_usd"] = result.get("cost_usd")
         row["summary"] = (result.get("text") or "")[:400]
     memory.meta_set(_key(job_id), json.dumps(row))
+    if row.get("task_id"):
+        try:
+            from hera import tasks as tasks_mod
+
+            tasks_mod.update(
+                memory,
+                str(row["task_id"]),
+                artifact=(
+                    f"{row.get('model') or 'job'} finished in "
+                    f"{row.get('duration_s')}s: {row.get('summary', '')[:200]}"
+                ),
+            )
+        except (KeyError, ValueError):
+            log.debug("job %s could not update its task", job_id)
     await _deliver(memory, row, result)
 
 

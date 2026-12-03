@@ -101,6 +101,20 @@ The voice lane is a small, fast model, so three guards keep browser work honest:
    that requested the tool is kept in the transcript so the follow-up answer is
    never silently empty.
 
+## Projects and tasks
+
+`task.create`, `task.update` and `task.list` keep the record that makes progress
+honest. A task stores a goal, one status, the single next step and every
+artifact produced.
+
+- Any progress question forces `task.list` before the answer. An empty record
+  reads as "nothing is recorded", which is the truth, instead of an improvised
+  update.
+- `opencode.run` accepts `task_id`; when the job finishes its result is appended
+  to that task's artifacts.
+- A turn can chain up to four tool rounds, so "record the plan, then start the
+  first step" happens without a second message from the owner.
+
 ## OpenCode delegation
 
 `server/hera/opencode.py` lets Hera hand a whole coding task to the local

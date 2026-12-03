@@ -891,6 +891,96 @@ def register_builtin() -> None:
         run=browser_screenshot,
     ))
 
+    # --- Projects and tasks -------------------------------------------------
+    #
+    # A promise has to live somewhere. These write only local task rows, so they
+    # need no approval; they make "what's the update" answerable from a record.
+
+    async def task_create(args: dict) -> dict:
+        from hera import tasks as tasks_mod
+        from hera.state import get_memory
+
+        row = tasks_mod.create(
+            get_memory(),
+            title=str(args.get("title", "")),
+            goal=str(args.get("goal", "")),
+            next_step=str(args.get("next_step", "")),
+            session_id=str(args.get("session_id", "")),
+            agent=str(args.get("agent", "hera")),
+        )
+        return {"task": row, "text": f"Created task {row['id']}: {tasks_mod.render(row)}"}
+
+    async def task_update(args: dict) -> dict:
+        from hera import tasks as tasks_mod
+        from hera.state import get_memory
+
+        memory = get_memory()
+        task_id = str(args.get("id", "")).strip()
+        if tasks_mod.get(memory, task_id) is None:
+            return {"error": f"unknown task: {task_id or '(none)'}"}
+        try:
+            row = tasks_mod.update(
+                memory,
+                task_id,
+                status=args.get("status"),
+                next_step=args.get("next_step"),
+                goal=args.get("goal"),
+                title=args.get("title"),
+                artifact=args.get("artifact"),
+            )
+        except (KeyError, ValueError) as exc:
+            return {"error": str(exc)}
+        return {"task": row, "text": f"Updated: {tasks_mod.render(row)}"}
+
+    async def task_list(args: dict) -> dict:
+        from hera import tasks as tasks_mod
+        from hera.state import get_memory
+
+        rows = tasks_mod.list_tasks(
+            get_memory(), status=args.get("status") or None, limit=6
+        )
+        if not rows:
+            return {"tasks": [], "text": "No tasks recorded."}
+        return {
+            "tasks": rows,
+            "text": "\n".join(tasks_mod.render(row) for row in rows),
+        }
+
+    register(Tool(
+        "task.list",
+        "Read the owner's projects and their current state, next step and artifacts. Read this before answering any progress question.",
+        frozenset({"read"}),
+        requires_approval=False,
+        run=task_list,
+    ))
+    register(Tool(
+        "task.create",
+        "Record a project or task you are going to work on, with its goal and the single next step.",
+        frozenset({"change"}),
+        requires_approval=False,
+        args_schema={
+            "required": ["title"],
+            "title": {"type": "string", "description": "short task or project name"},
+            "goal": {"type": "string", "description": "what finished looks like"},
+            "next_step": {"type": "string", "description": "the one concrete next action"},
+        },
+        run=task_create,
+    ))
+    register(Tool(
+        "task.update",
+        "Change a task's status, next step or goal, and attach a produced artifact. Use it every time real progress happens.",
+        frozenset({"change"}),
+        requires_approval=False,
+        args_schema={
+            "required": ["id"],
+            "id": {"type": "string", "description": "task id from task.list"},
+            "status": {"type": "string", "description": "active, blocked, done or dropped"},
+            "next_step": {"type": "string", "description": "the next concrete action"},
+            "artifact": {"type": "string", "description": "file, URL or output produced"},
+        },
+        run=task_update,
+    ))
+
     # --- OpenCode delegation ------------------------------------------------
     #
     # A full coding agent, not a shell: it reads and edits files in one allowed
@@ -939,6 +1029,7 @@ def register_builtin() -> None:
             directory=args.get("directory"),
             model=args.get("model"),
             timeout=args.get("timeout"),
+            task_id=(str(args["task_id"]) if args.get("task_id") else None),
         )
         return {
             "status": "ok",
@@ -1012,6 +1103,10 @@ def register_builtin() -> None:
             "mode": {
                 "type": "string",
                 "description": "plan for read-only analysis, build to let it change files",
+            },
+            "task_id": {
+                "type": "string",
+                "description": "task from task.list this job makes progress on",
             },
             "session": {
                 "type": "string",

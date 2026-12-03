@@ -27,6 +27,7 @@ from hera.classify import (
     detect_mode,
     detect_reasoning,
     needs_capability_scan,
+    needs_progress_check,
     opencode_mode_for,
     requested_browser_open,
     requested_selfie_outfit,
@@ -329,6 +330,11 @@ async def _run(
                 "mode": opencode_mode_for(body.text),
             },
         }
+
+    if forced_tool_call is None and needs_progress_check(body.text):
+        # Answer from the record, never from improvisation. An empty record is
+        # itself the answer: she has not started anything yet.
+        forced_tool_call = {"tool": "task.list", "args": {}}
 
     if forced_tool_call is None and needs_capability_scan(body.text):
         # "Just do it" names no target. Read the real capability state first so

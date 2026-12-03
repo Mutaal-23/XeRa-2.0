@@ -513,6 +513,15 @@ and audited. The run returns OpenCode's own text, tool calls, session id and
 reported cost, so repeated work can continue the same session and its spend is
 visible. No dependency was added; the CLI is invoked as an external tool.
 
+**D-074 — A promise lives in a task record, and progress is read, never
+improvised.** Every project is a `task:` row in `meta` with a goal, a status,
+exactly one next step and its artifacts. A progress question (`update`,
+`status`, `how far`, `progress`, `any news`) forces a `task.list` read before
+she answers, so an empty record produces "nothing is recorded yet" instead of a
+fabricated update. `opencode.run` can name a `task_id`, and a finished
+delegation appends its result to that task's artifacts. A turn may chain up to
+four tool rounds so recording a task and starting its step happen in one turn.
+
 ## Decision records now closed
 
 **D-016 — Hermes vs an alternative runtime.** Closed: no Hermes adoption; the

@@ -111,6 +111,10 @@ _TOOL_RULES = (
     "and never describe an action you did not take. If no tool fits, name the",
     "one missing piece in a sentence and take the closest step that is possible.",
     "",
+    "Progress must come from task.list. Record any promise with task.create, and",
+    "call task.update when something real is produced. Never claim a step you",
+    "did not run, and never say you will start later without starting a job now.",
+    "",
     "Tools:",
 )
 
@@ -351,7 +355,7 @@ async def run_turn(
     session_id: str,
     lane: str | None = None,
     persist_user: bool = True,
-    max_tool_rounds: int = 1,
+    max_tool_rounds: int = 4,
     turn_id: str | None = None,
     cancel_event: threading.Event | None = None,
     media_id: str | None = None,
@@ -387,6 +391,8 @@ async def run_turn(
             plan.kind == "voice" and wants_action(question) and bool(all_tools())
         )
         nudged = False
+        # Several rounds let her chain a plan into an action: record the task,
+        # then start the step that the task names.
         while rounds <= max_tool_rounds:
             rounds += 1
             chunks: list[str] = []
@@ -427,8 +433,9 @@ async def run_turn(
                     Message(
                         "user",
                         "Act now instead of describing it. Reply with exactly one JSON "
-                        'tool call from the list above, e.g. {"tool": "system.status", '
-                        '"args": {}}, and nothing else.',
+                        "tool call from the list above and nothing else. If the work has "
+                        "several steps, call task.create first with the title and the "
+                        "single next step, then start that step with a tool.",
                     )
                 )
                 continue
@@ -541,6 +548,16 @@ async def run_turn(
         ok = False
         raise
     finally:
+        if not answer.strip() and ok and action_expected:
+            # Never leave an action request with a silent turn.
+            answer = (
+                "I didn't start anything yet — tell me the one thing to do first, "
+                "or say \"you pick\" and I'll choose the first step."
+            )
+            try:
+                await emit(EventType.TURN_TOKEN, {"text": answer})
+            except Exception:
+                log.debug("fallback answer failed", exc_info=True)
         elapsed = time.monotonic() - total_started
         if answer.strip():
             from hera.mood import detect as detect_mood
